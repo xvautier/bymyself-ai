@@ -478,9 +478,6 @@ summary {
 .prompt-preview {
   min-width: 0;
   max-width: 100%;
-}
-
-.prompt-preview[open] {
   flex-basis: 100%;
 }
 

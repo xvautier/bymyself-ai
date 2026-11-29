@@ -18,9 +18,17 @@
   const revisions = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
   const checksum = /^[a-f0-9]{64}$/;
 
-  const reviewPanel = document.getElementById("review");
+  const siteContent = document.getElementById("site-content");
+  const siteTabs = document.getElementById("site-tabs");
+  const tabs = [...siteTabs.querySelectorAll('[role="tab"]')].map(tab => ({
+    name: tab.hash.slice(1),
+    tab,
+    panel: document.getElementById(tab.getAttribute("aria-controls"))
+  }));
+  const principleHashes = new Set(["#principles", "#security", "#offline", "#personal", "#independence"]);
   const reviewTitle = document.getElementById("review-title");
   const reviewIntro = document.getElementById("review-intro");
+  const releaseSummary = document.getElementById("release-summary");
   const changes = document.getElementById("release-changes");
   const links = document.getElementById("review-links");
   const prompt = document.getElementById("prompt-text");
@@ -46,6 +54,8 @@
   const downloads = new Map();
   let defaultReview = null;
   let selection = null;
+  let activePanel = null;
+  let shownFragment = null;
 
   function detectDesktopOS({ userAgentData, userAgent, platform, maxTouchPoints }) {
     const hint = userAgentData?.platform?.toLowerCase();
@@ -65,6 +75,13 @@
 
   function downloadReviewLink(platform, version) {
     return "#download-" + platform + "-" + version;
+  }
+
+  function setPrimaryDownload(download) {
+    primaryDownload.textContent = "Review and install for " + names[download.platform];
+    primaryDownload.href = downloadReviewLink(download.platform, download.review.version);
+    primaryDownload.hidden = false;
+    osChoiceLabel.textContent = "Choose another OS";
   }
 
   function githubUrl(value) {
@@ -206,6 +223,7 @@
     }
     links.hidden = !links.childElementCount;
     changes.hidden = !changes.childElementCount;
+    releaseSummary.hidden = changes.hidden;
     prompt.textContent = review ? buildPrompt(review) : initialPrompt;
     copyStatus.textContent = "";
     selection = download;
@@ -227,22 +245,55 @@
     }
   }
 
-  function routeReview() {
+  function showPanel(name) {
+    for (const { name: tabName, tab, panel } of tabs) {
+      const active = tabName === name;
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+      panel.hidden = !active;
+      if (active) activePanel = panel;
+    }
+  }
+
+  function focusInPanel(target) {
+    target.focus({ preventScroll: true });
+    const viewport = siteContent.getBoundingClientRect();
+    const bounds = target.getBoundingClientRect();
+    if (bounds.top < viewport.top || bounds.bottom > viewport.bottom) {
+      siteContent.scrollTop += bounds.top - viewport.top;
+    }
+  }
+
+  function routeSite() {
     const fragment = location.hash;
     const platformRoute = /^#download-(macos|windows|linux)-([\d.]+)$/.exec(fragment);
     const versionRoute = /^#review-([\d.]+)$/.exec(fragment);
     const download = platformRoute ? downloads.get(platformRoute[1]) : null;
     const exactDownload = download && download.review.version === platformRoute[2] ? download : null;
     const exactReview = exactDownload ? exactDownload.review : versionRoute && reviews.get(versionRoute[1]);
+    let tab = "download";
+    if (fragment === "#review" || platformRoute || versionRoute) tab = "review";
+    else if (principleHashes.has(fragment)) tab = "principles";
+    else if (fragment === "#updates") tab = "updates";
 
+    if (exactDownload) {
+      setPrimaryDownload(exactDownload);
+      osChoices.open = false;
+    }
     renderReview(exactReview || defaultReview, exactDownload);
+    showPanel(tab);
+    if (shownFragment !== fragment) {
+      siteContent.scrollTop = 0;
+      shownFragment = fragment;
+    }
     if (exactReview) {
-      reviewPanel.scrollIntoView();
-      reviewTitle.focus({ preventScroll: true });
+      focusInPanel(reviewTitle);
     }
     const detail = document.getElementById(fragment.slice(1));
-    if (detail?.tagName === "DETAILS") detail.open = true;
-    if (detail === osChoices) osChoiceLabel.focus();
+    if (detail?.tagName === "DETAILS" && activePanel.contains(detail)) {
+      detail.open = true;
+      focusInPanel(detail.querySelector("summary"));
+    }
   }
 
   function renderManifest(manifest) {
@@ -265,25 +316,27 @@
       const desktop = entry.distribution === "desktop" ? desktopPlatforms[platform] : null;
       const validDesktop = entry.distribution !== "desktop" || (desktop && entry.architecture === "x64" && url?.endsWith(".zip"));
       if (!review || !url || !validDesktop || typeof entry.sha256 !== "string" || !checksum.test(entry.sha256)) continue;
-      downloads.set(platform, { platform, review, url, sha256: entry.sha256, distribution: entry.distribution, desktop });
+      const offer = { platform, review, url, sha256: entry.sha256, distribution: entry.distribution, desktop };
+      downloads.set(platform, offer);
       status.textContent = "Version " + review.version;
       if (entry.distribution === "portable") status.textContent += " · portable browser app";
       if (desktop) status.textContent += " · " + desktop.system;
-      action.href = downloadReviewLink(platform, review.version);
+      action.addEventListener("click", () => {
+        setPrimaryDownload(offer);
+        osChoices.open = false;
+        focusInPanel(primaryDownload);
+      });
       row.hidden = false;
     }
     platformList.hidden = downloads.size === 0;
     platformFallback.hidden = downloads.size > 0;
     const recommendation = downloads.get(detectDesktopOS(navigator));
     if (recommendation) {
-      primaryDownload.textContent = "Review and install for " + names[recommendation.platform];
-      primaryDownload.href = downloadReviewLink(recommendation.platform, recommendation.review.version);
-      primaryDownload.hidden = false;
-      osChoiceLabel.textContent = "Choose another OS";
+      setPrimaryDownload(recommendation);
     } else {
       osChoices.open = true;
     }
-    routeReview();
+    routeSite();
   }
 
   optIn.addEventListener("change", () => {
@@ -300,7 +353,7 @@
   declineButton?.addEventListener("click", () => {
     if (!selection) return;
     history.replaceState(history.state, "", "#review-" + selection.review.version);
-    routeReview();
+    routeSite();
     copyStatus.textContent = "You can keep using your current version offline.";
   });
 
@@ -334,9 +387,48 @@
     copyStatus.textContent = "Copy the selected prompt, then paste it into your AI assistant.";
   });
 
+  function activateTab(tab) {
+    if (location.hash !== tab.hash) {
+      history.pushState(history.state, "", tab.hash);
+      routeSite();
+    }
+    tab.focus({ preventScroll: true });
+  }
+
+  siteTabs.addEventListener("click", event => {
+    if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const tab = event.target.closest('[role="tab"]');
+    if (!tab) return;
+    event.preventDefault();
+    activateTab(tab);
+  });
+
+  siteTabs.addEventListener("keydown", event => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const index = tabs.findIndex(({ tab }) => tab === event.target);
+    if (index < 0) return;
+    let next;
+    switch (event.key) {
+      case "ArrowLeft": next = (index + tabs.length - 1) % tabs.length; break;
+      case "ArrowRight": next = (index + 1) % tabs.length; break;
+      case "Home": next = 0; break;
+      case "End": next = tabs.length - 1; break;
+      case " ": next = index; break;
+      default: return;
+    }
+    event.preventDefault();
+    activateTab(tabs[next].tab);
+  });
+
+  document.querySelector(".skip-link")?.addEventListener("click", event => {
+    event.preventDefault();
+    activePanel.focus({ preventScroll: true });
+  });
+
   copyButton.hidden = false;
-  window.addEventListener("hashchange", routeReview);
-  routeReview();
+  window.addEventListener("hashchange", routeSite);
+  document.documentElement.classList.add("tabs-ready");
+  routeSite();
   fetch("./releases.json", { cache: "no-store", credentials: "omit" })
     .then(response => response.ok ? response.json() : null)
     .then(manifest => { if (manifest) renderManifest(manifest); })

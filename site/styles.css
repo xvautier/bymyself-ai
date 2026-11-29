@@ -422,6 +422,35 @@ summary {
   display: none;
 }
 
+.assistant-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  margin-block: .7rem;
+}
+
+.assistant-links a {
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid var(--rule);
+  background: white;
+  color: var(--ink);
+}
+
+.assistant-links a:hover {
+  border-color: var(--edge);
+  background: var(--sky);
+}
+
+.assistant-links svg {
+  display: block;
+  width: 1.4rem;
+  height: 1.4rem;
+}
+
 .prompt-preview, .release-summary, .download-details, .update-details {
   font-size: .88rem;
 }

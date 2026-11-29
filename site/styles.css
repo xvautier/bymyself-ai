@@ -491,6 +491,10 @@ button, input {
   line-height: 1.3;
 }
 
+.platform-list .platform-inference {
+  margin-block-start: .45rem;
+}
+
 .platform-action {
   display: inline-block;
   margin-block-start: .7rem;

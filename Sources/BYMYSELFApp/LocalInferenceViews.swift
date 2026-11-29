@@ -34,7 +34,14 @@ struct LocalInferenceTab: View {
                         .buttonStyle(.borderedProminent)
                 }
             }
-            .padding(18)
+            .padding([.top, .horizontal], 18)
+            Text("Local inference is built in. It works offline from the first run with no extra installs.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 18)
+                .padding(.top, 8)
+                .padding(.bottom, 14)
             Divider()
 
             if let progress {
@@ -52,7 +59,7 @@ struct LocalInferenceTab: View {
                 ContentUnavailableView {
                     Label("Tag your dataset on this Mac", systemImage: "tag")
                 } description: {
-                    Text("The built-in classifier tags records and matches them to your project descriptions on this Mac.")
+                    Text("Local inference is off by default. Enable it to tag records and match them to your project descriptions on this Mac.")
                 } actions: {
                     Button("Enable Local Inference", action: start)
                         .buttonStyle(.borderedProminent)

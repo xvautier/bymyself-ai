@@ -63,6 +63,7 @@ PUBLIC_SOURCE = {
     "docs/release-app.md",
     "docs/release-transparency.md",
     "docs/releases/0.2.0.json",
+    "docs/releases/0.2.1.json",
     "docs/retire-legacy-gcp.md",
     "infra/edge/Caddyfile.legacy",
     "infra/edge/Caddyfile.transition",

@@ -1,0 +1,42 @@
+{
+  "summary": [
+    "The download page now explains that local inference is included, works offline from the first run, and needs no extra installs.",
+    "The Local Inference tab explains what the built-in classifier does and how to turn it on. It starts off in a fresh vault.",
+    "The website links directly to the public GitHub repository and makes clear that the app runs offline and its source is open."
+  ],
+  "changes": [
+    {
+      "title": "See what comes with your download",
+      "reason": "You should know before you install whether the app needs a separate model, service, or setup.",
+      "effect": "The site and Local Inference tab explain that the classifier comes with the app. You can enable it on your first run offline.",
+      "paths": [
+        "site/index.html",
+        "Sources/BYMYSELFApp/LocalInferenceViews.swift",
+        "portable/app.html"
+      ]
+    },
+    {
+      "title": "Find the public source",
+      "reason": "You can inspect what the app does before choosing whether to install it.",
+      "effect": "The website links to the public repository. The release review points to the exact source and code changes for this build.",
+      "paths": ["site/index.html"]
+    }
+  ],
+  "reviewQuestions": [
+    "Trace how the native app loads its bundled classifier. Can the first inference run load any model or dependency over the network?",
+    "Check what a fresh vault does by default and where the user opts in to inference. Check whether the website requires a separate opt-in to download the update."
+  ],
+  "effects": {
+    "network": "The app runs offline and the macOS build ships without network entitlements. The landing page links to public source and release information.",
+    "permissions": "The release changes explanatory text. Folder access and the existing opt-ins for downloads and inference work the same way.",
+    "localData": "The vault format and inference settings are unchanged. A fresh vault starts with Local Inference off. Existing vaults keep their saved choice.",
+    "dependencies": "The native app includes its classifier and uses macOS system libraries. The portable edition bundles the classifier in its HTML file and uses a compatible browser."
+  },
+  "installation": {
+    "requirements": "The universal native app supports macOS 14 or later on Apple Silicon and Intel. Download the ZIP and open the app. When you choose to enable Local Inference, the app uses the model included in the download.",
+    "rollback": "You can keep using 0.2.0 offline. This release makes no changes to the vault format."
+  },
+  "verification": [
+    "The public release checklist verifies the signed sandbox, bundled classifier, universal binary, opt-in download, and bundled resources."
+  ]
+}

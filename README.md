@@ -63,9 +63,9 @@ Choose the records and inspect the text that would leave your vault. The draft r
 
 ## Local inference and the data map
 
-Open **Local Inference** and choose **Enable Local Inference** to tag the unlocked vault. This starts with full-screen HTML and tagging progress. The small bundled CPU classifier uses a synthetic training corpus and returns up to three topic labels for each record. It leaves uncertain records untagged. The app renders the graph from those labels.
+Local inference is built in and works offline from the first run with no extra installs. It starts off. Open **Local Inference** and choose **Enable Local Inference** to tag the unlocked vault. This opens the full-screen map and shows tagging progress. The bundled CPU classifier uses a synthetic training corpus and returns up to three topic labels for each record. It leaves uncertain records untagged.
 
-Inference starts off. You can stop a run, turn it off, or tag new records from the tab. The vault keeps the tags and your opt-in setting encrypted. In the portable app, save the encrypted vault to keep the results.
+You can stop a run, turn inference off, or tag new records from the tab. The vault keeps the tags and your opt-in setting encrypted. In the portable app, save the encrypted vault to keep the results.
 
 Drag to pan the map and use the wheel or zoom controls to move closer. Select a record to read the saved conversation it came from. The graph updates as tagging runs. **Pause** holds your place, and **Resume** picks up where you stopped. Your records and tagging stay on the device.
 

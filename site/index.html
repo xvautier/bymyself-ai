@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Keep the context you build with AI in a private, personal dataset. BYMYSELF.ai is free and runs locally without an internet connection.">
+  <meta name="description" content="Keep the context you build with AI in a private, personal dataset. BYMYSELF.ai is free, open source, and runs entirely offline.">
   <meta name="theme-color" content="#f7f7f0">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
@@ -43,7 +43,7 @@
     <div class="hero shell">
       <section class="hero-copy" aria-labelledby="hero-title">
         <h1 id="hero-title">You need a <em>personal</em> dataset.</h1>
-        <p>I’m <a href="https://github.com/xvautier">Xavier Vautier</a>. I built BYMYSELF.ai so you can keep the questions, decisions, and ideas from your work with AI in a private archive. It’s free and runs offline, like software in the ’90s.</p>
+        <p>I’m <a href="https://github.com/xvautier">Xavier Vautier</a>. I built BYMYSELF.ai so you can keep the questions, decisions, and ideas from your work with AI in a private archive. The app is free, <a href="https://github.com/xvautier/bymyself-ai">open source on GitHub</a>, and runs entirely offline.</p>
         <div class="hero-action">
           <a class="button download-button" href="#download">Install</a>
           <a class="source-link" href="#build-from-source">Build it yourself</a>
@@ -69,12 +69,13 @@ Based only on public evidence, explain what the app can read, where it stores da
         </noscript>
         <div class="download-consent" id="download-consent" hidden>
           <p id="selected-download"></p>
+          <p id="download-inference"><strong>Local inference is built in.</strong> It works offline from the first run with no extra installs. It stays off until you turn it on.</p>
           <label class="consent-label">
             <input type="checkbox" id="download-opt-in">
             <span>I choose to download this version.</span>
           </label>
           <div class="consent-actions">
-            <a class="button copy-button" id="approved-download" hidden>Download</a>
+            <a class="button copy-button" id="approved-download" aria-describedby="download-inference" hidden>Download</a>
             <button class="button consent-decline" id="decline-download" type="button">Keep my version</button>
           </div>
         </div>
@@ -107,6 +108,7 @@ Based only on public evidence, explain what the app can read, where it stores da
         <li data-platform="macos">
           <h3>macOS</h3>
           <p data-platform-status>Awaiting notarization for public release.</p>
+          <p class="platform-inference"><strong>Built-in local inference.</strong> Works offline from the first run with no extra installs. Off by default.</p>
           <a class="platform-action" data-platform-action hidden>Review and install</a>
         </li>
         <li data-platform="windows">
@@ -137,7 +139,7 @@ Based only on public evidence, explain what the app can read, where it stores da
             </details>
             <details id="offline">
               <summary>Offline</summary>
-              <p>Import and browse on your device without an internet connection or an account. You decide when to download and install updates.</p>
+              <p>Import, browse, and run local inference on your device, starting with the first launch. Your archive stays on your device. You decide when to download and install updates.</p>
             </details>
             <details id="personal">
               <summary>Personal</summary>

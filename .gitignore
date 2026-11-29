@@ -1,0 +1,6 @@
+/.build/
+/dist/
+/.legacy-project/
+/site/source/
+/.DS_Store
+*.xcuserstate

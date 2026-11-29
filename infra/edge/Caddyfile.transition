@@ -1,0 +1,14 @@
+bymyself.ai, coompose.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:3000 {
+		header_up X-Real-IP {remote_host}
+	}
+}
+
+http://www.bymyself.ai, https://www.bymyself.ai {
+	redir https://bymyself.ai{uri} 308
+}
+
+http://www.coompose.com, https://www.coompose.com {
+	redir https://coompose.com{uri} 308
+}

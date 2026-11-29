@@ -1,0 +1,232 @@
+"""Validate the opt-in public files before they enter a Hosting version."""
+
+import base64
+import hashlib
+import io
+import plistlib
+import re
+import stat
+import subprocess
+import unicodedata
+from pathlib import Path, PurePosixPath
+from tempfile import TemporaryDirectory
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+
+VERSION = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+SOURCE_ROOT = "BYMYSELF.ai"
+APP_BUNDLE = "BYMYSELF.ai.app"
+PORTABLE_HTML = "BYMYSELF.ai.html"
+APP_ZIP = "BYMYSELF.ai-macOS.zip"
+SOURCE_ZIP = "BYMYSELF.ai-source.zip"
+PORTABLE_ZIP = "BYMYSELF.ai-portable.zip"
+ARCHIVES = {APP_ZIP, SOURCE_ZIP, PORTABLE_ZIP}
+RELEASE_FILENAMES = "|".join(re.escape(name) for name in sorted(ARCHIVES))
+RELEASE_ROUTE = re.compile(rf"/releases/{VERSION}/(?:{RELEASE_FILENAMES})(?:\.sha256)?")
+
+PUBLIC_SOURCE = {
+    ".dockerignore",
+    ".gitignore",
+    "Caddyfile",
+    "Caddyfile.site",
+    "CONTRIBUTING.md",
+    "Dockerfile",
+    "LICENSE",
+    "Package.swift",
+    "README.md",
+    "Sources/BYMYSELFApp/BYMYSELFApp.swift",
+    "Sources/BYMYSELFApp/DatasetModel.swift",
+    "Sources/BYMYSELFApp/InferenceMapView.swift",
+    "Sources/BYMYSELFApp/LibraryView.swift",
+    "Sources/BYMYSELFApp/LocalInferenceViews.swift",
+    "Sources/BYMYSELFApp/ProjectViews.swift",
+    "Sources/BYMYSELFApp/ShareDraftView.swift",
+    "Sources/BYMYSELFCore/Resources/Vault.html",
+    "Sources/BYMYSELFCore/Resources/InferenceMap.html",
+    "Sources/BYMYSELFCore/Resources/LocalTagger.json",
+    "Sources/BYMYSELFCore/InferenceMapDocument.swift",
+    "Sources/BYMYSELFCore/LocalTagger.swift",
+    "Sources/BYMYSELFCore/Scanner.swift",
+    "Sources/BYMYSELFCore/ShareDraft.swift",
+    "Sources/BYMYSELFCore/Vault.swift",
+    "Tests/BYMYSELFCoreTests/InferenceMapTests.swift",
+    "Tests/BYMYSELFCoreTests/ScannerTests.swift",
+    "Tests/BYMYSELFCoreTests/LocalTaggerTests.swift",
+    "Tests/BYMYSELFCoreTests/ShareDraftTests.swift",
+    "Tests/BYMYSELFCoreTests/VaultTests.swift",
+    "compose.yaml",
+    "docs/deploy-site.md",
+    "docs/domain-cutover.md",
+    "docs/firebase-hosting.md",
+    "docs/release-app.md",
+    "docs/release-transparency.md",
+    "docs/retire-legacy-gcp.md",
+    "infra/edge/Caddyfile.legacy",
+    "infra/edge/Caddyfile.transition",
+    "infra/firebase/404.html",
+    "infra/firebase/artifacts.py",
+    "infra/firebase/health.txt",
+    "infra/firebase/serving.json",
+    "install.sh",
+    "packaging/BYMYSELF.entitlements",
+    "packaging/BYMYSELF.icns",
+    "packaging/Info.plist",
+    "scripts/build-app",
+    "scripts/deploy-domain.sh",
+    "scripts/deploy-hosting",
+    "scripts/deploy-site.sh",
+    "scripts/hosting-domains",
+    "scripts/release-review",
+    "scripts/verify-app",
+    "portable/README.md",
+    "portable/app.css",
+    "portable/app.html",
+    "portable/app.js",
+    "portable/build.py",
+    "portable/core.js",
+    "portable/core.test.mjs",
+    "portable/inference.js",
+    "site/icon.png",
+    "site/index.html",
+    "site/styles.css",
+    "site/themes.css",
+    "site/spatial.css",
+    "site/app.js",
+    "site/spatial.js",
+    "site/releases.json",
+}
+
+
+def checked_file(path, repo=None):
+    if repo and path.resolve() != path:
+        raise ValueError(f"Public input cannot resolve through a symbolic link: {path.relative_to(repo)}")
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"Expected a regular file at {path}")
+    return path.read_bytes()
+
+
+def archive_entries(blob):
+    with ZipFile(io.BytesIO(blob)) as archive:
+        entries = archive.infolist()
+        names = {unicodedata.normalize("NFC", entry.filename.rstrip("/")).casefold() for entry in entries}
+        if len(names) != len(entries):
+            raise ValueError("Duplicate ZIP paths.")
+        for entry in entries:
+            name = entry.filename.rstrip("/")
+            mode = stat.S_IFMT(entry.external_attr >> 16)
+            expected_mode = stat.S_IFDIR if entry.is_dir() else stat.S_IFREG
+            if (
+                any(segment in {"", ".", ".."} for segment in name.split("/"))
+                or "\\" in name
+                or entry.filename != entry.orig_filename
+                or mode not in {0, expected_mode}
+            ):
+                raise ValueError("ZIP contains an unsafe path or non-regular file.")
+        if archive.testzip() is not None:
+            raise ValueError("ZIP integrity verification failed.")
+        return entries
+
+
+def verify_source(blob):
+    entries = archive_entries(blob)
+    files = {entry.filename for entry in entries if not entry.is_dir()}
+    permitted = {f"{SOURCE_ROOT}/{name}" for name in PUBLIC_SOURCE}
+    folders = {entry.filename.rstrip("/") for entry in entries if entry.is_dir()}
+    parents = {str(parent) for name in permitted for parent in PurePosixPath(name).parents}
+    if files != permitted or not folders <= parents:
+        raise ValueError("Public source ZIP must contain exactly the reviewed BYMYSELF.ai source allowlist.")
+
+
+def source_archive(repo):
+    files = [(name, checked_file(repo / name, repo)) for name in sorted(PUBLIC_SOURCE)]
+    output = io.BytesIO()
+    with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
+        for name, data in files:
+            info = ZipInfo(f"{SOURCE_ROOT}/{name}")
+            info.create_system = 3
+            permissions = 0o755 if name == "install.sh" or name.startswith("scripts/") else 0o644
+            info.external_attr = (stat.S_IFREG | permissions) << 16
+            archive.writestr(info, data, compress_type=ZIP_DEFLATED)
+    blob = output.getvalue()
+    verify_source(blob)
+    return blob
+
+
+def write_source(output, repo):
+    blob = source_archive(repo)
+    with output.open("xb") as file:
+        file.write(blob)
+
+
+def verify_app(blob, version, repo):
+    entries = archive_entries(blob)
+    allowed_roots = (APP_BUNDLE, f"__MACOSX/{APP_BUNDLE}")
+    for entry in entries:
+        name = entry.filename.rstrip("/")
+        if name == "__MACOSX" and entry.is_dir():
+            continue
+        if not any(name == root or name.startswith(f"{root}/") for root in allowed_roots):
+            raise ValueError(f"App ZIP must contain just {APP_BUNDLE} and its AppleDouble metadata.")
+
+    with TemporaryDirectory(prefix="bymyself-notary-") as directory:
+        root = Path(directory)
+        archive = root / APP_ZIP
+        archive.write_bytes(blob)
+        subprocess.run(["ditto", "-x", "-k", str(archive), str(root)], check=True)
+        app = root / APP_BUNDLE
+        with (app / "Contents/Info.plist").open("rb") as info:
+            if plistlib.load(info).get("CFBundleShortVersionString") != version:
+                raise ValueError("App bundle version does not match its release folder.")
+        subprocess.run([str(repo / "scripts/verify-app"), str(app)], check=True)
+        subprocess.run(["xcrun", "stapler", "validate", str(app)], check=True)
+        subprocess.run(["spctl", "--assess", "--type", "execute", str(app)], check=True)
+
+
+def verify_portable(blob):
+    entries = archive_entries(blob)
+    names = {entry.filename for entry in entries}
+    if PORTABLE_HTML not in names or not names <= {
+        PORTABLE_HTML, "LICENSE", "README.md", "README.txt", f"{PORTABLE_HTML}.sha256"
+    }:
+        raise ValueError("Unexpected file in the portable release ZIP.")
+    with ZipFile(io.BytesIO(blob)) as archive:
+        document = archive.read(PORTABLE_HTML).decode("utf-8")
+    for tag in ("script", "style"):
+        assets = re.findall(rf"<{tag}>(.*?)</{tag}>", document, re.DOTALL | re.IGNORECASE)
+        if len(assets) != 1:
+            raise ValueError(f"Expected exactly one embedded portable {tag}.")
+        digest = base64.b64encode(hashlib.sha256(assets[0].encode("utf-8")).digest()).decode("ascii")
+        if f"{tag}-src 'sha256-{digest}'" not in document:
+            raise ValueError(f"Portable {tag} does not match its content security policy.")
+    if "connect-src 'none'" not in document or "default-src 'none'" not in document:
+        raise ValueError("The portable edition must deny network requests in its content security policy.")
+
+
+def release_assets(directory, repo):
+    if directory.is_symlink() or not directory.is_dir():
+        raise ValueError("Expected a regular releases directory.")
+    files = {}
+    for folder in sorted(directory.iterdir()):
+        version = folder.name
+        if folder.is_symlink() or not folder.is_dir() or not re.fullmatch(VERSION, version):
+            raise ValueError(f"Expected a numbered release folder, found {folder.name}.")
+        names = {entry.name for entry in folder.iterdir()}
+        if not names or not names <= ARCHIVES:
+            raise ValueError(f"Unexpected or missing archive for release {version}.")
+
+        for name in sorted(names):
+            artifact = folder / name
+            if artifact.stat().st_size > 2_000_000_000:
+                raise ValueError(f"Firebase Hosting limits individual files to 2 GB: {artifact}.")
+            blob = checked_file(artifact)
+            if name == APP_ZIP:
+                verify_app(blob, version, repo)
+            elif name == PORTABLE_ZIP:
+                verify_portable(blob)
+            else:
+                verify_source(blob)
+            files[f"/releases/{version}/{name}"] = blob
+            files[f"/releases/{version}/{name}.sha256"] = f"{hashlib.sha256(blob).hexdigest()}  {name}\n".encode("ascii")
+    if not files:
+        raise ValueError("No release archives found.")
+    return files

@@ -1,0 +1,62 @@
+#!/bin/bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+identity=${BYMYSELF_SIGNING_IDENTITY:-${COOMPOSE_SIGNING_IDENTITY:--}}
+donation=${BYMYSELF_DONATION_URL:-${COOMPOSE_DONATION_URL:-}}
+if [[ -n "$donation" && ! "$donation" =~ ^https://((www\.)?buymeacoffee\.com|ko-fi\.com)/[A-Za-z0-9_-]+/?$ ]]; then
+    printf 'Set BYMYSELF_DONATION_URL to the HTTPS creator URL from Ko-fi or Buy Me a Coffee.\n' >&2
+    exit 1
+fi
+
+if [[ "$identity" != "-" ]]; then
+    if [[ "$identity" != "Developer ID Application: "* ]]; then
+        printf 'BYMYSELF_SIGNING_IDENTITY must be a Developer ID Application identity.\n' >&2
+        exit 1
+    fi
+    if ! security find-identity -v -p codesigning | grep -F "\"$identity\"" >/dev/null; then
+        printf 'The configured Developer ID Application identity is missing from the keychain.\n' >&2
+        exit 1
+    fi
+fi
+
+mkdir -p .build/module-cache dist
+export CLANG_MODULE_CACHE_PATH="$PWD/.build/module-cache"
+export SWIFTPM_MODULECACHE_OVERRIDE="$CLANG_MODULE_CACHE_PATH"
+build=(swift build -c release --manifest-cache local --disable-sandbox)
+if [[ "$identity" != "-" || "${BYMYSELF_UNIVERSAL:-${COOMPOSE_UNIVERSAL:-0}}" == 1 ]]; then
+    build+=(--arch arm64 --arch x86_64)
+fi
+"${build[@]}"
+bin=$("${build[@]}" --show-bin-path)
+
+stage=$(mktemp -d "$PWD/dist/.stage.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+app="$stage/BYMYSELF.ai.app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+install -m 755 "$bin/BYMYSELF" "$app/Contents/MacOS/BYMYSELF"
+install -m 644 packaging/Info.plist "$app/Contents/Info.plist"
+install -m 644 packaging/BYMYSELF.icns "$app/Contents/Resources/BYMYSELF.icns"
+install -m 644 LICENSE "$app/Contents/Resources/LICENSE"
+ditto "$bin/BYMYSELF_BYMYSELFCore.bundle" "$app/Contents/Resources/BYMYSELF_BYMYSELFCore.bundle"
+if [[ -n "$donation" ]]; then
+    /usr/libexec/PlistBuddy -c "Add :BYMYSELFDonationURL string $donation" "$app/Contents/Info.plist"
+fi
+
+signing=(--force --sign "$identity" --entitlements packaging/BYMYSELF.entitlements)
+if [[ "$identity" == "-" ]]; then
+    signing+=(--timestamp=none)
+else
+    signing+=(--options runtime --timestamp)
+fi
+codesign "${signing[@]}" "$app"
+codesign --verify --strict --deep "$app"
+ditto -c -k --sequesterRsrc --keepParent "$app" "$stage/BYMYSELF.ai-macOS.zip"
+
+if [[ -e dist/BYMYSELF.ai.app ]]; then
+    mv dist/BYMYSELF.ai.app "$stage/previous.app"
+fi
+mv "$app" dist/BYMYSELF.ai.app
+mv "$stage/BYMYSELF.ai-macOS.zip" dist/BYMYSELF.ai-macOS.zip
+printf 'Built %s/dist/BYMYSELF.ai.app and BYMYSELF.ai-macOS.zip\n' "$PWD"

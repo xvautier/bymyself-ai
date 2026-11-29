@@ -1,0 +1,1068 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/Ep3wKxbOVfeN9JW+AbWc1dbiTCHEVZWKUwxg86NrzE='; style-src 'sha256-c66YZCeQnh8SwBEYa14N2PEDs+iNnFWuhDePfGXkmSA='; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>BYMYSELF.ai · Data Map</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --background: #0b121b;
+      --surface: #15212d;
+      --panel: #101a26;
+      --stroke: #314454;
+      --ink: #f0f8f4;
+      --muted: #aec5c5;
+      --accent: #99efd2;
+      --project: #d3b9ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-width: 0;
+      color: var(--ink);
+      background:
+        radial-gradient(ellipse at 25% 0%, #183238, transparent 51%),
+        radial-gradient(ellipse at 91% 12%, #24243d, transparent 43%),
+        var(--background);
+      font: 16px/1.45 -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    main { max-width: 1540px; margin: auto; padding: clamp(18px, 3.2vw, 50px); }
+    h1, h2, h3, p { margin: 0; }
+    h1 {
+      font: 400 clamp(38px, 5vw, 72px)/.98 Georgia, serif;
+      letter-spacing: -.042em;
+    }
+    h2 { font-size: 18px; font-weight: 660; }
+    .header {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 22px;
+      margin-bottom: 28px;
+    }
+    .kicker, .stats dt, .eyebrow {
+      font: 600 12px/1.4 ui-monospace, Menlo, monospace;
+      text-transform: uppercase;
+      letter-spacing: .11em;
+      color: var(--accent);
+    }
+    .kicker { margin-bottom: 11px; }
+    .stats { display: flex; flex-wrap: wrap; gap: 24px; margin: 0 0 3px; }
+    .stats div { display: grid; gap: 3px; }
+    .stats dd { margin: 0; font-size: 23px; font-variant-numeric: tabular-nums; }
+    .stats dt { color: var(--muted); line-height: 1.2; }
+    #project-count { color: var(--project); }
+    #map-status { display: flex; align-items: center; gap: 8px; color: var(--muted); margin-bottom: 12px; font-size: 14px; }
+    #map-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+    #map-status[data-state="running"]::before { background: var(--accent); box-shadow: 0 0 12px #99efd2a0; }
+    #map-status[data-state="paused"]::before { background: #f1cf8d; }
+    .workbench {
+      display: grid;
+      grid-template-columns: minmax(0, 1.8fr) minmax(272px, 1fr);
+      align-items: start;
+      gap: 15px;
+    }
+    .card {
+      min-width: 0;
+      border: 1px solid var(--stroke);
+      border-radius: 17px;
+      background: var(--surface);
+    }
+    .graph { position: sticky; top: 12px; overflow: hidden; background: var(--panel); box-shadow: 0 24px 58px #04090c66; }
+    .graph-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px 18px;
+      padding: 17px 19px;
+      border-bottom: 1px solid var(--stroke);
+    }
+    .graph-head p { color: var(--muted); margin-top: 4px; font-size: 14px; }
+    .map-controls {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+      font-size: 13px;
+    }
+    .map-controls button { min-width: 35px; min-height: 35px; }
+    #zoom-level { min-width: 4.25em; color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; }
+    .map-stage { position: relative; }
+    #graph {
+      display: block;
+      width: 100%;
+      height: clamp(360px, 56vh, 690px);
+      touch-action: none;
+      cursor: grab;
+      background:
+        radial-gradient(ellipse at 35% 46%, #1b3540 0%, transparent 70%),
+        radial-gradient(ellipse at 90% 24%, #292540 0%, transparent 55%),
+        #101722;
+    }
+    #graph.is-node { cursor: pointer; }
+    #graph.is-panning { cursor: grabbing; }
+    #graph:focus-visible { outline-offset: -3px; }
+    .overview {
+      position: absolute;
+      right: 14px;
+      bottom: 14px;
+      width: clamp(106px, 20%, 174px);
+      padding: 6px;
+      border: 1px solid #677f91a0;
+      border-radius: 9px;
+      background: #0b121cde;
+      box-shadow: 0 8px 26px #05081080;
+    }
+    .overview span { display: block; margin: 0 2px 3px; color: #b8cad4; font: 600 10px/1.2 ui-monospace, monospace; letter-spacing: .06em; }
+    #overview-map {
+      display: block;
+      width: 100%;
+      height: clamp(58px, 10vh, 100px);
+      cursor: crosshair;
+      touch-action: none;
+    }
+    #overview-map:focus-visible { outline-offset: 0; }
+    .map-foot { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 10px 16px; border-top: 1px solid var(--stroke); color: var(--muted); }
+    .caption { font-size: 13px; color: inherit; }
+    #graph-keys { padding: 0 16px 12px; color: var(--muted); }
+    .explorer { padding: 17px; }
+    .search { display: grid; gap: 5px; margin-block: 13px 9px; }
+    .search span { font-weight: 620; font-size: 14px; }
+    input, button { font: inherit; }
+    input, button {
+      color: var(--ink);
+      background: var(--panel);
+      border: 1px solid var(--stroke);
+      border-radius: 8px;
+    }
+    input { width: 100%; min-width: 0; padding: 8px 10px; }
+    input::placeholder { color: var(--muted); opacity: .85; }
+    button { padding: 5px 8px; cursor: pointer; }
+    button:hover:not(:disabled) { border-color: var(--accent); }
+    button:disabled { opacity: .5; cursor: default; }
+    button[aria-pressed="true"], button[aria-current="true"] {
+      border-color: var(--accent);
+      background: #223b3e;
+    }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    .filters { display: flex; flex-wrap: wrap; gap: 5px; margin-block: 12px; }
+    .filters button { font-size: 13px; border-radius: 999px; }
+    .filters [data-project] { border-color: #8573a8; color: var(--project); }
+    .filters [data-project][aria-pressed="true"] { background: #302743; border-color: var(--project); }
+    .filters [data-project]::before, .discovery [data-project] strong::before {
+      content: "◆";
+      margin-inline-end: 5px;
+      font-size: 9px;
+      vertical-align: 1px;
+    }
+    .discovery { margin-block: 0 14px; padding: 10px; border: 1px solid var(--stroke); border-radius: 10px; background: #0f1925; }
+    .discovery h3 { color: var(--accent); font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+    .discovery ul { list-style: none; display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 0 0; padding: 0; }
+    .discovery button { display: grid; text-align: left; padding: 4px 7px; font-size: 12px; overflow-wrap: anywhere; }
+    .discovery strong { font-weight: 650; }
+    .discovery [data-project] strong { color: var(--project); }
+    .discovery button span { color: var(--muted); font-size: 11px; }
+    .records { list-style: none; display: grid; gap: 6px; margin: 0; padding: 0; }
+    .records button { display: block; text-align: left; width: 100%; padding: 8px 9px; }
+    .snippet { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; overflow-wrap: anywhere; }
+    .metadata, .empty, .pager { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+    .metadata { display: block; margin-top: 3px; }
+    .pager { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-top: 11px; }
+    .pager button { font-size: 13px; }
+    .detail { margin-top: 15px; padding-top: 14px; border-top: 1px solid var(--stroke); }
+    .detail h3 { margin-top: 3px; font-size: 17px; overflow-wrap: anywhere; }
+    .conversation {
+      list-style: none;
+      padding: 0;
+      margin: 10px 0 0;
+      display: grid;
+      gap: 8px;
+    }
+    .conversation li {
+      min-width: 0;
+      border: 1px solid var(--stroke);
+      border-radius: 8px;
+      padding: 8px 10px;
+      background: var(--panel);
+    }
+    .conversation .role { color: var(--accent); font-size: 13px; font-weight: 620; }
+    .conversation .message { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; margin-top: 4px; }
+    #conversation-status { color: var(--muted); font-size: 13px; margin-top: 6px; }
+    [hidden] { display: none !important; }
+    @media (max-width: 730px) {
+      .workbench { grid-template-columns: minmax(0, 1fr); }
+      .graph { position: static; }
+      .stats { gap: 18px; }
+      #graph { height: clamp(290px, 48vh, 420px); }
+      .overview { right: 8px; bottom: 8px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="header">
+      <div>
+        <p class="kicker">BYMYSELF.ai</p>
+        <h1>Data Map</h1>
+      </div>
+      <dl class="stats" aria-label="Dataset totals">
+        <div><dt>Records</dt><dd id="total">—</dd></div>
+        <div><dt>Tagged</dt><dd id="tagged">—</dd></div>
+        <div><dt>Topics</dt><dd id="tag-count">—</dd></div>
+        <div><dt>Projects</dt><dd id="project-count">—</dd></div>
+      </dl>
+    </header>
+
+    <p id="map-status" role="status">Opening the local map…</p>
+
+    <div class="workbench">
+      <section class="card graph" aria-labelledby="graph-heading">
+        <div class="graph-head">
+          <div>
+            <h2 id="graph-heading">Connections</h2>
+            <p id="graph-instructions">Drag to move. Scroll or pinch to zoom. Click a record to read its conversation.</p>
+          </div>
+          <div class="map-controls" id="map-controls" role="group" aria-label="Map view">
+            <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+            <span id="zoom-level" aria-label="Current zoom">100%</span>
+            <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+            <button type="button" id="reset-view">Reset view</button>
+          </div>
+        </div>
+        <div class="map-stage">
+          <canvas id="graph" tabindex="0" aria-label="Interactive connections map" aria-describedby="graph-instructions graph-keys"></canvas>
+          <div class="overview" id="overview" hidden>
+            <span aria-hidden="true">OVERVIEW</span>
+            <canvas id="overview-map" tabindex="0" aria-label="Map overview. Click to jump or use the arrow keys to move."></canvas>
+          </div>
+        </div>
+        <div class="map-foot">
+          <p class="caption" id="graph-caption">Explore tags and records in the list.</p>
+        </div>
+        <p class="caption" id="graph-keys">With the map focused, use the arrow keys or WASD to move, + or − to zoom, and Home to reset.</p>
+      </section>
+
+      <section class="card explorer" aria-labelledby="record-heading">
+        <h2 id="record-heading">Find a record</h2>
+        <label class="search">
+          <span>Search this page</span>
+          <input id="search" type="search" placeholder="Record text, source, or tag" autocomplete="off" spellcheck="false">
+        </label>
+        <div class="filters" id="filters" role="group" aria-label="Filter by tag or project"></div>
+        <section class="discovery" id="discovery" aria-labelledby="discovery-title" hidden>
+          <h3 id="discovery-title">Discover this page</h3>
+          <ul id="discover-links"></ul>
+        </section>
+        <ul class="records" id="records" aria-label="Matching records"></ul>
+        <p class="empty" id="empty">Records appear here when the map opens.</p>
+        <div class="pager" id="pager" hidden>
+          <button type="button" id="previous">Previous</button>
+          <span id="range"></span>
+          <button type="button" id="next">Next</button>
+        </div>
+        <section class="detail" id="detail" hidden aria-labelledby="conversation-title">
+          <p class="eyebrow">Saved conversation</p>
+          <h3 id="conversation-title" tabindex="-1">Conversation</h3>
+          <p class="metadata" id="detail-meta"></p>
+          <p id="conversation-status" role="status"></p>
+          <ol class="conversation" id="conversation-messages" aria-label="Saved messages"></ol>
+          <div class="pager" id="conversation-pager" role="group" aria-label="Conversation pages" hidden>
+            <button type="button" id="conversation-previous">Previous</button>
+            <span id="conversation-page"></span>
+            <button type="button" id="conversation-next">Next</button>
+          </div>
+        </section>
+      </section>
+    </div>
+  </main>
+  <script>
+    (() => {
+      "use strict";
+
+      const get = id => document.getElementById(id);
+      const canvas = get("graph");
+      const ctx = canvas.getContext("2d");
+      const overview = get("overview-map");
+      const overviewContext = overview.getContext("2d");
+      const colors = ["#79dcc3", "#9cc7fb", "#f5bb91", "#c5b2f4", "#ebdc87", "#a6d6a3"];
+      const projectColors = ["#d4acff", "#aeb9ff", "#f1aeee"];
+      const projectPrefix = "Project: ";
+      const pageSize = 5;
+      const graphSize = 64;
+      const minZoom = 0.6;
+      const maxZoom = 4.5;
+      const camera = { x: 0, y: 0, zoom: 1 };
+      const pointers = new Map();
+      const recentTags = new Map();
+      const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+      const format = new Intl.NumberFormat();
+      let data;
+      let filtered = [];
+      let hits = [];
+      let hovered = null;
+      let overviewProjection = null;
+      let layoutSize = null;
+      let selected = null;
+      let tag = null;
+      let page = 0;
+      let conversation = null;
+      let requestID = null;
+      let requestSequence = 0;
+      let gesture = null;
+      let animationFrame = null;
+
+      function labelNames(records) {
+        const names = [...new Set(records.flatMap(record => record.tags))];
+        if (records.some(record => !record.tags.length)) names.push("");
+        return names;
+      }
+
+      function isProject(label) {
+        return label.startsWith(projectPrefix);
+      }
+
+      function color(label) {
+        if (!label) return "#acbfc3";
+        const index = [...label].reduce((total, character) => total + character.codePointAt(0), 0);
+        const palette = isProject(label) ? projectColors : colors;
+        return palette[index % palette.length];
+      }
+
+      function labelText(label) {
+        return isProject(label) ? label.slice(projectPrefix.length) : label || "Untagged";
+      }
+
+      function makeButton(text, selected, action) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = text;
+        button.setAttribute("aria-pressed", String(selected));
+        button.addEventListener("click", action);
+        return button;
+      }
+
+      function selectTag(next, fromKeyboard = false) {
+        tag = next;
+        page = 0;
+        render();
+        if (fromKeyboard) get("filters").querySelector('[aria-pressed="true"]')?.focus();
+      }
+
+      function selectRecord(index, fromKeyboard = false) {
+        if (selected === index && (conversation || requestID !== null)) {
+          showConversationPanel(fromKeyboard);
+          return;
+        }
+        selected = index;
+        const offset = filtered.findIndex(record => record.index === index);
+        if (offset >= 0) page = Math.floor(offset / pageSize);
+        renderRecords();
+        requestDraw();
+        requestConversation(0);
+        showConversationPanel(fromKeyboard);
+      }
+
+      function showConversationPanel(fromKeyboard) {
+        if (fromKeyboard) get("conversation-title").focus({ preventScroll: true });
+        get("detail").scrollIntoView({ block: "nearest" });
+      }
+
+      function clearConversation() {
+        conversation = null;
+        requestID = null;
+        get("conversation-title").textContent = "Conversation";
+        get("conversation-status").textContent = "";
+        get("conversation-messages").replaceChildren();
+        get("conversation-pager").hidden = true;
+      }
+
+      function requestConversation(conversationPage, paging = false) {
+        const record = data?.records[selected];
+        if (!record || (paging && requestID !== null)) return;
+        if (!paging) clearConversation();
+        requestID = String(++requestSequence);
+        get("conversation-status").textContent = "Opening the saved conversation…";
+        const request = {
+          type: "bymyself-inference-conversation-request",
+          requestID,
+          recordIndex: record.index,
+          pageStart: data.pageStart,
+          page: conversationPage,
+        };
+        const native = window.webkit?.messageHandlers?.inferenceMapConversation;
+        if (native) native.postMessage(request);
+        else if (window.parent !== window) window.parent.postMessage(request, "*");
+        else {
+          requestID = null;
+          get("conversation-status").textContent = "Open the map from your vault to read the saved conversation.";
+        }
+      }
+
+      function renderConversation(incoming) {
+        if (requestID === null || incoming?.requestID !== requestID || !data?.records[selected]) return;
+        requestID = null;
+        if (incoming.error || !Array.isArray(incoming.messages)) {
+          get("conversation-status").textContent = incoming.error || "The saved conversation could not be opened.";
+          return;
+        }
+        conversation = incoming;
+        get("conversation-title").textContent = incoming.title || "Conversation";
+        const messages = incoming.messages.map(message => {
+          const item = document.createElement("li");
+          const role = document.createElement("p");
+          role.className = "role";
+          role.textContent = message.role || "Message";
+          const text = document.createElement("p");
+          text.className = "message";
+          text.textContent = message.text;
+          item.append(role, text);
+          return item;
+        });
+        get("conversation-messages").replaceChildren(...messages);
+        get("conversation-status").textContent = incoming.totalMessages
+          ? format.format(incoming.totalMessages) + (incoming.totalMessages === 1 ? " message" : " messages")
+          : "This conversation has no saved messages.";
+        get("conversation-pager").hidden = incoming.totalPages <= 1;
+        get("conversation-previous").disabled = incoming.page <= 0;
+        get("conversation-next").disabled = incoming.page + 1 >= incoming.totalPages;
+        get("conversation-page").textContent = (incoming.page + 1) + " of " + incoming.totalPages;
+      }
+
+      function restoreFocus(container, key, value) {
+        if (value === undefined) return;
+        [...container.querySelectorAll("button")].find(button => button.dataset[key] === value)?.focus({ preventScroll: true });
+      }
+
+      function renderFilters() {
+        const container = get("filters");
+        const active = container.contains(document.activeElement) ? document.activeElement.dataset.filter : undefined;
+        const counts = new Map(data.labels.map(label => [label.name, label.count]));
+        const names = labelNames(data.records).sort((left, right) =>
+          Number(isProject(right)) - Number(isProject(left))
+          || (counts.get(right) || 0) - (counts.get(left) || 0) || left.localeCompare(right)
+        );
+        const filters = [null, ...names].map(label => {
+          const button = makeButton(label === null ? "All" : labelText(label), tag === label,
+            event => selectTag(label, event.detail === 0));
+          button.dataset.filter = label === null ? "all" : "label:" + label;
+          if (label && isProject(label)) {
+            button.dataset.project = "";
+            button.setAttribute("aria-label", label);
+          }
+          return button;
+        });
+        container.replaceChildren(...filters);
+        restoreFocus(container, "filter", active);
+      }
+
+      function renderDiscovery() {
+        const container = get("discover-links");
+        const active = container.contains(document.activeElement) ? document.activeElement.dataset.discovery : undefined;
+        const counts = new Map();
+        for (const record of data.records) {
+          if (tag === "" && record.tags.length) continue;
+          if (tag && !record.tags.includes(tag)) continue;
+          for (const label of new Set(record.tags)) {
+            if (label === tag) continue;
+            counts.set(label, (counts.get(label) || 0) + 1);
+          }
+        }
+        const links = [...counts].sort((left, right) =>
+          (tag === null ? Number(isProject(right[0])) - Number(isProject(left[0])) : 0)
+            || right[1] - left[1] || left[0].localeCompare(right[0])
+        ).slice(0, 3);
+        get("discovery").hidden = links.length === 0;
+        get("discovery-title").textContent = tag ? "Connected to " + labelText(tag) : "Discover this page";
+        container.replaceChildren(...links.map(([label, count]) => {
+          const item = document.createElement("li");
+          const button = document.createElement("button");
+          button.type = "button";
+          button.dataset.discovery = label;
+          if (isProject(label)) button.dataset.project = "";
+          const title = document.createElement("strong");
+          title.textContent = labelText(label);
+          const total = document.createElement("span");
+          total.textContent = format.format(count) + (tag ? " shared" : "") + (count === 1 ? " record" : " records");
+          button.append(title, total);
+          button.addEventListener("click", event => {
+            resetCamera();
+            selectTag(label, event.detail === 0);
+          });
+          item.append(button);
+          return item;
+        }));
+        restoreFocus(container, "discovery", active);
+      }
+
+      function renderRecords() {
+        const container = get("records");
+        const active = container.contains(document.activeElement) ? document.activeElement.dataset.record : undefined;
+        page = Math.max(0, Math.min(page, Math.ceil(filtered.length / pageSize) - 1));
+        const offset = page * pageSize;
+        container.replaceChildren(...filtered.slice(offset, offset + pageSize).map(record => {
+          const item = document.createElement("li");
+          const button = document.createElement("button");
+          button.type = "button";
+          button.dataset.record = String(record.index);
+          if (record.index === selected) button.setAttribute("aria-current", "true");
+          const preview = document.createElement("span");
+          preview.className = "snippet";
+          preview.textContent = record.text || "Empty record";
+          const meta = document.createElement("span");
+          meta.className = "metadata";
+          meta.textContent = [record.source, record.tags.map(labelText).join(", ") || "Untagged"].filter(Boolean).join(" · ");
+          button.append(preview, meta);
+          button.addEventListener("click", event => selectRecord(record.index, event.detail === 0));
+          item.append(button);
+          return item;
+        }));
+        restoreFocus(container, "record", active);
+        get("empty").textContent = "No records match this filter.";
+        get("empty").hidden = filtered.length !== 0;
+        get("pager").hidden = filtered.length <= pageSize;
+        get("previous").disabled = page === 0;
+        get("next").disabled = offset + pageSize >= filtered.length;
+        get("range").textContent = filtered.length ? (offset + 1) + "–" + Math.min(filtered.length, offset + pageSize) : "";
+
+        const record = data.records[selected];
+        get("detail").hidden = !record;
+        get("detail-meta").textContent = record
+          ? [record.source, record.role, record.tags.map(labelText).join(", ") || "Untagged"].filter(Boolean).join(" · ")
+          : "";
+      }
+
+      function render() {
+        if (!data) return;
+        const query = get("search").value.trim().toLocaleLowerCase();
+        filtered = data.records.filter(record =>
+          (tag === null || (tag === "" ? !record.tags.length : record.tags.includes(tag)))
+          && (!query || [record.text, record.source, record.role, ...record.tags]
+            .some(value => value.toLocaleLowerCase().includes(query)))
+        );
+        if (selected !== null && !data.records[selected]) {
+          selected = null;
+          clearConversation();
+        }
+        renderFilters();
+        renderDiscovery();
+        renderRecords();
+        requestDraw();
+      }
+
+      function circle(x, y, radius, fill, outline) {
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.fillStyle = fill;
+        ctx.fill();
+        if (outline) {
+          ctx.strokeStyle = outline;
+          ctx.stroke();
+        }
+      }
+
+      function requestDraw() {
+        if (animationFrame !== null) return;
+        animationFrame = requestAnimationFrame(() => {
+          animationFrame = null;
+          draw();
+        });
+      }
+
+      function center() {
+        return { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 };
+      }
+
+      function moveCamera(x, y) {
+        camera.x += x;
+        camera.y += y;
+        requestDraw();
+      }
+
+      function setZoom(value, anchor = center()) {
+        const next = Math.max(minZoom, Math.min(maxZoom, value));
+        if (next === camera.zoom) return;
+        const origin = center();
+        const ratio = next / camera.zoom;
+        camera.x = anchor.x - origin.x + (camera.x + origin.x - anchor.x) * ratio;
+        camera.y = anchor.y - origin.y + (camera.y + origin.y - anchor.y) * ratio;
+        camera.zoom = next;
+        updateZoom();
+        requestDraw();
+      }
+
+      function updateZoom() {
+        get("zoom-level").textContent = Math.round(camera.zoom * 100) + "%";
+        get("zoom-out").disabled = camera.zoom <= minZoom;
+        get("zoom-in").disabled = camera.zoom >= maxZoom;
+      }
+
+      function resetCamera() {
+        Object.assign(camera, { x: 0, y: 0, zoom: 1 });
+        updateZoom();
+        requestDraw();
+      }
+
+      function drawGrid(width, height) {
+        const grid = 30 * camera.zoom;
+        ctx.beginPath();
+        for (let x = (width / 2 + camera.x) % grid; x < width; x += grid) {
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, height);
+        }
+        for (let y = (height / 2 + camera.y) % grid; y < height; y += grid) {
+          ctx.moveTo(0, y);
+          ctx.lineTo(width, y);
+        }
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = "#779eab19";
+        ctx.stroke();
+      }
+
+      function sampleRecords() {
+        const included = new Set();
+        const represented = new Set();
+        if (selected !== null && filtered.some(record => record.index === selected)) included.add(selected);
+        for (const record of filtered) {
+          const names = record.tags.length ? record.tags : [""];
+          if (names.every(name => represented.has(name))) continue;
+          included.add(record.index);
+          names.forEach(name => represented.add(name));
+          if (included.size === graphSize) break;
+        }
+        for (const record of filtered) {
+          if (included.size === graphSize) break;
+          included.add(record.index);
+        }
+        return filtered.filter(record => included.has(record.index));
+      }
+
+      function worldPoint(x, y) {
+        const origin = center();
+        return {
+          x: origin.x + (x - origin.x - camera.x) / camera.zoom,
+          y: origin.y + (y - origin.y - camera.y) / camera.zoom,
+        };
+      }
+
+      function drawOverview(width, height, labels, nodes) {
+        const holder = get("overview");
+        holder.hidden = !overviewContext || !nodes.length;
+        if (holder.hidden) {
+          overviewProjection = null;
+          return;
+        }
+        const w = overview.clientWidth;
+        const h = overview.clientHeight;
+        const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+        const px = Math.round(w * pixelRatio);
+        const py = Math.round(h * pixelRatio);
+        if (overview.width !== px || overview.height !== py) {
+          overview.width = px;
+          overview.height = py;
+        }
+        const scale = Math.min((w - 8) / width, (h - 8) / height);
+        const left = (w - width * scale) / 2;
+        const top = (h - height * scale) / 2;
+        overviewProjection = { left, top, scale, width, height };
+        const g = overviewContext;
+        const project = point => ({ x: left + point.x * scale, y: top + point.y * scale });
+        g.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+        g.clearRect(0, 0, w, h);
+        g.strokeStyle = "#61778680";
+        g.strokeRect(left, top, width * scale, height * scale);
+        g.fillStyle = "#a3bed4a8";
+        for (const node of nodes) {
+          const point = project(node);
+          g.fillRect(point.x, point.y, 1.5, 1.5);
+        }
+        for (const label of labels.values()) {
+          const point = project(label);
+          g.fillStyle = color(label.name);
+          g.fillRect(point.x - 1, point.y - 1, 2.5, 2.5);
+        }
+        const first = project(worldPoint(0, 0));
+        const last = project(worldPoint(width, height));
+        g.fillStyle = "#9eebd521";
+        g.strokeStyle = "#9eebd5";
+        g.fillRect(first.x, first.y, last.x - first.x, last.y - first.y);
+        g.strokeRect(first.x, first.y, last.x - first.x, last.y - first.y);
+      }
+
+      function jumpOverview(event) {
+        if (!overviewProjection) return;
+        const bounds = overview.getBoundingClientRect();
+        const { left, top, scale, width, height } = overviewProjection;
+        const x = Math.max(0, Math.min(width, (event.clientX - bounds.left - left) / scale));
+        const y = Math.max(0, Math.min(height, (event.clientY - bounds.top - top) / scale));
+        const origin = center();
+        camera.x = (origin.x - x) * camera.zoom;
+        camera.y = (origin.y - y) * camera.zoom;
+        requestDraw();
+      }
+
+      function drawAnchor(label, active) {
+        const glow = color(label.name);
+        if (active) {
+          circle(label.x, label.y, 15, glow + "23", glow + "78");
+        }
+        if (!isProject(label.name)) {
+          circle(label.x, label.y, active ? 8 : 7, glow, "#0a131c");
+          return;
+        }
+        const size = active ? 11 : 9;
+        ctx.beginPath();
+        ctx.moveTo(label.x, label.y - size);
+        ctx.lineTo(label.x + size, label.y);
+        ctx.lineTo(label.x, label.y + size);
+        ctx.lineTo(label.x - size, label.y);
+        ctx.closePath();
+        ctx.fillStyle = glow;
+        ctx.fill();
+        ctx.strokeStyle = "#101525";
+        ctx.stroke();
+      }
+
+      function draw() {
+        if (!data || !ctx) return;
+        const width = canvas.clientWidth;
+        const height = canvas.clientHeight;
+        if (!width || !height) return;
+        if (layoutSize && (layoutSize.width !== width || layoutSize.height !== height)) {
+          camera.x *= width / layoutSize.width;
+          camera.y *= height / layoutSize.height;
+        }
+        layoutSize = { width, height };
+        const scale = Math.min(window.devicePixelRatio || 1, 2);
+        const pixelWidth = Math.round(width * scale);
+        const pixelHeight = Math.round(height * scale);
+        if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+          canvas.width = pixelWidth;
+          canvas.height = pixelHeight;
+        }
+        ctx.setTransform(scale, 0, 0, scale, 0, 0);
+        ctx.clearRect(0, 0, width, height);
+        drawGrid(width, height);
+        hits = [];
+
+        const sample = sampleRecords();
+        const names = labelNames(sample).sort((left, right) =>
+          Number(isProject(right)) - Number(isProject(left)) || left.localeCompare(right)
+        );
+        get("graph-caption").textContent = sample.length
+          ? "Showing " + format.format(sample.length) + " of " + format.format(filtered.length) +
+            " matching records. The list lets you browse the full page."
+          : "Choose another tag or search to see connections.";
+        if (!sample.length) {
+          get("overview").hidden = true;
+          overviewProjection = null;
+          ctx.font = "14px sans-serif";
+          ctx.fillStyle = "#aec5c5";
+          ctx.textAlign = "center";
+          ctx.fillText("No connections in this view", width / 2, height / 2);
+          return;
+        }
+
+        const cx = width / 2;
+        const cy = height / 2;
+        ctx.save();
+        ctx.translate(cx + camera.x, cy + camera.y);
+        ctx.scale(camera.zoom, camera.zoom);
+        ctx.translate(-cx, -cy);
+        const tagX = width * (width < 360 ? .25 : .24);
+        const tagY = height * .23;
+        const outerX = width * .44;
+        const outerY = height * .42;
+        const labels = new Map(names.map((name, index) => {
+          const theta = index * Math.PI * 2 / names.length - Math.PI / 2;
+          return [name, { name, theta, x: cx + Math.cos(theta) * tagX, y: cy + Math.sin(theta) * tagY }];
+        }));
+        const groups = new Map(names.map(name => [name, []]));
+        for (const record of sample) {
+          const anchor = tag || record.tags.find(isProject) || record.tags[0] || "";
+          groups.get(anchor).push(record);
+        }
+
+        const nodes = [];
+        for (const [name, group] of groups) {
+          const label = labels.get(name);
+          const sector = Math.min(1.95, Math.PI * 2 / names.length * .84);
+          group.forEach((record, index) => {
+            let angle = label.theta;
+            if (group.length > 1) angle += (index / (group.length - 1) - .5) * sector;
+            const depth = 1 - (index % 3) * .095;
+            nodes.push({
+              record, x: cx + Math.cos(angle) * outerX * depth, y: cy + Math.sin(angle) * outerY * depth
+            });
+          });
+        }
+
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = "#68888d49";
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, tagX, tagY, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        const activeRecord = data.records[hovered?.record ?? selected];
+        const focusLabels = hovered?.label !== undefined ? new Set([hovered.label]) :
+          activeRecord?.tags.length ? new Set(activeRecord.tags) : tag === null ? null : new Set([tag]);
+        const now = performance.now();
+        let pulseVisible = false;
+        for (const [index, started] of recentTags) {
+          if (now - started >= 700 || reducedMotion?.matches) recentTags.delete(index);
+        }
+        for (const node of nodes) {
+          const connections = node.record.tags.length ? node.record.tags : [""];
+          const active = [selected, hovered?.record].includes(node.record.index);
+          const related = !focusLabels || active || connections.some(label => focusLabels.has(label));
+          ctx.globalAlpha = related ? 1 : .29;
+          for (const label of connections) {
+            const point = labels.get(label);
+            if (!point) continue;
+            ctx.beginPath();
+            ctx.moveTo(point.x, point.y);
+            const curve = (point.y - node.y) * .11;
+            ctx.quadraticCurveTo((point.x + node.x) / 2 + curve, (point.y + node.y) / 2, node.x, node.y);
+            ctx.strokeStyle = color(label) + (active ? "f0" : related && focusLabels ? "a0" : "51");
+            ctx.lineWidth = active ? 1.6 : 1;
+            ctx.stroke();
+          }
+          const accent = color(tag || connections.find(isProject) || connections[0]);
+          if (recentTags.has(node.record.index)) {
+            const pulse = (now - recentTags.get(node.record.index)) / 700;
+            ctx.globalAlpha = (1 - pulse) * (related ? 1 : .29);
+            circle(node.x, node.y, 7 + pulse * 12, accent + "26", accent);
+            ctx.globalAlpha = related ? 1 : .29;
+            pulseVisible = true;
+          }
+          if (active) circle(node.x, node.y, 10, accent + "34", accent + "92");
+          circle(node.x, node.y, active ? 6 : 4, accent, active ? "#ffffff" : null);
+          hits.push({ x: node.x, y: node.y, radius: 10, record: node.record.index,
+            action: () => selectRecord(node.record.index) });
+        }
+
+        ctx.textBaseline = "middle";
+        ctx.textAlign = "center";
+        ctx.font = "600 12px sans-serif";
+        for (const label of labels.values()) {
+          const active = focusLabels?.has(label.name) ?? false;
+          ctx.globalAlpha = !focusLabels || active ? 1 : .38;
+          drawAnchor(label, active);
+          const title = labelText(label.name).slice(0, 22);
+          const position = label.y >= cy ? label.y - 17 : label.y + 18;
+          const w = ctx.measureText(title).width / 2 + 5;
+          const x = Math.max(w, Math.min(width - w, label.x));
+          ctx.fillStyle = "#12212a";
+          ctx.fillRect(x - w, position - 8, w * 2, 16);
+          ctx.fillStyle = color(label.name);
+          ctx.fillText(title, x, position);
+          hits.push({ x: label.x, y: label.y, radius: 15, label: label.name, action: () => selectTag(label.name) });
+        }
+        ctx.restore();
+        drawOverview(width, height, labels, nodes);
+        if (pulseVisible) requestDraw();
+      }
+
+      function pointerAt(event) {
+        const bounds = canvas.getBoundingClientRect();
+        return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+      }
+
+      function hitAt(point) {
+        const { x, y } = worldPoint(point.x, point.y);
+        for (let index = hits.length - 1; index >= 0; index -= 1) {
+          const hit = hits[index];
+          const radius = Math.max(10 / camera.zoom, hit.radius);
+          if (Math.hypot(hit.x - x, hit.y - y) <= radius) return hit;
+        }
+      }
+
+      function updateHover(hit) {
+        if (hit?.label === hovered?.label && hit?.record === hovered?.record) return;
+        hovered = hit ? { label: hit.label, record: hit.record } : null;
+        requestDraw();
+      }
+
+      function pinch() {
+        const [first, second] = pointers.values();
+        return {
+          x: (first.x + second.x) / 2,
+          y: (first.y + second.y) / 2,
+          distance: Math.hypot(first.x - second.x, first.y - second.y),
+        };
+      }
+
+      canvas.addEventListener("pointerdown", event => {
+        if (event.button !== 0) return;
+        updateHover(null);
+        const point = pointerAt(event);
+        if (!pointers.size) gesture = { start: point, moved: false };
+        else gesture.moved = true;
+        pointers.set(event.pointerId, point);
+        canvas.setPointerCapture(event.pointerId);
+      });
+
+      canvas.addEventListener("pointermove", event => {
+        const point = pointerAt(event);
+        const previous = pointers.get(event.pointerId);
+        if (!previous) {
+          const hit = hitAt(point);
+          canvas.classList.toggle("is-node", Boolean(hit));
+          updateHover(hit);
+          return;
+        }
+        if (pointers.size > 1) {
+          const before = pinch();
+          pointers.set(event.pointerId, point);
+          const after = pinch();
+          moveCamera(after.x - before.x, after.y - before.y);
+          if (before.distance > 0 && after.distance > 0) setZoom(camera.zoom * after.distance / before.distance, after);
+        } else {
+          pointers.set(event.pointerId, point);
+          const start = gesture.moved ? previous : gesture.start;
+          const dx = point.x - start.x;
+          const dy = point.y - start.y;
+          if (gesture.moved || Math.hypot(dx, dy) > 5) {
+            gesture.moved = true;
+            moveCamera(dx, dy);
+          }
+        }
+        canvas.classList.toggle("is-panning", gesture.moved);
+      });
+
+      function finishPointer(event, activate) {
+        if (!pointers.has(event.pointerId)) return;
+        const point = pointerAt(event);
+        const tap = activate && !gesture.moved && pointers.size === 1 &&
+          Math.hypot(point.x - gesture.start.x, point.y - gesture.start.y) <= 5;
+        pointers.delete(event.pointerId);
+        if (!pointers.size) {
+          gesture = null;
+          canvas.classList.remove("is-panning");
+        }
+        const hit = event.pointerType === "mouse" ? hitAt(point) : null;
+        canvas.classList.toggle("is-node", Boolean(hit));
+        updateHover(hit);
+        if (tap) hitAt(point)?.action();
+      }
+
+      canvas.addEventListener("pointerup", event => finishPointer(event, true));
+      canvas.addEventListener("pointercancel", event => finishPointer(event, false));
+      canvas.addEventListener("lostpointercapture", event => finishPointer(event, false));
+      canvas.addEventListener("pointerleave", () => {
+        if (!pointers.size) {
+          canvas.classList.remove("is-node");
+          updateHover(null);
+        }
+      });
+      canvas.addEventListener("wheel", event => {
+        event.preventDefault();
+        const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1;
+        const power = Math.max(-1, Math.min(1, -event.deltaY * units * .002));
+        setZoom(camera.zoom * Math.exp(power), pointerAt(event));
+      }, { passive: false });
+      function handleCameraKey(event) {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        const step = event.shiftKey ? 96 : 48;
+        switch (event.key.toLowerCase()) {
+          case "arrowleft": case "a": moveCamera(step, 0); break;
+          case "arrowright": case "d": moveCamera(-step, 0); break;
+          case "arrowup": case "w": moveCamera(0, step); break;
+          case "arrowdown": case "s": moveCamera(0, -step); break;
+          case "+": case "=": setZoom(camera.zoom * 1.25); break;
+          case "-": case "−": setZoom(camera.zoom / 1.25); break;
+          case "home": case "0": resetCamera(); break;
+          default: return;
+        }
+        event.preventDefault();
+      }
+      canvas.addEventListener("keydown", handleCameraKey);
+      overview.addEventListener("keydown", handleCameraKey);
+      overview.addEventListener("pointerdown", event => {
+        if (event.button !== 0 || !overviewProjection) return;
+        overview.setPointerCapture(event.pointerId);
+        jumpOverview(event);
+      });
+      overview.addEventListener("pointermove", event => {
+        if (overview.hasPointerCapture(event.pointerId)) jumpOverview(event);
+      });
+      get("zoom-in").addEventListener("click", () => setZoom(camera.zoom * 1.25));
+      get("zoom-out").addEventListener("click", () => setZoom(camera.zoom / 1.25));
+      get("reset-view").addEventListener("click", resetCamera);
+      get("search").addEventListener("input", () => { page = 0; render(); });
+      get("previous").addEventListener("click", () => { page -= 1; renderRecords(); });
+      get("next").addEventListener("click", () => { page += 1; renderRecords(); });
+      get("conversation-previous").addEventListener("click", () => {
+        if (conversation?.page > 0) requestConversation(conversation.page - 1, true);
+      });
+      get("conversation-next").addEventListener("click", () => {
+        if (conversation && conversation.page + 1 < conversation.totalPages) requestConversation(conversation.page + 1, true);
+      });
+      if (typeof ResizeObserver === "function") new ResizeObserver(requestDraw).observe(canvas);
+      else window.addEventListener("resize", requestDraw);
+
+      if (!ctx) {
+        canvas.hidden = true;
+        get("map-controls").hidden = true;
+        get("graph-keys").hidden = true;
+        get("graph-instructions").textContent = "Use the tag filters and record list to browse connections.";
+      }
+
+      window.renderInferenceMap = incoming => {
+        if (!incoming || !Array.isArray(incoming.records) || !Array.isArray(incoming.labels)) return;
+        if (data?.pageStart !== incoming.pageStart || data?.pageEnd !== incoming.pageEnd) {
+          selected = null;
+          tag = null;
+          page = 0;
+          hovered = null;
+          recentTags.clear();
+          clearConversation();
+          resetCamera();
+        } else if (data && !reducedMotion?.matches) {
+          const now = performance.now();
+          incoming.records.slice(0, 240).forEach((record, index) => {
+            const previous = data.records[index];
+            if (previous && record.tags.some(label => !previous.tags.includes(label))) {
+              recentTags.set(index, now);
+            }
+          });
+        }
+        data = {
+          ...incoming,
+          records: incoming.records.slice(0, 240).map((record, index) => ({ ...record, index }))
+        };
+        if (tag !== null && !labelNames(data.records).includes(tag)) tag = null;
+        get("total").textContent = format.format(data.totalRecords);
+        get("tagged").textContent = format.format(data.taggedRecords);
+        const projects = data.labels.filter(label => isProject(label.name)).length;
+        get("tag-count").textContent = format.format(data.labels.length - projects);
+        get("project-count").textContent = format.format(projects);
+        const status = get("map-status");
+        const message = data.isPaused ? "Tagging paused on this device." : data.isTagging
+          ? "Adding tags on this device…"
+          : data.totalRecords ? "Records " + format.format(data.pageStart) + "–" + format.format(data.pageEnd) +
+            " of " + format.format(data.totalRecords) : "There are no records in the vault yet.";
+        status.dataset.state = data.isPaused ? "paused" : data.isTagging ? "running" : "idle";
+        if (status.textContent !== message) status.textContent = message;
+        render();
+      };
+      window.renderInferenceConversation = renderConversation;
+
+      window.addEventListener("message", event => {
+        if (event.source !== window.parent) return;
+        if (event.data?.type === "bymyself-inference-map") {
+          window.renderInferenceMap(event.data.snapshot);
+        } else if (event.data?.type === "bymyself-inference-conversation") {
+          renderConversation(event.data.conversation);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

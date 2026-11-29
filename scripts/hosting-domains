@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Register BYMYSELF.ai's Firebase domain mappings and report provider-issued DNS records."""
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import time
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+
+API = "https://firebasehosting.googleapis.com/v1beta1/"
+DOMAINS = {"bymyself.ai": "", "www.bymyself.ai": "bymyself.ai"}
+
+
+class RefuseRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+OPENER = build_opener(RefuseRedirects())
+
+
+class APIError(Exception):
+    def __init__(self, status, message):
+        super().__init__(f"Firebase Hosting HTTP {status}: {message}")
+        self.status = status
+
+
+class Hosting:
+    def __init__(self, project, site, account):
+        self.domains = f"projects/{project}/sites/{site}/customDomains"
+        token = subprocess.check_output(
+            ["gcloud", "auth", "print-access-token", f"--account={account}"], text=True
+        ).strip()
+        if not token:
+            raise ValueError("gcloud did not return an access token.")
+        self.token = token
+        self.headers = {
+            "Authorization": f"Bearer {token}",
+            "X-Goog-User-Project": project,
+            "Content-Type": "application/json",
+        }
+
+    def request(self, method, resource, body=None):
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        request = Request(API + resource, data=data, headers=self.headers, method=method)
+        try:
+            with OPENER.open(request, timeout=20) as response:
+                return json.load(response)
+        except HTTPError as error:
+            try:
+                message = json.load(error)["error"]["message"].replace(self.token, "[redacted]")
+            except (KeyError, TypeError, ValueError):
+                message = error.reason
+            raise APIError(error.code, message) from error
+
+    def get(self, domain):
+        try:
+            return self.request("GET", f"{self.domains}/{domain}")
+        except APIError as error:
+            if error.status == 404:
+                return None
+            raise
+
+    def create(self, domain, redirect, validate):
+        params = urlencode({"customDomainId": domain, "validateOnly": str(validate).lower()})
+        body = {"redirectTarget": redirect} if redirect else {}
+        operation = self.request("POST", f"{self.domains}?{params}", body)
+        for _ in range(15):
+            if operation.get("done"):
+                if "error" in operation:
+                    raise ValueError(operation["error"].get("message", "Domain operation failed."))
+                return
+            time.sleep(2)
+            operation = self.request("GET", operation["name"])
+        raise ValueError(
+            f"Domain operation still pending for {domain}. Run status before retrying creation."
+        )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["plan", "attach", "status"])
+    parser.add_argument("--project", required=True)
+    parser.add_argument("--site", help="Hosting site ID. Defaults to the project ID.")
+    parser.add_argument("--account", required=True)
+    args = parser.parse_args()
+    site = args.site or args.project
+    for identifier in (args.project, site):
+        if not re.fullmatch(r"[a-z][a-z0-9-]{4,29}", identifier):
+            parser.error("Project and site must be Google Cloud identifiers.")
+
+    hosting = Hosting(args.project, site, args.account)
+    existing = {domain: hosting.get(domain) for domain in DOMAINS}
+    if args.action == "status":
+        print(json.dumps(existing, indent=2))
+        return
+
+    missing = {}
+    for domain, expected_redirect in DOMAINS.items():
+        current = existing[domain]
+        if current is None:
+            missing[domain] = expected_redirect
+        elif current.get("redirectTarget", "") != expected_redirect:
+            raise ValueError(f"{domain} has a different Hosting redirect. Review it before editing.")
+    for domain, redirect in missing.items():
+        hosting.create(domain, redirect, validate=True)
+    if args.action == "plan":
+        print(json.dumps({"present": [domain for domain in DOMAINS if domain not in missing],
+                          "validatedForCreation": list(missing)}, indent=2))
+        return
+    for domain, redirect in missing.items():
+        hosting.create(domain, redirect, validate=False)
+    print(json.dumps({domain: hosting.get(domain) for domain in DOMAINS}, indent=2))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (APIError, URLError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(str(error))

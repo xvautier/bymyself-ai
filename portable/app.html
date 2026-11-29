@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'sha256-{{SCRIPT_HASH}}' 'sha256-{{MAP_SCRIPT_HASH}}'; style-src 'sha256-{{STYLE_HASH}}' 'sha256-{{MAP_STYLE_HASH}}'; frame-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>BYMYSELF.ai Portable</title>
+  <style>{{STYLE}}</style>
+</head>
+<body>
+  <header>
+    <div class="product"><p>BYMYSELF.ai Portable</p><small id="version">Version {{VERSION}}</small></div>
+    <button id="lock" type="button" hidden>Lock vault</button>
+  </header>
+  <main>
+    <section id="gate" class="panel" aria-labelledby="gate-title">
+      <h1 id="gate-title">Your personal dataset.</h1>
+      <p>Open an encrypted BYMYSELF.ai vault or create one from the transcripts you choose.</p>
+      <p id="unsupported" class="problem" hidden>Save this app to your device, then open the file in a browser with local Web Crypto support.</p>
+      <form id="authenticate" autocomplete="off" hidden>
+        <label for="action">Vault</label>
+        <select id="action">
+          <option value="create">Create a vault</option>
+          <option value="open">Open index.html</option>
+          <option value="resume" hidden>Resume this session</option>
+        </select>
+        <div id="open-fields" hidden>
+          <label for="vault-file">Encrypted index file</label>
+          <input id="vault-file" type="file" accept=".html,text/html">
+        </div>
+        <label for="passphrase">Passphrase</label>
+        <input id="passphrase" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+        <div id="confirm-fields">
+          <label for="confirm">Confirm passphrase</label>
+          <input id="confirm" type="password" autocomplete="off" autocapitalize="none" spellcheck="false">
+          <p class="hint">A new vault needs a passphrase of at least 12 characters. Keep it somewhere you can recover it.</p>
+        </div>
+        <button type="submit" class="primary" id="authenticate-button">Create vault</button>
+      </form>
+      <p id="gate-status" role="status"></p>
+    </section>
+    <section id="workspace" hidden aria-labelledby="workspace-title">
+      <section class="overview">
+        <div>
+          <h1 id="workspace-title" tabindex="-1">Your personal dataset.</h1>
+          <p id="summary"></p>
+        </div>
+        <div class="workspace-actions">
+          <button id="prepare-share" type="button">Prepare to share</button>
+          <button id="save" type="button" class="primary">Save encrypted vault</button>
+        </div>
+      </section>
+      <nav class="workspace-tabs" aria-label="Workspace">
+        <button id="dataset-tab" type="button" aria-pressed="true" aria-controls="dataset-panel">Dataset</button>
+        <button id="projects-tab" type="button" aria-pressed="false" aria-controls="projects-panel">Projects</button>
+        <button id="local-inference-tab" type="button" aria-pressed="false" aria-controls="inference-panel">Local Inference</button>
+        <button id="inference-log-tab" type="button" aria-pressed="false" aria-controls="inference-log-panel">Inference Log</button>
+      </nav>
+      <p id="status" role="status"></p>
+      <div class="grid" id="dataset-panel">
+        <section class="panel" aria-labelledby="import-title">
+          <h2 id="import-title">Import transcripts</h2>
+          <p>Choose local files. The browser gives BYMYSELF.ai access to those files for this session.</p>
+          <form id="importer">
+            <label for="source-kind">Format</label>
+            <select id="source-kind">
+              <option value="codex">Codex JSONL</option>
+              <option value="claudeCode">Claude Code JSONL</option>
+              <option value="antigravity">Antigravity transcript JSONL</option>
+              <option value="genericFolder">Generic text or conversation JSON</option>
+              <option value="fullImport">Full Import (detect formats)</option>
+            </select>
+            <label for="transcripts">Files to import</label>
+            <input id="transcripts" type="file" multiple accept=".jsonl,.json,.txt,.md,.markdown" aria-describedby="transcript-formats" required>
+            <p class="hint" id="transcript-formats">Full Import detects supported formats in the files you choose.</p>
+            <button id="import" type="submit">Import files</button>
+          </form>
+          <p class="hint">Save the encrypted index in a private, local folder. Your browser controls the save location and directory permissions.</p>
+        </section>
+        <section class="panel library" aria-labelledby="library-title">
+          <div class="library-heading">
+            <h2 id="library-title">Interactions</h2>
+            <div class="view-switch" role="group" aria-label="Interaction view">
+              <button id="list-mode" type="button" aria-pressed="true">List</button>
+              <button id="spatial-mode" type="button" aria-pressed="false">Spatial</button>
+            </div>
+          </div>
+          <label for="search">Search interactions</label>
+          <input id="search" type="search" autocomplete="off" placeholder="Message, role, or file">
+          <p id="empty" class="hint"></p>
+          <div id="list-view">
+            <ul id="results"></ul>
+            <div id="paging" hidden>
+              <button id="previous" type="button">Previous</button>
+              <p id="page" role="status"></p>
+              <button id="next" type="button">Next</button>
+            </div>
+          </div>
+          <div id="spatial-view" hidden>
+            <div class="spatial-scene">
+              <div id="spatial-deck" class="spatial-deck" role="group" aria-label="Interaction cards" aria-describedby="spatial-help"></div>
+            </div>
+            <div class="spatial-controls">
+              <button id="spatial-previous" type="button">Previous</button>
+              <p id="spatial-position" role="status"></p>
+              <button id="spatial-next" type="button">Next</button>
+              <input id="spatial-jump" type="range" min="1" max="1" value="1" aria-label="Jump to an interaction">
+            </div>
+            <p id="spatial-help" class="hint">Select a side card to move. Use the left and right arrow keys on the cards, or select the front card to read it.</p>
+          </div>
+          <article id="detail" hidden>
+            <h3 id="detail-title" tabindex="-1"></h3>
+            <p class="hint" id="detail-tags" hidden></p>
+            <p class="hint" id="detail-projects" hidden></p>
+            <pre id="detail-text"></pre>
+          </article>
+        </section>
+      </div>
+      <section class="panel inference-panel" id="projects-panel" aria-labelledby="projects-title" hidden>
+        <h2 id="projects-title">Projects</h2>
+        <p class="hint">Describe what belongs in a project. Local inference uses that description to suggest record matches.</p>
+        <form id="project-form" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+          <label for="project-name">Project name</label>
+          <input id="project-name" maxlength="55" required>
+          <label for="project-description">Short description</label>
+          <textarea id="project-description" maxlength="500" rows="3" required></textarea>
+          <div class="inference-actions">
+            <button type="submit" id="project-save" class="primary">Create Project</button>
+            <button type="button" id="project-cancel" hidden>Cancel Edit</button>
+          </div>
+        </form>
+        <ul class="workspace-items" id="projects-list"></ul>
+      </section>
+      <section id="inference-panel" class="panel inference-panel" aria-labelledby="inference-title" hidden>
+        <h2 id="inference-title">Local Inference</h2>
+        <p id="inference-state" role="status"></p>
+        <p>The built-in model adds tags on this device. The app turns those tags into an interactive data map.</p>
+        <details>
+          <summary>Tagging instruction</summary>
+          <p class="hint" id="inference-instruction"></p>
+        </details>
+        <div class="inference-actions">
+          <button id="enable-inference" class="primary" type="button">Enable Local Inference</button>
+          <button id="tag-new-records" class="primary" type="button" hidden>Tag and Match Records</button>
+          <button id="open-inference-map" type="button" hidden>Open Data Map</button>
+          <button id="disable-inference" type="button" hidden>Turn Off</button>
+        </div>
+      </section>
+      <section class="panel inference-panel" id="inference-log-panel" aria-labelledby="inference-log-title" hidden>
+        <h2 id="inference-log-title">Inference Log</h2>
+        <p class="hint">Each entry is one record checked. Input tokens are the terms processed by the built-in classifier.</p>
+        <dl class="inference-totals">
+          <div><dt>Input tokens</dt><dd id="inference-log-tokens">0</dd></div>
+          <div><dt>Local evaluations</dt><dd id="inference-log-count">0</dd></div>
+        </dl>
+        <ul class="workspace-items" id="inference-log-entries"></ul>
+        <div class="inference-actions" id="inference-log-paging" hidden>
+          <button id="inference-log-previous" type="button">Previous</button>
+          <span id="inference-log-page" role="status"></span>
+          <button id="inference-log-next" type="button">Next</button>
+        </div>
+      </section>
+      <dialog id="inference-dialog" aria-labelledby="inference-map-title">
+        <header class="inference-map-controls">
+          <h2 id="inference-map-title">Data Map</h2>
+          <p id="inference-progress" role="status"></p>
+          <div class="inference-actions">
+            <button id="inference-map-previous" type="button">Previous</button>
+            <button id="inference-map-next" type="button">Next</button>
+            <button id="pause-inference" type="button" hidden>Pause Tagging</button>
+            <button id="cancel-inference" type="button" hidden>Stop Tagging</button>
+            <button id="close-inference-map" type="button">Close Map</button>
+          </div>
+        </header>
+        <iframe id="inference-map-frame" title="Tag graph" sandbox="allow-scripts"></iframe>
+      </dialog>
+      <dialog id="share-dialog" aria-labelledby="share-title">
+        <div class="share-heading">
+          <h2 id="share-title">Prepare to share</h2>
+          <button id="share-close" type="button">Close</button>
+        </div>
+        <p>Prepare a public listing and keep the reviewed records for people you approve. This saves two readable JSON files on your device.</p>
+        <form id="share-form" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+          <div class="share-grid">
+            <section aria-labelledby="share-listing-title">
+              <h3 id="share-listing-title">Public listing</h3>
+              <label for="share-mode">Offer</label>
+              <select id="share-mode">
+                <option value="bid">Take one-time bids</option>
+                <option value="subscription">Offer monthly access</option>
+                <option value="question">Ask a question</option>
+              </select>
+              <label for="share-offer-title">Title</label>
+              <input id="share-offer-title" autocorrect="off" autocapitalize="none" spellcheck="false">
+              <label for="share-preview">Public preview</label>
+              <textarea id="share-preview" rows="3" autocorrect="off" autocapitalize="none" spellcheck="false"></textarea>
+              <div id="share-question-fields" hidden>
+                <label for="share-question">Question for agents to answer</label>
+                <textarea id="share-question" rows="3" autocorrect="off" autocapitalize="none" spellcheck="false"></textarea>
+              </div>
+              <div id="share-price-fields" hidden>
+                <label for="share-price">Monthly price in USD</label>
+                <input id="share-price" inputmode="decimal" value="19.00">
+              </div>
+              <label class="share-check"><input id="share-updates" type="checkbox"> Offer later updates</label>
+              <p class="hint">Review and approve each new version before sharing it.</p>
+            </section>
+            <section aria-labelledby="share-selection-title">
+              <h3 id="share-selection-title">Choose records</h3>
+              <label for="share-search">Search the vault</label>
+              <input id="share-search" type="search" autocorrect="off" autocapitalize="none" spellcheck="false">
+              <div id="share-choices"></div>
+              <div id="share-paging" hidden>
+                <button id="share-previous" type="button">Previous</button>
+                <span id="share-page" role="status"></span>
+                <button id="share-next" type="button">Next</button>
+              </div>
+            </section>
+          </div>
+          <section class="share-context" aria-labelledby="share-context-title">
+            <h3 id="share-context-title">Reviewed records</h3>
+            <p class="hint">Selected text starts with common identifiers replaced. Read it and edit any names or identifying details that remain.</p>
+            <p id="share-empty" class="hint">Choose records above to review their text here.</p>
+            <div id="share-editors"></div>
+          </section>
+          <div class="share-actions">
+            <label class="share-check"><input id="share-reviewed" type="checkbox"> I reviewed the listing and selected text for sharing.</label>
+            <div>
+              <button id="share-save-listing" type="button" class="primary" disabled>Save listing JSON</button>
+              <button id="share-save-data" type="button" disabled>Save reviewed data JSON</button>
+            </div>
+            <p id="share-status" role="status"></p>
+          </div>
+        </form>
+      </dialog>
+    </section>
+    <footer>This app runs from a local file. Your browser and operating system have their own network and screen-sharing settings.</footer>
+  </main>
+  <script>{{SCRIPT}}</script>
+</body>
+</html>

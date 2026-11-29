@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+"""Stage, verify, and promote the static BYMYSELF.ai site on Firebase Hosting."""
+
+import argparse
+import gzip
+import hashlib
+import io
+import json
+import re
+import secrets
+import subprocess
+import sys
+import time
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+from zipfile import BadZipFile
+
+
+REPO = Path(__file__).resolve().parent.parent
+CONFIG = REPO / "infra/firebase"
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(CONFIG))
+from artifacts import RELEASE_ROUTE, SOURCE_ZIP, checked_file, release_assets, source_archive, write_source
+
+API = "https://firebasehosting.googleapis.com/v1beta1/"
+UPLOAD = "https://upload-firebasehosting.googleapis.com/upload/"
+SITE_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?")
+SHA256 = re.compile(r"[0-9a-f]{64}")
+STATIC = {
+    "/index.html": REPO / "site/index.html",
+    "/styles.css": REPO / "site/styles.css",
+    "/themes.css": REPO / "site/themes.css",
+    "/spatial.css": REPO / "site/spatial.css",
+    "/icon.png": REPO / "site/icon.png",
+    "/app.js": REPO / "site/app.js",
+    "/spatial.js": REPO / "site/spatial.js",
+    "/releases.json": REPO / "site/releases.json",
+    "/health.txt": CONFIG / "health.txt",
+    "/404.html": CONFIG / "404.html",
+}
+RETIRED = ("/library", "/api", "/mcp", "/feed.xml", "/Caddyfile.site", "/.env")
+SOURCE_ROUTE = f"/source/{SOURCE_ZIP}"
+SOURCE_CHECKSUM_ROUTE = f"{SOURCE_ROUTE}.sha256"
+
+
+class RefuseRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+OPENER = build_opener(RefuseRedirects())
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def compressed(data):
+    output = io.BytesIO()
+    with gzip.GzipFile(filename="", fileobj=output, mtime=0, mode="wb") as archive:
+        archive.write(data)
+    return output.getvalue()
+
+
+def load_files(releases):
+    files = {route: checked_file(file, REPO) for route, file in STATIC.items()}
+    archive = source_archive(REPO)
+    files[SOURCE_ROUTE] = archive
+    files[SOURCE_CHECKSUM_ROUTE] = f"{digest(archive)}  {SOURCE_ZIP}\n".encode("ascii")
+    if releases:
+        files.update(release_assets(releases, REPO))
+    return files
+
+
+def check_project_site(project, site):
+    if not SITE_LABEL.fullmatch(project) or not SITE_LABEL.fullmatch(site):
+        raise ValueError("Use valid Google project and Firebase Hosting site identifiers.")
+
+
+class HostingRequestError(RuntimeError):
+    def __init__(self, method, status, detail):
+        self.status = status
+        super().__init__(f"Firebase Hosting {method} failed (HTTP {status}): {detail}")
+
+
+class Hosting:
+    def __init__(self, project, site, account):
+        check_project_site(project, site)
+        self.project = project
+        self.site = site
+        self.site_path = f"sites/{site}"
+        self.token = subprocess.check_output(
+            ["gcloud", "auth", "print-access-token", "--account", account],
+            text=True,
+        ).strip()
+        if not self.token:
+            raise RuntimeError("gcloud did not return an access token.")
+        result = self.call("GET", f"projects/{project}/{self.site_path}")
+        if not result.get("name", "").endswith(f"/{self.site_path}"):
+            raise RuntimeError("Unable to verify site ownership in the selected project.")
+
+    def request(self, method, url, body=None, content_type=None):
+        headers = {
+            "Authorization": f"Bearer {self.token}",
+            "X-Goog-User-Project": self.project,
+        }
+        if content_type:
+            headers["Content-Type"] = content_type
+        try:
+            with OPENER.open(Request(url, data=body, headers=headers, method=method), timeout=45) as response:
+                return response.read()
+        except HTTPError as error:
+            try:
+                detail = json.loads(error.read(16384))["error"]["message"].replace(self.token, "[redacted]")
+            except (KeyError, ValueError, TypeError):
+                detail = error.reason
+            raise HostingRequestError(method, error.code, detail) from None
+
+    def call(self, method, route, values=None, query=None):
+        suffix = f"?{urlencode(query)}" if query else ""
+        body = json.dumps(values).encode() if values is not None else None
+        response = self.request(method, API + route + suffix, body, "application/json")
+        return json.loads(response) if response else {}
+
+    def get_channel(self, channel):
+        try:
+            return self.call("GET", f"{self.site_path}/channels/{channel}")
+        except HostingRequestError as error:
+            if channel == "live" and error.status == 404:
+                return {}
+            raise
+
+    def release(self, channel, version):
+        parent = self.site_path if channel == "live" else f"{self.site_path}/channels/{channel}"
+        return self.call(
+            "POST", f"{parent}/releases",
+            {"message": "Verified BYMYSELF.ai static website and public releases"},
+            {"versionName": version},
+        )
+
+    def upload(self, version, encoded):
+        names = sorted(encoded)
+        for chunk in range(0, len(names), 1000):
+            files = {name: digest(encoded[name]) for name in names[chunk:chunk + 1000]}
+            payloads = {checksum: encoded[name] for name, checksum in files.items()}
+            needed = self.call("POST", f"{version}:populateFiles", {"files": files})
+            upload_url = f"{UPLOAD}{version}/files"
+            hashes = needed.get("uploadRequiredHashes", [])
+            if hashes and needed.get("uploadUrl") != upload_url:
+                raise RuntimeError("Hosting returned an unexpected upload location.")
+            for checksum in hashes:
+                if checksum not in payloads:
+                    raise RuntimeError("Hosting requested an unrecognized file hash.")
+                self.request("POST", f"{upload_url}/{checksum}", payloads[checksum], "application/octet-stream")
+
+    def preserve_releases(self, previous, encoded):
+        if not previous:
+            return
+        next_page = ""
+        while True:
+            page = self.call("GET", f"{previous}/files", query={"pageToken": next_page} if next_page else None)
+            for file in page.get("files", []):
+                name = "/" + file["path"].lstrip("/")
+                if RELEASE_ROUTE.fullmatch(name) and (name not in encoded or digest(encoded[name]) != file["hash"]):
+                    raise ValueError(f"An immutable live release would be lost or changed: {name}")
+            next_page = page.get("nextPageToken")
+            if not next_page:
+                return
+
+
+def version_for(channel):
+    return ((channel.get("release") or {}).get("version") or {}).get("name")
+
+
+def safe_version(version, site):
+    if not re.fullmatch(rf"sites/{re.escape(site)}/versions/[a-zA-Z0-9_-]+", version or ""):
+        raise ValueError("Hosting returned an invalid version for this site.")
+    return version
+
+
+def verify(base_url, files, csp):
+    location = urlsplit(base_url)
+    if location.scheme != "https" or not location.hostname or location.netloc != location.hostname or location.path not in {"", "/"} or location.query or location.fragment:
+        raise ValueError("Verification requires a bare HTTPS hostname.")
+    base_url = base_url.rstrip("/")
+
+    def fetch(path):
+        request = Request(f"{base_url}{path}", headers={"Accept-Encoding": "identity", "Cache-Control": "no-cache"})
+        try:
+            with OPENER.open(request, timeout=25) as response:
+                return response.status, response.headers, response.read()
+        except HTTPError as error:
+            with error:
+                return error.code, error.headers, error.read()
+
+    content_type = {
+        ".html": {"text/html"}, ".css": {"text/css"}, ".png": {"image/png"},
+        ".js": {"text/javascript", "application/javascript"}, ".json": {"application/json"},
+        ".txt": {"text/plain"}, ".sha256": {"text/plain"}, ".zip": {"application/zip", "application/octet-stream"},
+    }
+    for name, checksum in files.items():
+        path = {"/index.html": "/", "/health.txt": "/health"}.get(name, name)
+        if name == "/404.html":
+            continue
+        status, headers, body = fetch(path)
+        if status != 200 or digest(body) != checksum:
+            raise RuntimeError(f"{base_url}{path} did not serve the expected bytes (HTTP {status}).")
+        if headers.get_content_type() not in content_type[Path(name).suffix]:
+            raise RuntimeError(f"{base_url}{path} returned an unexpected content type.")
+        if name == "/index.html" and (
+            headers.get("Content-Security-Policy") != csp or headers.get("X-Content-Type-Options") != "nosniff"
+        ):
+            raise RuntimeError(f"{base_url}/ did not send the reviewed security headers.")
+        if RELEASE_ROUTE.fullmatch(name) and "immutable" not in headers.get("Cache-Control", ""):
+            raise RuntimeError(f"{base_url}{path} did not send its immutable cache policy.")
+        if name.endswith(".zip") and "attachment" not in headers.get("Content-Disposition", ""):
+            raise RuntimeError(f"{base_url}{path} did not send a download header.")
+    for path in RETIRED:
+        status, _, body = fetch(path)
+        if status != 404:
+            raise RuntimeError(f"{base_url}{path} should return HTTP 404, received {status}.")
+        if path == "/library" and digest(body) != files["/404.html"]:
+            raise RuntimeError(f"{base_url}{path} did not serve the reviewed custom 404 page.")
+    print(f"Verified exact bytes, content types, and retired routes at {base_url}", flush=True)
+
+
+def verify_with_delay(base_url, files, csp):
+    for attempt in range(4):
+        try:
+            return verify(base_url, files, csp)
+        except (RuntimeError, URLError):
+            if attempt == 3:
+                raise
+            time.sleep(3)
+
+
+def stage(args, site, config, csp):
+    if args.receipt.exists() or args.receipt.is_symlink():
+        raise ValueError("Choose a new receipt path.")
+    if not args.receipt.parent.is_dir():
+        raise ValueError("The receipt parent folder must exist.")
+    files = load_files(args.releases)
+    encoded = {name: compressed(blob) for name, blob in files.items()}
+    hosting = Hosting(args.project, site, args.account)
+    live = hosting.get_channel("live")
+    previous = version_for(live)
+    if previous:
+        hosting.preserve_releases(safe_version(previous, site), encoded)
+    new_version = hosting.call("POST", f"{hosting.site_path}/versions", {"config": config})
+    version = safe_version(new_version.get("name"), site)
+    hosting.upload(version, encoded)
+    completed = hosting.call("PATCH", version, {"status": "FINALIZED"}, {"update_mask": "status"})
+    if completed.get("status") != "FINALIZED" or int(completed["fileCount"]) != len(files):
+        raise RuntimeError("Hosting did not finalize the expected file set.")
+    channel = f"review-{secrets.token_hex(5)}"
+    candidate = hosting.call("POST", f"{hosting.site_path}/channels", {"ttl": "86400s"}, {"channelId": channel})
+    url = candidate["url"]
+    if not re.fullmatch(rf"https://{re.escape(site)}--{channel}-[a-zA-Z0-9-]+\.web\.app/?", url):
+        raise ValueError("Hosting returned an unexpected preview domain.")
+    hosting.release(channel, version)
+    print(f"Staged {version} at {url}", flush=True)
+    checksums = {name: digest(blob) for name, blob in files.items()}
+    verify_with_delay(url, checksums, csp)
+    receipt = {
+        "project": args.project, "site": site, "channel": channel, "candidate_url": url,
+        "version": version, "previous_live_version": previous, "files": checksums,
+    }
+    with args.receipt.open("x") as output:
+        output.write(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
+    print(f"Verified candidate receipt: {args.receipt}", flush=True)
+
+
+def load_receipt(path):
+    receipt = json.loads(checked_file(path))
+    required = set(STATIC) | {SOURCE_ROUTE, SOURCE_CHECKSUM_ROUTE}
+    for name, checksum in receipt["files"].items():
+        if (name not in required and not RELEASE_ROUTE.fullmatch(name)) or not SHA256.fullmatch(checksum):
+            raise ValueError("Invalid route or checksum in candidate receipt.")
+    if not required <= receipt["files"].keys():
+        raise ValueError("Candidate receipt is missing required static files.")
+    return receipt
+
+
+def promote(args, site, receipt, csp):
+    if (receipt["project"], receipt["site"]) != (args.project, site):
+        raise ValueError("Candidate receipt belongs to another Hosting site.")
+    candidate_version = safe_version(receipt["version"], site)
+    channel = receipt["channel"]
+    if not re.fullmatch(r"review-[0-9a-f]{10}", channel):
+        raise ValueError("Invalid preview channel in candidate receipt.")
+    hosting = Hosting(args.project, site, args.account)
+    candidate = hosting.get_channel(channel)
+    if version_for(candidate) != candidate_version or candidate["url"] != receipt["candidate_url"]:
+        raise RuntimeError("The reviewed preview channel now points to a different version.")
+    verify(candidate["url"], receipt["files"], csp)
+    live = hosting.get_channel("live")
+    previous = version_for(live)
+    if previous not in {receipt["previous_live_version"], candidate_version}:
+        raise RuntimeError("Live Hosting changed after staging. Stage a new candidate.")
+    if previous != candidate_version:
+        hosting.release("live", candidate_version)
+    live_url = f"https://{site}.web.app"
+    print(f"Promoted {candidate_version} to {live_url}", flush=True)
+    verify_with_delay(live_url, receipt["files"], csp)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("plan", help="Print the exact static content hashes without contacting Google.")
+    commands.add_parser("stage", help="Deploy and verify a temporary public preview without changing live Hosting.")
+    commands.add_parser("promote", help="Promote the reviewed version to live Hosting.")
+    commands.add_parser("verify", help="Verify a reviewed version at the given HTTPS origin.")
+    commands.add_parser("source-zip", help="Build a publication-ready source ZIP from the reviewed allowlist.")
+    for command in ("plan", "stage"):
+        commands.choices[command].add_argument("--releases", type=Path, help="Opt-in directory of numbered, reviewed public release archives.")
+    for command in ("stage", "promote"):
+        commands.choices[command].add_argument("--project", required=True)
+        commands.choices[command].add_argument("--site", help="Defaults to the project ID.")
+        commands.choices[command].add_argument("--account", required=True)
+    for command in ("stage", "promote", "verify"):
+        commands.choices[command].add_argument("--receipt", required=True, type=Path)
+    commands.choices["verify"].add_argument("--base-url", required=True)
+    commands.choices["source-zip"].add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+
+    config = json.loads(checked_file(CONFIG / "serving.json", REPO))
+    csp = config["headers"][0]["headers"]["Content-Security-Policy"]
+    if args.action == "plan":
+        for name, blob in load_files(args.releases).items():
+            print(f"{digest(blob)}  {name}")
+    elif args.action == "stage":
+        stage(args, args.site or args.project, config, csp)
+    elif args.action == "source-zip":
+        write_source(args.output, REPO)
+        print(f"Archived the reviewed public source files at {args.output}")
+    else:
+        receipt = load_receipt(args.receipt)
+        if args.action == "promote":
+            promote(args, args.site or args.project, receipt, csp)
+        else:
+            verify(args.base_url, receipt["files"], csp)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (BadZipFile, KeyError, OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(f"BYMYSELF.ai Hosting: {error}")

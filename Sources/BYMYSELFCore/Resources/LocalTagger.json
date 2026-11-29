@@ -1,0 +1,133 @@
+{
+  "instruction": "Read the record only to assign up to three short tags from the built-in taxonomy. Return the tags alone. Leave the record untagged if there is too little evidence for a tag. BYMYSELF.ai uses those tags to build the graph and display its HTML map. Leave graph creation, HTML, and the original record to the app.",
+  "maximumInputBytes": 12288,
+  "maximumTags": 3,
+  "maximumTermFrequency": 3,
+  "minimumSimilarity": 0.14,
+  "relativeSimilarity": 0.6,
+  "minimumDistinctTerms": 2,
+  "stopWords": [
+    "about", "after", "again", "against", "all", "also", "am", "an", "and", "any", "are", "as", "at",
+    "back", "be", "because", "been", "before", "being", "both", "but", "by", "can", "could", "did",
+    "do", "does", "doing", "done", "each", "else", "few", "for", "from", "get", "give", "go", "going",
+    "had", "has", "have", "having", "he", "her", "here", "him", "his", "how", "if", "in", "into", "is",
+    "it", "its", "just", "keep", "let", "like", "make", "me", "more", "most", "my", "need", "new",
+    "no", "not", "now", "of", "off", "on", "one", "only", "or", "other", "our", "out", "own", "please",
+    "put", "same", "see", "should", "since", "so", "some", "take", "tell", "than", "that", "the",
+    "their", "them", "then", "there", "these", "they", "thing", "this", "those", "through", "to", "too",
+    "try", "under", "up", "us", "use", "used", "using", "very", "want", "was", "way", "we", "well",
+    "were", "what", "when", "where", "which", "who", "why", "will", "with", "would", "you", "your"
+  ],
+  "classes": [
+    {
+      "label": "Engineering",
+      "examples": [
+        "Debug a Swift compiler error and fix the bug in the application code.",
+        "Implement a software feature. Review the pull request, refactor the function, and clean up the source code.",
+        "Write unit tests for a regression in the API endpoint. Reproduce the failing test in the repository.",
+        "Develop the firmware module. Fix a race condition, memory leak, and runtime exception in the thread.",
+        "Build and compile the Swift package with Git, Python, React, JavaScript, or Rust.",
+        "Inspect the stack trace, debugger, exception, type checker, interface, and class. Add a patch for the bug."
+      ]
+    },
+    {
+      "label": "Data",
+      "examples": [
+        "Clean the dataset, import the CSV, and calculate summary statistics for the table.",
+        "Write a SQL query to join database tables, group rows, and aggregate monthly counts.",
+        "Validate the schema, normalize columns, remove duplicates, and filter missing records.",
+        "Plot a chart of the distribution. Calculate median, variance, correlation, and average for the sample.",
+        "Build a data pipeline to parse JSON, transform records, compute metrics, and update the analytics dashboard.",
+        "Train a classifier, label examples, check precision and recall, and evaluate the model against the test dataset."
+      ]
+    },
+    {
+      "label": "Research",
+      "examples": [
+        "Review published literature and collect citations from peer-reviewed studies.",
+        "Compare evidence across papers, verify sources, and document findings and limitations.",
+        "Propose a hypothesis and experiment. Evaluate results against the research question.",
+        "Investigate a claim, find primary references, and summarize the methodology.",
+        "Compile an annotated bibliography with author, publication, journal, and references.",
+        "Gather observations, reproduce an experiment, and distinguish conclusions from assumptions."
+      ]
+    },
+    {
+      "label": "Planning",
+      "examples": [
+        "Create a project roadmap with milestones, deadlines, priorities, and dependencies.",
+        "Define objectives and scope, assign owners, and estimate a timeline.",
+        "Break the initiative into tasks and schedule the next sprint. Track progress in the backlog.",
+        "Set a strategy, identify risks, and decide which deliverables to prioritize.",
+        "Compare trade-offs, make a decision, and record alternatives in a decision log.",
+        "Organize a checklist, plan the schedule, and identify follow-up work and acceptance criteria."
+      ]
+    },
+    {
+      "label": "Writing",
+      "examples": [
+        "Draft an article, improve the introduction and paragraphs, and revise the wording.",
+        "Proofread a letter for grammar, spelling, punctuation, clarity, and tone.",
+        "Rewrite the marketing copy, edit the headline, and polish the announcement.",
+        "Translate a passage, paraphrase the prose, and shorten the text.",
+        "Outline a blog post, revise the narrative, and prepare a final manuscript.",
+        "Write an email or newsletter. Rephrase the message and make the language concise."
+      ]
+    },
+    {
+      "label": "Meetings",
+      "examples": [
+        "Summarize the meeting transcript, capture action items, and record attendance.",
+        "Prepare an agenda for the team call and list discussion topics and decisions.",
+        "Schedule an interview, write interview questions, and collect participant feedback.",
+        "Take meeting minutes, note who spoke, and send the attendees a follow-up.",
+        "Run a workshop, facilitate a discussion, and record shared agreements.",
+        "Plan a standup, stakeholder meeting, or one-on-one conversation. Collect questions for the call."
+      ]
+    },
+    {
+      "label": "Finance",
+      "examples": [
+        "Prepare a budget, forecast revenue, and estimate monthly expenses and costs.",
+        "Review invoices, payments, receipts, and accounts for the quarterly audit.",
+        "Calculate pricing, profit margin, cash flow, taxes, and operating costs.",
+        "Compare subscription plans and estimate total spending and savings.",
+        "Build a financial model for investment, interest, and return. Show the assumptions behind the forecast.",
+        "Reconcile transactions in the ledger and verify payroll, balance, and financial statements."
+      ]
+    },
+    {
+      "label": "Operations",
+      "examples": [
+        "Deploy a service, monitor production logs, and write a rollback runbook.",
+        "Investigate an outage and incident. Check alerts, uptime, latency, and service health.",
+        "Configure infrastructure, servers, containers, and continuous delivery automation.",
+        "Create backup and recovery procedures. Restore a snapshot and validate the environment.",
+        "Set up authentication, permissions, credentials, and access controls in production.",
+        "Plan a release rollout, update deployment configuration, and verify database migrations."
+      ]
+    },
+    {
+      "label": "Design",
+      "examples": [
+        "Design a user interface with an accessible layout, spacing, and color palette.",
+        "Create a wireframe and prototype an interaction flow for the screen.",
+        "Improve typography, contrast, icons, and hierarchy in the visual design.",
+        "Review usability feedback and refine navigation, components, and responsive breakpoints.",
+        "Choose a visual identity, brand colors, illustration, and imagery for the website.",
+        "Build a mockup for the user experience and evaluate the UX and UI."
+      ]
+    },
+    {
+      "label": "Learning",
+      "examples": [
+        "Explain a concept in simple terms and teach it with examples and an analogy.",
+        "Create a tutorial, lesson, exercise, and quiz to practice a new skill.",
+        "Prepare study notes, flashcards, and a glossary for the exam.",
+        "Walk a beginner through the fundamentals and review the key principles step by step.",
+        "Make a practice worksheet and provide feedback on the student's answers.",
+        "Organize course material into chapters, examples, definitions, and scenarios."
+      ]
+    }
+  ]
+}

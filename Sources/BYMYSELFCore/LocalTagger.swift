@@ -1,0 +1,258 @@
+import Foundation
+
+public struct LocalProject: Codable, Equatable, Identifiable, Sendable {
+    public let id: UUID
+    public var name: String
+    public var description: String
+
+    public init(id: UUID = UUID(), name: String, description: String) {
+        self.id = id
+        self.name = name
+        self.description = description
+    }
+}
+
+public struct LocalInferenceResult: Sendable {
+    public let tags: [String]
+    public let projectIDs: [UUID]
+    public let inputTokens: Int
+}
+
+public struct LocalInferenceEvent: Codable, Equatable, Identifiable, Sendable {
+    public let id: UUID
+    public let recordID: String
+    public let timestamp: Date
+    public let inputTokens: Int
+    public let tags: [String]
+    public let projectNames: [String]
+
+    public init(
+        id: UUID = UUID(), recordID: String, timestamp: Date = Date(),
+        inputTokens: Int, tags: [String], projectNames: [String]
+    ) {
+        self.id = id
+        self.recordID = recordID
+        self.timestamp = timestamp
+        self.inputTokens = inputTokens
+        self.tags = tags
+        self.projectNames = projectNames
+    }
+}
+
+/// A small text classifier trained on bundled synthetic examples, once per app process.
+public struct LocalTagger: Sendable {
+    private static let model: Model? = {
+        guard let url = CoreResources.url(forResource: "LocalTagger", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let corpus = try? JSONDecoder().decode(Corpus.self, from: data) else { return nil }
+        return Model(corpus: corpus)
+    }()
+
+    public static var isAvailable: Bool { model != nil }
+    public static var availableTags: [String] { model?.labels ?? [] }
+
+    /// The task contract for this statistical classifier. Inference uses its fitted weights.
+    public static var taskInstruction: String { model?.corpus.instruction ?? "" }
+
+    private let projectProfiles: [ProjectProfile]
+
+    public init(projects: [LocalProject] = []) {
+        guard !projects.isEmpty, let model = Self.model else {
+            projectProfiles = []
+            return
+        }
+        projectProfiles = projects.compactMap { project in
+            ProjectProfile(project: project, counts: model.tokenize(project.name + " " + project.description).counts)
+        }
+    }
+
+    public func tags(for text: String) -> [String] {
+        guard let model = Self.model else { return [] }
+        return model.tags(for: model.tokenize(text).counts)
+    }
+
+    public func evaluate(_ text: String) -> LocalInferenceResult {
+        guard let model = Self.model else {
+            return LocalInferenceResult(tags: [], projectIDs: [], inputTokens: 0)
+        }
+        let terms = model.tokenize(text)
+        return LocalInferenceResult(
+            tags: model.tags(for: terms.counts),
+            projectIDs: matchingProjects(terms.counts),
+            inputTokens: terms.inputTokens
+        )
+    }
+}
+
+private extension LocalTagger {
+    struct Corpus: Decodable, Sendable {
+        struct Topic: Decodable, Sendable {
+            let label: String
+            let examples: [String]
+        }
+
+        let instruction: String
+        let maximumInputBytes: Int
+        let maximumTags: Int
+        let maximumTermFrequency: Int
+        let minimumSimilarity: Double
+        let relativeSimilarity: Double
+        let minimumDistinctTerms: Int
+        let stopWords: [String]
+        let classes: [Topic]
+    }
+
+    struct Affinity: Sendable {
+        let topic: Int
+        let weight: Double
+    }
+
+    struct Term: Sendable {
+        let inverseFrequency: Double
+        var affinities: [Affinity] = []
+    }
+
+    struct TokenizedText {
+        var counts: [String: Int] = [:]
+        var inputTokens = 0
+    }
+
+    struct ProjectProfile: Sendable {
+        let id: UUID
+        let weights: [(term: String, value: Double)]
+        let length: Double
+
+        init?(project: LocalProject, counts: [String: Int]) {
+            guard !counts.isEmpty else { return nil }
+            id = project.id
+            weights = counts.sorted { $0.key < $1.key }.map { ($0.key, sqrt(Double($0.value))) }
+            length = sqrt(Double(counts.values.reduce(0, +)))
+        }
+    }
+
+    func matchingProjects(_ counts: [String: Int]) -> [UUID] {
+        guard !projectProfiles.isEmpty, !counts.isEmpty else { return [] }
+        let evidenceLength = sqrt(Double(counts.values.reduce(0, +)))
+        var scores: [(index: Int, score: Double)] = []
+        for (index, project) in projectProfiles.enumerated() {
+            var overlap = 0
+            var dot: Double = 0
+            for (term, weight) in project.weights {
+                guard let count = counts[term] else { continue }
+                overlap += 1
+                dot += sqrt(Double(count)) * weight
+            }
+            let score = dot / (evidenceLength * project.length)
+            if overlap >= min(2, project.weights.count), score >= 0.20 {
+                scores.append((index, score))
+            }
+        }
+        guard let best = scores.map({ $0.score }).max() else { return [] }
+        return scores.filter { $0.score >= 0.65 * best }.sorted {
+            $0.score == $1.score ? $0.index < $1.index : $0.score > $1.score
+        }.prefix(3).map { projectProfiles[$0.index].id }
+    }
+
+    struct Model: Sendable {
+        let corpus: Corpus
+        let labels: [String]
+        let stopWords: Set<String>
+        let terms: [String: Term]
+
+        init?(corpus: Corpus) {
+            guard !corpus.classes.isEmpty, corpus.maximumInputBytes > 0, corpus.maximumTags > 0,
+                  corpus.maximumTermFrequency > 0, corpus.minimumDistinctTerms > 0,
+                  (0...1).contains(corpus.minimumSimilarity), (0...1).contains(corpus.relativeSimilarity) else {
+                return nil
+            }
+            let ignored = Set(corpus.stopWords)
+            let counts = corpus.classes.map { topic in
+                LocalTagger.tokenize(
+                    in: topic.examples.joined(separator: " "), stopWords: ignored,
+                    maximumBytes: corpus.maximumInputBytes, maximumFrequency: corpus.maximumTermFrequency
+                ).counts
+            }
+            var frequencies: [String: Int] = [:]
+            for topic in counts {
+                for word in topic.keys { frequencies[word, default: 0] += 1 }
+            }
+            guard !frequencies.isEmpty else { return nil }
+            let topicCount = Double(corpus.classes.count)
+            var vocabulary = frequencies.mapValues { frequency in
+                Term(inverseFrequency: log(1 + topicCount / Double(frequency)))
+            }
+            for (topic, counts) in counts.enumerated() {
+                let vector = counts.keys.sorted().compactMap { word -> (String, Double)? in
+                    guard let term = vocabulary[word], let count = counts[word] else { return nil }
+                    return (word, sqrt(Double(count)) * term.inverseFrequency)
+                }
+                let length = sqrt(vector.reduce(0) { $0 + $1.1 * $1.1 })
+                guard length > 0 else { return nil }
+                for (word, weight) in vector {
+                    vocabulary[word]?.affinities.append(Affinity(topic: topic, weight: weight / length))
+                }
+            }
+            self.corpus = corpus
+            self.labels = corpus.classes.map(\.label)
+            self.stopWords = ignored
+            self.terms = vocabulary
+        }
+
+        func tokenize(_ text: String) -> TokenizedText {
+            LocalTagger.tokenize(
+                in: text, stopWords: stopWords, maximumBytes: corpus.maximumInputBytes,
+                maximumFrequency: corpus.maximumTermFrequency
+            )
+        }
+
+        func tags(for counts: [String: Int]) -> [String] {
+            var scores = [Double](repeating: 0, count: labels.count)
+            var matches = [Int](repeating: 0, count: labels.count)
+            var squaredLength: Double = 0
+            for word in counts.keys.sorted() {
+                guard let term = terms[word], let count = counts[word] else { continue }
+                let weight = sqrt(Double(count)) * term.inverseFrequency
+                squaredLength += weight * weight
+                for affinity in term.affinities {
+                    scores[affinity.topic] += weight * affinity.weight
+                    matches[affinity.topic] += 1
+                }
+            }
+
+            let length = sqrt(squaredLength)
+            guard length > 0 else { return [] }
+            let eligible = labels.indices.filter { matches[$0] >= corpus.minimumDistinctTerms }
+            guard let best = eligible.map({ scores[$0] }).max() else { return [] }
+            let threshold = max(corpus.minimumSimilarity * length, corpus.relativeSimilarity * best)
+            return eligible.filter { scores[$0] >= threshold }.sorted {
+                scores[$0] == scores[$1] ? $0 < $1 : scores[$0] > scores[$1]
+            }.prefix(corpus.maximumTags).map { labels[$0] }
+        }
+    }
+
+    static func tokenize(
+        in text: String, stopWords: Set<String>, maximumBytes: Int, maximumFrequency: Int
+    ) -> TokenizedText {
+        var result = TokenizedText()
+        var bytes: [UInt8] = []
+        func finishWord() {
+            defer { bytes.removeAll(keepingCapacity: true) }
+            guard bytes.count >= 2 else { return }
+            let word = String(decoding: bytes, as: UTF8.self)
+            guard !stopWords.contains(word) else { return }
+            result.inputTokens += 1
+            if result.counts[word, default: 0] < maximumFrequency {
+                result.counts[word, default: 0] += 1
+            }
+        }
+        for byte in text.utf8.prefix(maximumBytes) {
+            switch byte {
+            case 65...90: bytes.append(byte + 32)
+            case 97...122, 48...57: bytes.append(byte)
+            default: finishWord()
+            }
+        }
+        finishWord()
+        return result
+    }
+}

@@ -1,0 +1,674 @@
+import CryptoKit
+import Darwin
+import Foundation
+
+public enum SourceKind: String, Codable, CaseIterable, Sendable, Identifiable {
+    case codex
+    case claudeCode
+    case antigravity
+    case genericFolder
+    case fullImport
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .codex: "Codex"
+        case .claudeCode: "Claude Code"
+        case .antigravity: "Antigravity"
+        case .genericFolder: "Transcript folder"
+        case .fullImport: "Full Import"
+        }
+    }
+
+    public var folderHint: String {
+        switch self {
+        case .codex: "Choose ~/.codex/sessions or ~/.codex/archived_sessions."
+        case .claudeCode: "Choose ~/.claude/projects or one project folder inside it."
+        case .antigravity: "Choose brain under ~/.gemini/antigravity, antigravity-cli, or antigravity-ide."
+        case .genericFolder: "Choose a folder with TXT, Markdown, or structured JSON and JSONL transcripts."
+        case .fullImport: "Choose local folders to detect AI transcripts, structured exports, and plain text."
+        }
+    }
+}
+
+public struct ScanSource: Codable, Sendable, Identifiable, Equatable {
+    public let id: UUID
+    public var name: String
+    public var path: String
+    public var bookmark: Data?
+    public var kind: SourceKind
+
+    public init(id: UUID = UUID(), name: String, path: String, bookmark: Data? = nil, kind: SourceKind) {
+        self.id = id
+        self.name = name
+        self.path = path
+        self.bookmark = bookmark
+        self.kind = kind
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, path, bookmark, kind, fullImport
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        path = try values.decode(String.self, forKey: .path)
+        bookmark = try values.decodeIfPresent(Data.self, forKey: .bookmark)
+        let storedKind = try values.decode(SourceKind.self, forKey: .kind)
+        let automatic = try values.decodeIfPresent(Bool.self, forKey: .fullImport) ?? false
+        kind = storedKind == .genericFolder && automatic ? .fullImport : storedKind
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id)
+        try values.encode(name, forKey: .name)
+        try values.encode(path, forKey: .path)
+        try values.encodeIfPresent(bookmark, forKey: .bookmark)
+        // Older readers can open the vault and treat this source as a transcript folder.
+        try values.encode(kind == .fullImport ? SourceKind.genericFolder : kind, forKey: .kind)
+        if kind == .fullImport { try values.encode(true, forKey: .fullImport) }
+    }
+
+    public static func authorized(folder: URL, kind: SourceKind) throws -> ScanSource {
+        try LocalScanner.withoutCloudDownloads {
+            let startedAccess = folder.startAccessingSecurityScopedResource()
+            defer { if startedAccess { folder.stopAccessingSecurityScopedResource() } }
+            let validated = try LocalScanner.validatedFolder(folder)
+            let bookmark = try folder.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess])
+            return ScanSource(name: validated.lastPathComponent, path: validated.path, bookmark: bookmark, kind: kind)
+        }
+    }
+}
+
+public struct InteractionRecord: Codable, Sendable, Identifiable, Equatable {
+    public let id: String
+    public let sourceID: UUID
+    public let sourceName: String
+    public let relativePath: String
+    public let role: String
+    public let text: String
+    public let timestamp: Date?
+
+    public init(
+        id: String, sourceID: UUID, sourceName: String, relativePath: String, role: String, text: String,
+        timestamp: Date?
+    ) {
+        self.id = id
+        self.sourceID = sourceID
+        self.sourceName = sourceName
+        self.relativePath = relativePath
+        self.role = role
+        self.text = text
+        self.timestamp = timestamp
+    }
+}
+
+public struct ScanResult: Sendable {
+    public let records: [InteractionRecord]
+    public let warnings: [String]
+}
+
+public enum ScanSourceError: LocalizedError {
+    case unavailableFolder
+    case lostAuthorization
+    case nonLocalFolder
+    case offlineReadUnavailable
+
+    public var errorDescription: String? {
+        switch self {
+        case .unavailableFolder: "The selected folder is unavailable."
+        case .lostAuthorization: "Mac access to this folder expired. Choose the folder again to resume scanning."
+        case .nonLocalFolder: "Choose a folder on a local volume outside cloud storage."
+        case .offlineReadUnavailable: "macOS could not enable offline-only folder access."
+        }
+    }
+}
+
+public enum LocalScanner {
+    private static let entryLimit = 50_000
+    private static let depthLimit = 24
+    private static let recordLimit = 10_000
+    private static let textLimit = 20 * 1_024 * 1_024
+    private static let sourceReadLimit = 256 * 1_024 * 1_024
+    private static let fileReadLimit = 96 * 1_024 * 1_024
+    private static let lineLimit = 4 * 1_024 * 1_024
+    private static let maximumWarnings = 20
+
+    public static func scan(_ source: ScanSource, excludingFolder: URL? = nil) throws -> ScanResult {
+        try withoutCloudDownloads { try scanLocal(source, excludingFolder: excludingFolder) }
+    }
+
+    fileprivate static func withoutCloudDownloads<T>(_ work: () throws -> T) throws -> T {
+        // Dataless File Provider directories can otherwise materialize during enumeration.
+        let ioType = IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES
+        let scope = IOPOL_SCOPE_THREAD
+        let previous = getiopolicy_np(ioType, scope)
+        guard previous >= 0, setiopolicy_np(ioType, scope, IOPOL_MATERIALIZE_DATALESS_FILES_OFF) == 0 else {
+            throw ScanSourceError.offlineReadUnavailable
+        }
+        defer { setiopolicy_np(ioType, scope, previous) }
+        return try work()
+    }
+
+    private static func scanLocal(_ source: ScanSource, excludingFolder: URL?) throws -> ScanResult {
+        let folder: URL
+        if let bookmark = source.bookmark {
+            var stale = false
+            guard let resolved = try? URL(
+                resolvingBookmarkData: bookmark, options: [.withSecurityScope, .withoutUI, .withoutMounting],
+                relativeTo: nil, bookmarkDataIsStale: &stale
+            ), !stale, resolved.startAccessingSecurityScopedResource() else {
+                throw ScanSourceError.lostAuthorization
+            }
+            folder = resolved
+        } else {
+            // Explicit path sources let local callers use the scanner without an app-sandbox bookmark.
+            folder = URL(fileURLWithPath: source.path, isDirectory: true)
+        }
+        defer { if source.bookmark != nil { folder.stopAccessingSecurityScopedResource() } }
+
+        try Task.checkCancellation()
+        let root = try validatedFolder(folder)
+        let excludedParts = excludingFolder.map { location in
+            let url = location.standardizedFileURL
+            guard let canonical = realpath(url.path, nil) else { return url.pathComponents }
+            defer { free(canonical) }
+            return URL(fileURLWithPath: String(cString: canonical), isDirectory: true).pathComponents
+        }
+        if let excludedParts, root.pathComponents.starts(with: excludedParts) {
+            return ScanResult(records: [], warnings: [])
+        }
+        let rootFD = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard rootFD >= 0 else { throw ScanSourceError.unavailableFolder }
+        defer { close(rootFD) }
+
+        var rootStat = stat()
+        var volume = statfs()
+        guard fstat(rootFD, &rootStat) == 0 else { throw ScanSourceError.unavailableFolder }
+        guard fstatfs(rootFD, &volume) == 0, volume.f_flags & UInt32(MNT_LOCAL) != 0 else {
+            throw ScanSourceError.nonLocalFolder
+        }
+
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey,
+            .isHiddenKey, .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey, .volumeIsLocalKey]
+        var warnings: [String] = []
+        var omittedWarnings = 0
+        func warn(_ message: String) {
+            if warnings.count < maximumWarnings {
+                warnings.append(message)
+            } else {
+                omittedWarnings += 1
+            }
+        }
+
+        guard let entries = FileManager.default.enumerator(
+            at: root, includingPropertiesForKeys: Array(keys), options: [.skipsPackageDescendants],
+            errorHandler: { url, _ in
+                warn("Could not read \(url.lastPathComponent).")
+                return true
+            }
+        ) else { throw ScanSourceError.unavailableFolder }
+
+        let rootParts = root.pathComponents
+        let dates = ScanDates()
+        var records: [InteractionRecord] = []
+        var recordIDs: Set<String> = []
+        var textRemaining = textLimit
+        var bytesRemaining = sourceReadLimit
+        var entryCount = 0
+
+        for case let entry as URL in entries {
+            try Task.checkCancellation()
+            entryCount += 1
+            if entryCount > entryLimit || records.count >= recordLimit || textRemaining <= 0 || bytesRemaining <= 0 {
+                warnings.append("This scan reached its size limit. Choose a smaller folder to import more.")
+                break
+            }
+
+            let entryParts = entry.pathComponents
+            guard entryParts.starts(with: rootParts), entryParts.count > rootParts.count else {
+                entries.skipDescendants()
+                continue
+            }
+            if let excludedParts, entryParts.starts(with: excludedParts) {
+                entries.skipDescendants()
+                continue
+            }
+            let parts = Array(entryParts.dropFirst(rootParts.count))
+            let relative = parts.joined(separator: "/")
+            guard let properties = try? entry.resourceValues(forKeys: keys) else {
+                warn("Could not inspect \(relative).")
+                entries.skipDescendants()
+                continue
+            }
+            if properties.isSymbolicLink == true || isCloudStorage(entry)
+                || (source.kind == .fullImport && properties.isDirectory == true && properties.volumeIsLocal != true) {
+                entries.skipDescendants()
+                continue
+            }
+            if parts.count > depthLimit {
+                warn("Skipped \(relative) because it exceeds the maximum folder depth.")
+                entries.skipDescendants()
+                continue
+            }
+            let hidden = properties.isHidden == true || entry.lastPathComponent.hasPrefix(".")
+            let kind: SourceKind
+            if source.kind == .fullImport {
+                guard let detected = fullImportKind(entryParts, isDirectory: properties.isDirectory == true, hidden: hidden) else {
+                    entries.skipDescendants()
+                    continue
+                }
+                kind = detected
+            } else if hidden, !(source.kind == .antigravity && entry.lastPathComponent == ".system_generated") {
+                entries.skipDescendants()
+                continue
+            } else {
+                kind = source.kind
+            }
+            guard properties.isRegularFile == true, matches(parts, kind: kind) else { continue }
+            if properties.isUbiquitousItem == true, properties.ubiquitousItemDownloadingStatus != .current {
+                warn("Skipped \(relative) because the file is not available offline.")
+                continue
+            }
+
+            let file: FileHandle
+            do {
+                file = try openRegularFile(parts, rootFD: rootFD, device: rootStat.st_dev)
+            } catch {
+                warn("Could not open \(relative) as a local file.")
+                continue
+            }
+
+            do {
+                defer { try? file.close() }
+                let remainingRecords = recordLimit - records.count
+                let outcome = try read(
+                    file, kind: kind, extension: entry.pathExtension.lowercased(), dates: dates,
+                    textLimit: textRemaining, recordLimit: remainingRecords, bytesRemaining: &bytesRemaining
+                )
+                if outcome.limited { warn("Part of \(relative) exceeded the scan limits.") }
+                if outcome.invalidLines > 0 { warn("Skipped \(outcome.invalidLines) unreadable lines in \(relative).") }
+
+                for message in outcome.messages {
+                    // Codex moves these globally named files between active and archived sessions.
+                    let identityPath = message.equivalentCodexFormat != nil && entry.lastPathComponent.hasPrefix("rollout-")
+                        ? entry.lastPathComponent : relative
+                    let identity = "\(source.id.uuidString)\u{0}\(identityPath)\u{0}\(message.key)"
+                    let id = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
+                    guard recordIDs.insert(id).inserted else { continue }
+                    textRemaining -= message.text.utf8.count
+                    records.append(InteractionRecord(
+                        id: id, sourceID: source.id, sourceName: source.name, relativePath: relative,
+                        role: message.role, text: message.text, timestamp: message.timestamp
+                    ))
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                warn("Could not read \(relative) as a transcript.")
+            }
+        }
+
+        if omittedWarnings > 0 { warnings.append("\(omittedWarnings) additional files or folders were skipped.") }
+        return ScanResult(records: records, warnings: warnings)
+    }
+
+    fileprivate static func validatedFolder(_ folder: URL) throws -> URL {
+        let root = folder.standardizedFileURL
+        if isCloudStorage(root) { throw ScanSourceError.nonLocalFolder }
+        guard root.isFileURL,
+              let properties = try? root.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .volumeIsLocalKey]),
+              properties.isDirectory == true, properties.isSymbolicLink != true else {
+            throw ScanSourceError.unavailableFolder
+        }
+        guard let resolved = realpath(root.path, nil) else { throw ScanSourceError.unavailableFolder }
+        defer { free(resolved) }
+        let canonicalRoot = URL(fileURLWithPath: String(cString: resolved), isDirectory: true)
+        guard properties.volumeIsLocal == true, !isCloudStorage(canonicalRoot) else {
+            throw ScanSourceError.nonLocalFolder
+        }
+        return canonicalRoot
+    }
+
+    private static func isCloudStorage(_ url: URL) -> Bool {
+        let parts = url.pathComponents
+        return zip(parts, parts.dropFirst()).contains { parent, child in
+            parent.lowercased() == "library" && ["cloudstorage", "mobile documents"].contains(child.lowercased())
+        }
+    }
+
+    private static func fullImportKind(_ path: [String], isDirectory: Bool, hidden: Bool) -> SourceKind? {
+        guard let index = path.firstIndex(where: { [".codex", ".claude", ".gemini", ".system_generated"].contains($0) }) else {
+            return hidden ? nil : .fullImport
+        }
+        let descendants = path.suffix(from: index + 1)
+        switch path[index] {
+        case ".codex":
+            if descendants.isEmpty { return isDirectory ? .codex : nil }
+            guard let first = descendants.first, ["sessions", "archived_sessions"].contains(first) else { return nil }
+            return hidden ? nil : .codex
+        case ".claude":
+            if descendants.isEmpty { return isDirectory ? .claudeCode : nil }
+            guard descendants.first == "projects" else { return nil }
+            return hidden ? nil : .claudeCode
+        case ".gemini":
+            if descendants.isEmpty { return isDirectory ? .antigravity : nil }
+            guard let agent = descendants.first, ["antigravity", "antigravity-cli", "antigravity-ide"].contains(agent) else {
+                return nil
+            }
+            let agentPath = descendants.dropFirst()
+            if agentPath.isEmpty { return isDirectory && !hidden ? .antigravity : nil }
+            guard agentPath.first == "brain" else { return nil }
+            if let generated = agentPath.firstIndex(of: ".system_generated") {
+                return antigravityLogScope(agentPath.suffix(from: generated + 1), isDirectory: isDirectory, hidden: hidden)
+            }
+            return isDirectory && !hidden ? .antigravity : nil
+        default:
+            return antigravityLogScope(descendants, isDirectory: isDirectory, hidden: hidden)
+        }
+    }
+
+    private static func antigravityLogScope(_ path: ArraySlice<String>, isDirectory: Bool, hidden: Bool) -> SourceKind? {
+        if path.isEmpty { return isDirectory ? .antigravity : nil }
+        if hidden { return nil }
+        if isDirectory { return path.elementsEqual(["logs"]) ? .antigravity : nil }
+        return path.elementsEqual(["logs", "transcript.jsonl"]) ? .antigravity : nil
+    }
+
+    private static func matches(_ parts: [String], kind: SourceKind) -> Bool {
+        guard let filename = parts.last else { return false }
+        let ext = (filename as NSString).pathExtension.lowercased()
+        switch kind {
+        case .codex:
+            return ext == "jsonl" && filename.hasPrefix("rollout-")
+        case .claudeCode:
+            return ext == "jsonl"
+        case .antigravity:
+            return filename == "transcript.jsonl"
+        case .genericFolder, .fullImport:
+            return ["txt", "md", "markdown", "json", "jsonl"].contains(ext)
+        }
+    }
+
+    private static func openRegularFile(_ parts: [String], rootFD: Int32, device: dev_t) throws -> FileHandle {
+        guard let filename = parts.last else { throw ScanSourceError.unavailableFolder }
+        var parent = rootFD
+        defer { if parent != rootFD { close(parent) } }
+        // Resolve each component against the already opened directory without following symlinks.
+        for component in parts.dropLast() {
+            let directory = openat(parent, component, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard directory >= 0 else { throw ScanSourceError.unavailableFolder }
+            if parent != rootFD { close(parent) }
+            parent = directory
+            var attributes = stat()
+            guard fstat(parent, &attributes) == 0, attributes.st_dev == device else {
+                throw ScanSourceError.unavailableFolder
+            }
+        }
+
+        let fd = openat(parent, filename, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw ScanSourceError.unavailableFolder }
+        var attributes = stat()
+        guard fstat(fd, &attributes) == 0, attributes.st_mode & S_IFMT == S_IFREG, attributes.st_dev == device else {
+            close(fd)
+            throw ScanSourceError.unavailableFolder
+        }
+        return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    }
+}
+
+private final class ScanDates {
+    private let fractional = ISO8601DateFormatter()
+    private let plain = ISO8601DateFormatter()
+
+    init() {
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    }
+
+    func parse(_ value: Any?) -> Date? {
+        guard let value = value as? String else { return nil }
+        return fractional.date(from: value) ?? plain.date(from: value)
+    }
+}
+
+private struct ParsedMessage {
+    let role: String
+    let text: String
+    let timestamp: Date?
+    let key: String
+    var equivalentCodexFormat: String?
+}
+
+private struct FileOutcome {
+    var messages: [ParsedMessage] = []
+    var invalidLines = 0
+    var limited = false
+}
+
+private extension LocalScanner {
+    static func read(
+        _ file: FileHandle, kind: SourceKind, extension ext: String, dates: ScanDates,
+        textLimit: Int, recordLimit: Int, bytesRemaining: inout Int
+    ) throws -> FileOutcome {
+        var outcome = FileOutcome()
+        var textRemaining = textLimit
+        var recentCodex: [(number: Int, index: Int)] = []
+
+        func append(_ message: ParsedMessage, number: Int) -> Bool {
+            if let format = message.equivalentCodexFormat {
+                recentCodex.removeAll { number - $0.number > 12 }
+                if let match = recentCodex.firstIndex(where: { candidate in
+                    let previous = outcome.messages[candidate.index]
+                    return previous.equivalentCodexFormat != format && previous.role == message.role
+                        && previous.text == message.text
+                }) {
+                    recentCodex.remove(at: match)
+                    return true
+                }
+                recentCodex.append((number, outcome.messages.count))
+            }
+            let size = message.text.utf8.count
+            guard outcome.messages.count < recordLimit, size <= textRemaining else {
+                outcome.limited = true
+                return false
+            }
+            textRemaining -= size
+            outcome.messages.append(message)
+            return true
+        }
+
+        if ext != "jsonl" {
+            let allowed = min(lineLimit, bytesRemaining)
+            let data = try file.read(upToCount: allowed + 1) ?? Data()
+            bytesRemaining = max(0, bytesRemaining - data.count)
+            guard data.count <= allowed else { return FileOutcome(limited: true) }
+            if ext == "json" {
+                let document = try JSONSerialization.jsonObject(with: data)
+                let object = document as? [String: Any]
+                let rows = document as? [[String: Any]] ?? object?["messages"] as? [[String: Any]]
+                    ?? object?["conversation"] as? [[String: Any]]
+                for (index, row) in (rows ?? object.map { [$0] } ?? []).enumerated() {
+                    try Task.checkCancellation()
+                    let number = index + 1
+                    guard let message = parse(row, kind: kind, number: number, dates: dates) else { continue }
+                    if !append(message, number: number) { break }
+                }
+                return outcome
+            }
+
+            if kind == .fullImport && data.contains(where: { $0 < 32 && $0 != 9 && $0 != 10 && $0 != 13 }) {
+                return FileOutcome(invalidLines: 1)
+            }
+            guard let text = String(data: data, encoding: .utf8) else { return FileOutcome(invalidLines: 1) }
+            guard text.utf8.count <= textLimit else { return FileOutcome(limited: true) }
+            let messages = cleanText(text).map {
+                [ParsedMessage(role: "transcript", text: $0, timestamp: nil, key: "document")]
+            } ?? []
+            return FileOutcome(messages: messages)
+        }
+
+        var fileRemaining = fileReadLimit
+        var ordinal = 0
+        var line = Data()
+        var overlong = false
+        var endOfFile = false
+
+        func consumeLine() -> Bool {
+            ordinal += 1
+            defer { line.removeAll(keepingCapacity: true); overlong = false }
+            if overlong {
+                outcome.limited = true
+                return true
+            }
+            guard line.contains(where: { $0 != 9 && $0 != 13 && $0 != 32 }) else { return true }
+            guard let row = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else {
+                outcome.invalidLines += 1
+                return true
+            }
+            guard let message = parse(row, kind: kind, number: ordinal, dates: dates) else { return true }
+            return append(message, number: ordinal)
+        }
+
+        readLoop: while bytesRemaining > 0 && fileRemaining > 0 {
+            try Task.checkCancellation()
+            let allowance = min(64 * 1_024, bytesRemaining, fileRemaining)
+            let chunk = try file.read(upToCount: allowance) ?? Data()
+            if chunk.isEmpty {
+                endOfFile = true
+                break
+            }
+            bytesRemaining -= chunk.count
+            fileRemaining -= chunk.count
+            var remainder = chunk[...]
+            while !remainder.isEmpty {
+                let separator = remainder.firstIndex(of: 10)
+                let next = remainder[..<(separator ?? remainder.endIndex)]
+                if !overlong {
+                    if line.count + next.count <= lineLimit {
+                        line.append(next)
+                    } else {
+                        overlong = true
+                        line.removeAll(keepingCapacity: true)
+                    }
+                }
+                guard let separator else { break }
+                guard consumeLine() else { break readLoop }
+                remainder = remainder[remainder.index(after: separator)...]
+            }
+        }
+        if endOfFile, !line.isEmpty || overlong {
+            _ = consumeLine()
+        } else if bytesRemaining == 0 || fileRemaining == 0 {
+            outcome.limited = true
+        }
+        return outcome
+    }
+
+    static func parse(_ row: [String: Any], kind: SourceKind, number: Int, dates: ScanDates) -> ParsedMessage? {
+        let type = row["type"] as? String
+        let timestamp = dates.parse(row["timestamp"] ?? row["created_at"] ?? row["at"])
+        switch kind {
+        case .codex:
+            guard let payload = row["payload"] as? [String: Any], let payloadType = payload["type"] as? String else {
+                return nil
+            }
+            if type == "event_msg", let role = ["user_message": "user", "agent_message": "assistant"][payloadType],
+               let text = cleanText(payload["message"] as? String) {
+                return ParsedMessage(role: role, text: text, timestamp: timestamp, key: String(number),
+                                     equivalentCodexFormat: "event")
+            }
+            if type == "response_item", payloadType == "message", let role = humanRole(payload["role"]),
+               let text = contentText(payload["content"]), !isCodexContext(text, role: role) {
+                return ParsedMessage(role: role, text: text, timestamp: timestamp, key: String(number),
+                                     equivalentCodexFormat: "response")
+            }
+            return nil
+        case .claudeCode:
+            guard row["isMeta"] as? Bool != true, row["isCompactSummary"] as? Bool != true,
+                  let role = humanRole(type), let message = row["message"] as? [String: Any],
+                  let text = contentText(message["content"]) else { return nil }
+            return ParsedMessage(role: role, text: text, timestamp: timestamp, key: row["uuid"] as? String ?? String(number))
+        case .antigravity:
+            guard let role = ["USER_INPUT": "user", "PLANNER_RESPONSE": "assistant"][type ?? ""],
+                  row["status"] as? String != "CLEARED", let content = cleanText(row["content"] as? String) else { return nil }
+            if role == "user", let origin = row["source"] as? String, origin != "USER_EXPLICIT" { return nil }
+            let reportedStep = row["step_index"] as? Int ?? row["step"] as? Int
+            let key = reportedStep.map { "step-\($0)" } ?? String(number)
+            let text = role == "user" ? antigravityPrompt(content) : content
+            return cleanText(text).map { ParsedMessage(role: role, text: $0, timestamp: timestamp, key: key) }
+        case .genericFolder:
+            return parseGeneric(row, number: number, dates: dates)
+        case .fullImport:
+            return parse(row, kind: automaticFormat(row, type: type), number: number, dates: dates)
+        }
+    }
+
+    static func automaticFormat(_ row: [String: Any], type: String?) -> SourceKind {
+        switch type ?? "" {
+        case "event_msg", "response_item", "session_meta", "turn_context", "compacted":
+            return .codex
+        case "USER_INPUT", "PLANNER_RESPONSE", "RUN_COMMAND":
+            return .antigravity
+        case "progress", "summary", "queue-operation", "file-history-snapshot", "last-prompt", "system":
+            return .claudeCode
+        default:
+            if row["isMeta"] as? Bool == true || row["isCompactSummary"] as? Bool == true ||
+                (humanRole(type) != nil && row["message"] is [String: Any]) {
+                return .claudeCode
+            }
+            return .genericFolder
+        }
+    }
+
+    static func parseGeneric(_ row: [String: Any], number: Int, dates: ScanDates) -> ParsedMessage? {
+        let message = row["message"] as? [String: Any] ?? row
+        guard let role = humanRole(message["role"] ?? row["sender"] ?? row["type"]),
+              let text = contentText(message["content"] ?? message["text"] ?? message["message"]) else { return nil }
+        let timestamp = dates.parse(row["timestamp"] ?? row["created_at"] ?? row["createdAt"])
+        return ParsedMessage(role: role, text: text, timestamp: timestamp, key: row["id"] as? String ?? String(number))
+    }
+
+    static func humanRole(_ value: Any?) -> String? {
+        switch (value as? String)?.lowercased() {
+        case "user", "human": "user"
+        case "assistant", "agent", "model": "assistant"
+        default: nil
+        }
+    }
+
+    static func contentText(_ value: Any?) -> String? {
+        if let text = value as? String { return cleanText(text) }
+        guard let blocks = value as? [[String: Any]] else { return nil }
+        let text = blocks.compactMap { block -> String? in
+            guard let type = block["type"] as? String, ["text", "input_text", "output_text"].contains(type) else {
+                return nil
+            }
+            return cleanText(block["text"] as? String)
+        }.joined(separator: "\n\n")
+        return cleanText(text)
+    }
+
+    static func cleanText(_ text: String?) -> String? {
+        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return text
+    }
+
+    static func isCodexContext(_ text: String, role: String) -> Bool {
+        guard role == "user" else { return false }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (trimmed.hasPrefix("<environment_context>") && trimmed.hasSuffix("</environment_context>"))
+            || (trimmed.hasPrefix("# AGENTS.md instructions") && trimmed.contains("<INSTRUCTIONS>"))
+    }
+
+    static func antigravityPrompt(_ content: String) -> String {
+        let opening = "<USER_REQUEST>"
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix(opening), let closing = trimmed.range(of: "</USER_REQUEST>") else { return content }
+        let start = trimmed.index(trimmed.startIndex, offsetBy: opening.count)
+        return trimmed[start..<closing.lowerBound].trimmingCharacters(in: .newlines)
+    }
+}

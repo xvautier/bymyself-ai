@@ -1,0 +1,1072 @@
+(() => {
+  const byId = id => document.getElementById(id);
+  const panel = byId("authenticate");
+  if (location.protocol !== "file:" || !globalThis.crypto?.subtle || !globalThis.crypto?.randomUUID) {
+    byId("unsupported").hidden = false;
+    return;
+  }
+  panel.hidden = false;
+
+  const reader = vaultCore.decode.decode(vaultCore.fromBase64("{{READER}}"));
+  const perPage = 30;
+  const sharePerPage = 8;
+  const shareDownloads = new Set();
+  let session = null;
+  let lockedDraft = null;
+  let busy = false;
+  let generation = 0;
+  let filtered = [];
+  let view = "list";
+  let currentPage = 0;
+  let currentPosition = 0;
+  let sharingDraft = null;
+  let inferenceRun = null;
+  let mapPage = 0;
+  let mapFullscreen = false;
+  let workspaceTab = "dataset";
+  let editingProject = null;
+  let inferenceLogPage = 0;
+  let heldInferenceEvents = [];
+  const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+  function status(message, error = false, gate = false) {
+    const node = byId(gate ? "gate-status" : "status");
+    node.textContent = message;
+    node.classList.toggle("problem", error);
+  }
+
+  function setBusy(next) {
+    busy = next;
+    for (const id of ["authenticate-button", "save", "import", "prepare-share", "project-save"]) byId(id).disabled = busy;
+    refreshInferenceControls();
+  }
+
+  function refreshInferenceControls() {
+    const enabled = session?.data.localInferenceEnabled === true;
+    byId("inference-state").textContent = enabled ? "Local inference is on." : "Local inference is off.";
+    byId("enable-inference").hidden = enabled;
+    for (const id of ["tag-new-records", "open-inference-map", "disable-inference"]) byId(id).hidden = !enabled;
+    for (const id of ["enable-inference", "tag-new-records", "disable-inference"]) byId(id).disabled = busy;
+    const pause = byId("pause-inference");
+    pause.hidden = !inferenceRun || inferenceRun.saving;
+    pause.disabled = inferenceRun?.canceled === true;
+    pause.textContent = inferenceRun?.paused ? "Resume Tagging" : "Pause Tagging";
+    byId("cancel-inference").hidden = !inferenceRun;
+    byId("cancel-inference").disabled = inferenceRun?.canceled === true;
+  }
+
+  function showWorkspaceTab(selected) {
+    workspaceTab = selected;
+    const panels = {
+      dataset: "dataset-panel", projects: "projects-panel",
+      "local-inference": "inference-panel", "inference-log": "inference-log-panel",
+    };
+    for (const [tab, panelID] of Object.entries(panels)) {
+      byId(panelID).hidden = tab !== selected;
+      byId(tab + "-tab").setAttribute("aria-pressed", tab === selected);
+    }
+    if (selected === "local-inference") byId("inference-instruction").textContent = localInference.instruction();
+    if (selected === "projects") renderProjects();
+    if (selected === "inference-log") renderInferenceLog();
+    refreshInferenceControls();
+  }
+
+  function savedInferenceEvents(data) {
+    return Array.isArray(data?.inferenceEvents) ? data.inferenceEvents : [];
+  }
+
+  function renderInferenceLog() {
+    const data = session?.data;
+    const events = [...savedInferenceEvents(data), ...heldInferenceEvents, ...(inferenceRun?.events ?? [])];
+    const totalTokens = events.reduce((sum, event) => sum + (Number.isSafeInteger(event?.inputTokens) ? event.inputTokens : 0), 0);
+    byId("inference-log-count").textContent = events.length.toLocaleString();
+    byId("inference-log-tokens").textContent = totalTokens.toLocaleString();
+    const pages = Math.max(1, Math.ceil(events.length / perPage));
+    inferenceLogPage = Math.min(inferenceLogPage, pages - 1);
+    byId("inference-log-paging").hidden = pages <= 1;
+    byId("inference-log-previous").disabled = inferenceLogPage === 0;
+    byId("inference-log-next").disabled = inferenceLogPage >= pages - 1;
+    byId("inference-log-page").textContent = (inferenceLogPage + 1) + " of " + pages;
+    const records = new Map((data?.records ?? []).map(record => [record.id, record]));
+    const end = events.length - inferenceLogPage * perPage;
+    const rows = events.slice(Math.max(0, end - perPage), end).reverse().map(event => {
+      const item = document.createElement("li");
+      const record = records.get(event?.recordID);
+      const recordButton = document.createElement("button");
+      recordButton.type = "button";
+      recordButton.disabled = !record;
+      recordButton.textContent = record ? record.relativePath || "Saved record" : "Removed record";
+      if (record) {
+        recordButton.addEventListener("click", () => {
+          showWorkspaceTab("dataset");
+          showRecord(record);
+        });
+      }
+      const metadata = document.createElement("p");
+      metadata.className = "hint";
+      const count = Number.isSafeInteger(event?.inputTokens) ? event.inputTokens : 0;
+      const date = new Date(event?.timestamp);
+      metadata.textContent = count.toLocaleString() + " input tokens" +
+        (Number.isFinite(date.getTime()) ? " · " + timeFormat.format(date) : "");
+      const results = document.createElement("p");
+      const labels = [
+        ...(Array.isArray(event?.tags) ? event.tags : []),
+        ...(Array.isArray(event?.projectNames) ? event.projectNames.map(name => "Project: " + name) : []),
+      ];
+      results.textContent = labels.length ? labels.join(" · ") : "No matching tags or projects";
+      item.append(recordButton, metadata, results);
+      return item;
+    });
+    byId("inference-log-entries").replaceChildren(...rows);
+  }
+
+  function resetProjectForm() {
+    editingProject = null;
+    byId("project-name").value = "";
+    byId("project-description").value = "";
+    byId("project-save").textContent = "Create Project";
+    byId("project-cancel").hidden = true;
+  }
+
+  function renderProjects() {
+    const data = session?.data;
+    const projects = localInference.projectList(data);
+    const counts = new Map();
+    for (const record of data?.records ?? []) {
+      for (const id of projectIDsForRecord(record, data)) counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    const cards = projects.map(project => {
+      const item = document.createElement("li");
+      const title = document.createElement("strong");
+      title.textContent = project.name;
+      const description = document.createElement("p");
+      description.textContent = project.description;
+      const count = document.createElement("p");
+      count.className = "hint";
+      const matches = counts.get(project.id) ?? 0;
+      count.textContent = matches.toLocaleString() + (matches === 1 ? " matched record" : " matched records");
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.textContent = "Edit";
+      edit.disabled = busy;
+      edit.addEventListener("click", () => {
+        editingProject = project.id;
+        byId("project-name").value = project.name;
+        byId("project-description").value = project.description;
+        byId("project-save").textContent = "Save Project";
+        byId("project-cancel").hidden = false;
+        byId("project-name").focus();
+      });
+      item.append(title, description, count, edit);
+      return item;
+    });
+    byId("projects-list").replaceChildren(...cards);
+  }
+
+  async function saveProject(event) {
+    event.preventDefault();
+    if (!session || busy) return;
+    const name = byId("project-name").value.trim();
+    const description = byId("project-description").value.trim();
+    if (!name || !description || name.length > 55 || description.length > 500) {
+      status("Enter a project name and a short description.", true);
+      return;
+    }
+    const active = generation;
+    const { data, key, salt } = session;
+    const projects = localInference.projectList(data);
+    if (projects.some(project => project.id !== editingProject && project.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+      status("Choose a different project name.", true);
+      return;
+    }
+    const id = editingProject ?? crypto.randomUUID();
+    const project = { id, name, description };
+    const updated = projects.some(project => project.id === id)
+      ? projects.map(existing => existing.id === id ? project : existing) : [...projects, project];
+    setBusy(true);
+    try {
+      const next = { ...data, projects: updated, recordProjects: {} };
+      const encrypted = await vaultCore.sealVault(next, key, salt, reader);
+      if (active !== generation) return;
+      session = { ...session, data: next, encrypted };
+      resetProjectForm();
+      status("Project saved. Open Local Inference to match records, and save the encrypted vault to keep the changes.");
+    } catch (error) {
+      if (active === generation) status(error.message, true);
+    } finally {
+      if (active === generation) {
+        setBusy(false);
+        renderProjects();
+      }
+    }
+  }
+
+  function projectIDsForRecord(record, data = session?.data) {
+    const assignments = data?.recordProjects;
+    return assignments && Object.hasOwn(assignments, record.id) && Array.isArray(assignments[record.id])
+      ? assignments[record.id] : [];
+  }
+
+  function projectNamesForRecord(record, names = new Map(localInference.projectList(session?.data)
+    .map(project => [project.id, project.name]))) {
+    return projectIDsForRecord(record).map(id => names.get(id)).filter(Boolean);
+  }
+
+  function renderInferenceMap() {
+    const dialog = byId("inference-dialog");
+    if (!session || !dialog.open) return;
+    const {records, recordTags} = session.data;
+    const lastPage = Math.max(0, Math.ceil(records.length / localInference.pageSize) - 1);
+    mapPage = Math.min(mapPage, lastPage);
+    byId("inference-map-previous").disabled = mapPage === 0;
+    byId("inference-map-next").disabled = mapPage === lastPage;
+    const run = inferenceRun?.canceled ? null : inferenceRun;
+    const snapshot = localInference.snapshot(records, run?.tags ?? recordTags ?? {}, mapPage, run !== null,
+      localInference.projectList(session.data), run?.recordProjects ?? session.data.recordProjects ?? {});
+    snapshot.isPaused = run?.paused === true;
+    byId("inference-map-frame").contentWindow?.postMessage({ type: "bymyself-inference-map", snapshot }, "*");
+  }
+
+  function openMapConversation(event) {
+    const target = byId("inference-map-frame").contentWindow;
+    if (!session || !byId("inference-dialog").open || !target || event.source !== target) return;
+    const request = event.data;
+    if (request?.type !== "bymyself-inference-conversation-request") return;
+    const { requestID, recordIndex, pageStart, page } = request;
+    const validID = typeof requestID === "string" && requestID.length > 0 && requestID.length <= 128;
+    const start = mapPage * localInference.pageSize;
+    if (!validID || !Number.isSafeInteger(recordIndex) || recordIndex < 0 || recordIndex >= localInference.pageSize ||
+        pageStart !== start + 1 || !Number.isSafeInteger(page) || page < 0) return;
+    const records = session.data.records;
+    const record = records[start + recordIndex];
+    if (!record) return;
+    const conversation = localInference.conversation(records, record, page);
+    target.postMessage({
+      type: "bymyself-inference-conversation",
+      conversation: { requestID, ...conversation },
+    }, "*");
+  }
+
+  function openInferenceMap() {
+    const dialog = byId("inference-dialog");
+    if (!session || dialog.open) return;
+    const active = generation;
+    const request = document.fullscreenElement ? undefined : document.documentElement.requestFullscreen?.();
+    mapPage = 0;
+    byId("inference-progress").textContent = "";
+    byId("inference-map-frame").srcdoc = localInference.mapDocument();
+    dialog.showModal();
+    request?.then(() => {
+      if (active === generation && dialog.open) mapFullscreen = true;
+      else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    }).catch(() => {});
+    renderInferenceMap();
+  }
+
+  function clearInferenceMap() {
+    byId("inference-map-frame").removeAttribute("srcdoc");
+    byId("inference-progress").textContent = "";
+    if (mapFullscreen && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    mapFullscreen = false;
+  }
+
+  function wakeInference(run) {
+    const resume = run.resume;
+    run.resume = null;
+    resume?.();
+  }
+
+  function cancelLocalInference() {
+    if (!inferenceRun || inferenceRun.canceled) return;
+    inferenceRun.canceled = true;
+    wakeInference(inferenceRun);
+    byId("inference-progress").textContent = "Stopping tagging…";
+    refreshInferenceControls();
+    renderInferenceMap();
+  }
+
+  function reportInference(run) {
+    const message = run.paused ? "Tagging paused. " : "";
+    byId("inference-progress").textContent = message + "Checked " + run.completed + " of " + run.total +
+      " records · " + run.inputTokens.toLocaleString() + " input tokens";
+  }
+
+  function toggleInferencePause() {
+    const run = inferenceRun;
+    if (!run || run.canceled || run.saving) return;
+    run.paused = !run.paused;
+    if (!run.paused) wakeInference(run);
+    reportInference(run);
+    refreshInferenceControls();
+    renderInferenceMap();
+  }
+
+  async function runLocalInference() {
+    if (!session || busy) return;
+    const active = generation;
+    const { data, key, salt } = session;
+    const tags = Object.create(null);
+    const recordProjects = Object.create(null);
+    const projects = localInference.projectList(data);
+    const run = {
+      tags, recordProjects, events: [], inputTokens: 0,
+      paused: false, canceled: false, saving: false, resume: null, completed: 0, total: 0,
+    };
+    inferenceRun = run;
+    setBusy(true);
+    try {
+      const previous = data.recordTags ?? {};
+      const previousProjects = data.recordProjects ?? {};
+      const projectNames = new Map(projects.map(project => [project.id, project.name]));
+      const vectors = localInference.projectVectors(projects);
+      const pending = [];
+      for (const record of data.records) {
+        const hasTags = Object.hasOwn(previous, record.id) && Array.isArray(previous[record.id]);
+        const hasProjects = Object.hasOwn(previousProjects, record.id) && Array.isArray(previousProjects[record.id]);
+        if (hasTags) tags[record.id] = previous[record.id];
+        if (hasProjects) recordProjects[record.id] = previousProjects[record.id];
+        if (!hasTags || (projects.length && !hasProjects)) pending.push(record);
+      }
+      run.total = pending.length;
+      openInferenceMap();
+      reportInference(run);
+      let nextMapUpdate = 0;
+      while (run.completed < run.total) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        while (run.paused && !run.canceled) {
+          await new Promise(resolve => { run.resume = resolve; });
+        }
+        if (active !== generation || run.canceled) return;
+        const end = Math.min(run.completed + 24, run.total);
+        while (run.completed < end) {
+          const record = pending[run.completed];
+          const evaluation = localInference.evaluate(record.text, vectors);
+          tags[record.id] = evaluation.tags;
+          recordProjects[record.id] = evaluation.projectIDs;
+          run.inputTokens += evaluation.inputTokens;
+          run.events.push({
+            id: crypto.randomUUID(), recordID: record.id, timestamp: Date.now(), inputTokens: evaluation.inputTokens,
+            tags: evaluation.tags, projectNames: evaluation.projectIDs.map(id => projectNames.get(id)).filter(Boolean),
+          });
+          run.completed += 1;
+        }
+        const now = Date.now();
+        if (now >= nextMapUpdate || run.completed === run.total) {
+          reportInference(run);
+          renderInferenceMap();
+          nextMapUpdate = now + 120;
+        }
+      }
+      if (active !== generation || run.canceled) return;
+      run.saving = true;
+      byId("inference-progress").textContent = "Encrypting tags and inference history…";
+      refreshInferenceControls();
+      const next = {
+        ...data, localInferenceEnabled: true, recordTags: tags, recordProjects,
+        inferenceEvents: [...savedInferenceEvents(data), ...heldInferenceEvents, ...run.events],
+      };
+      const encrypted = await vaultCore.sealVault(next, key, salt, reader);
+      if (active !== generation || run.canceled) return;
+      session = { ...session, data: next, encrypted };
+      heldInferenceEvents = [];
+      run.events = [];
+      renderLibrary();
+      byId("inference-progress").textContent = "Tags ready. Save the encrypted vault to keep them.";
+      status("Tags ready. Save the encrypted vault to keep them.");
+    } catch (error) {
+      if (active === generation) {
+        status("Local tagging could not finish. " + error.message, true);
+        byId("inference-progress").textContent = "Local tagging could not finish.";
+      }
+    } finally {
+      if (active === generation && run.events.length) {
+        try {
+          const next = { ...data, inferenceEvents: [...savedInferenceEvents(data), ...heldInferenceEvents, ...run.events] };
+          const encrypted = await vaultCore.sealVault(next, key, salt, reader);
+          if (active === generation) {
+            session = { ...session, data: next, encrypted };
+            heldInferenceEvents = [];
+            run.events = [];
+          }
+        } catch {
+          if (active === generation) {
+            heldInferenceEvents.push(...run.events);
+            run.events = [];
+            status("The latest inference history is available for this session. The vault could not be updated.", true);
+          }
+        }
+      }
+      if (active === generation) {
+        if (run.canceled && !heldInferenceEvents.length) {
+          byId("inference-progress").textContent = "Tagging stopped.";
+          status("Tagging stopped. Save the encrypted vault to keep its inference history.");
+        }
+        inferenceRun = null;
+        setBusy(false);
+        renderInferenceMap();
+        if (workspaceTab === "inference-log") renderInferenceLog();
+      }
+    }
+  }
+
+  async function disableLocalInference() {
+    if (!session || busy) return;
+    const active = generation;
+    const { data, key, salt } = session;
+    const next = { ...data, localInferenceEnabled: false };
+    setBusy(true);
+    try {
+      const encrypted = await vaultCore.sealVault(next, key, salt, reader);
+      if (active !== generation) return;
+      session = { ...session, data: next, encrypted };
+      status("Local inference is off. Save the encrypted vault to keep this setting.");
+    } catch (error) {
+      if (active === generation) status(error.message, true);
+    } finally {
+      if (active === generation) setBusy(false);
+    }
+  }
+
+  function updateGate() {
+    const mode = byId("action").value;
+    byId("open-fields").hidden = mode !== "open";
+    byId("vault-file").required = mode === "open";
+    byId("confirm-fields").hidden = mode !== "create";
+    byId("confirm").required = mode === "create";
+    byId("authenticate-button").textContent = mode === "create" ? "Create vault" : "Unlock vault";
+  }
+
+  function renderList() {
+    const pages = Math.max(1, Math.ceil(filtered.length / perPage));
+    currentPage = Math.min(currentPage, pages - 1);
+    const visible = filtered.slice(currentPage * perPage, (currentPage + 1) * perPage);
+    const buttons = visible.map(record => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = record.role + " · " + record.relativePath + " · " + record.text.slice(0, 140);
+      button.addEventListener("click", () => showRecord(record));
+      const item = document.createElement("li");
+      item.append(button);
+      return item;
+    });
+    byId("results").replaceChildren(...buttons);
+    byId("paging").hidden = pages < 2;
+    byId("previous").disabled = currentPage === 0;
+    byId("next").disabled = currentPage === pages - 1;
+    byId("page").textContent = String(currentPage + 1) + " of " + pages;
+    showRecord(null);
+  }
+
+  function renderSpatial(focusCard = false) {
+    const deck = byId("spatial-deck");
+    currentPosition = Math.max(0, Math.min(currentPosition, filtered.length - 1));
+    const cards = [];
+    let front;
+    for (let index = Math.max(0, currentPosition - 2); index <= Math.min(filtered.length - 1, currentPosition + 2); index += 1) {
+      const record = filtered[index];
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "spatial-card";
+      card.dataset.offset = index - currentPosition;
+      const label = document.createElement("span");
+      label.className = "spatial-card-role";
+      label.textContent = record.role;
+      const name = document.createElement("strong");
+      name.textContent = record.relativePath;
+      const snippet = document.createElement("span");
+      snippet.className = "spatial-card-snippet";
+      snippet.textContent = record.text.slice(0, 160);
+      card.append(label, name, snippet);
+      if (index === currentPosition) {
+        front = card;
+        card.setAttribute("aria-current", "true");
+        card.addEventListener("click", () => showRecord(filtered[index]));
+      } else {
+        card.addEventListener("click", () => navigateSpatial(index, true));
+      }
+      cards.push(card);
+    }
+    deck.replaceChildren(...cards);
+    byId("spatial-position").textContent = cards.length ? (currentPosition + 1).toLocaleString() + " of " + filtered.length.toLocaleString() : "";
+    byId("spatial-previous").disabled = currentPosition === 0;
+    byId("spatial-next").disabled = currentPosition >= filtered.length - 1;
+    const range = byId("spatial-jump");
+    range.max = Math.max(1, filtered.length);
+    range.value = currentPosition + 1;
+    range.disabled = filtered.length < 2;
+    if (cards.length) range.setAttribute("aria-valuetext", byId("spatial-position").textContent);
+    else range.removeAttribute("aria-valuetext");
+    showRecord(null);
+    if (focusCard && front) front.focus({ preventScroll: true });
+  }
+
+  function updateView(next) {
+    view = next;
+    const spatial = view === "spatial";
+    byId("list-mode").setAttribute("aria-pressed", !spatial);
+    byId("spatial-mode").setAttribute("aria-pressed", spatial);
+    byId("list-view").hidden = spatial;
+    byId("spatial-view").hidden = !spatial || !filtered.length;
+  }
+
+  function renderLibrary() {
+    if (!session) return;
+    const query = byId("search").value.trim().toLocaleLowerCase();
+    const records = session.data.records;
+    const projects = new Map(localInference.projectList(session.data).map(project => [project.id, project.name]));
+    filtered = query ? records.filter(record => [record.text, record.role, record.relativePath,
+      ...tagsForRecord(record), ...projectNamesForRecord(record, projects)]
+      .some(value => value.toLocaleLowerCase().includes(query))) : records;
+    byId("summary").textContent = records.length.toLocaleString() + (records.length === 1 ? " interaction" : " interactions");
+    byId("empty").textContent = filtered.length ? "" : query ? "No matching interactions." : "No transcripts imported yet.";
+    updateView(view);
+    if (view === "spatial") renderSpatial();
+    else renderList();
+  }
+
+  function changeView(next) {
+    if (!session || next === view) return;
+    if (next === "spatial") {
+      currentPosition = currentPage * perPage;
+      byId("results").replaceChildren();
+      updateView(next);
+      renderSpatial();
+    } else {
+      currentPage = Math.floor(currentPosition / perPage);
+      byId("spatial-deck").replaceChildren();
+      updateView(next);
+      renderList();
+    }
+  }
+
+  function navigateSpatial(index, focusCard = false) {
+    if (!session || view !== "spatial" || index < 0 || index >= filtered.length) return;
+    currentPosition = index;
+    renderSpatial(focusCard);
+  }
+
+  function showRecord(record) {
+    byId("detail").hidden = !record;
+    byId("detail-title").textContent = record ? record.role + " · " + record.relativePath : "";
+    byId("detail-text").textContent = record?.text ?? "";
+    const tags = record ? tagsForRecord(record) : [];
+    byId("detail-tags").hidden = !tags.length;
+    byId("detail-tags").textContent = tags.join(" · ");
+    const projects = record ? projectNamesForRecord(record) : [];
+    byId("detail-projects").hidden = !projects.length;
+    byId("detail-projects").textContent = projects.map(name => "Project: " + name).join(" · ");
+    if (record) byId("detail-title").focus();
+  }
+
+  function tagsForRecord(record) {
+    const tags = session?.data.recordTags;
+    return tags && Object.hasOwn(tags, record.id) && Array.isArray(tags[record.id])
+      ? tags[record.id].filter(tag => typeof tag === "string")
+      : [];
+  }
+
+  function clearGate() {
+    byId("vault-file").value = "";
+    byId("passphrase").value = "";
+    byId("confirm").value = "";
+  }
+
+  function allowShareSave(allowed) {
+    byId("share-save-listing").disabled = !allowed;
+    byId("share-save-data").disabled = !allowed;
+  }
+
+  function invalidateShareReview() {
+    byId("share-reviewed").checked = false;
+    byId("share-status").textContent = "";
+    allowShareSave(false);
+  }
+
+  function updateShareMode() {
+    const mode = byId("share-mode").value;
+    byId("share-question-fields").hidden = mode !== "question";
+    byId("share-price-fields").hidden = mode !== "subscription";
+    invalidateShareReview();
+  }
+
+  function clearSharingDraft() {
+    if (!sharingDraft) return;
+    sharingDraft = null;
+    byId("share-form").reset();
+    byId("share-choices").replaceChildren();
+    byId("share-editors").replaceChildren();
+    byId("share-page").textContent = "";
+    byId("share-paging").hidden = true;
+    byId("share-empty").hidden = false;
+    updateShareMode();
+  }
+
+  function renderShareEditors() {
+    const editors = Array.from(sharingDraft.records, ([id, record], index) => {
+      const form = document.createElement("div");
+      const heading = document.createElement("div");
+      heading.className = "share-edit-label";
+      const label = document.createElement("label");
+      const text = document.createElement("textarea");
+      text.id = "share-record-" + index;
+      text.rows = 4;
+      text.spellcheck = false;
+      text.setAttribute("autocorrect", "off");
+      text.setAttribute("autocapitalize", "none");
+      text.value = record.text;
+      label.htmlFor = text.id;
+      label.textContent = "Record " + (index + 1) + " · " + record.role;
+      text.addEventListener("input", () => {
+        record.text = text.value;
+        invalidateShareReview();
+      });
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "Remove";
+      remove.setAttribute("aria-label", "Remove record " + (index + 1));
+      remove.addEventListener("click", () => {
+        selectShareRecord(id, null);
+        renderShareChoices();
+        byId("share-search").focus();
+      });
+      heading.append(label, remove);
+      form.append(heading, text);
+      return form;
+    });
+    byId("share-editors").replaceChildren(...editors);
+    byId("share-empty").hidden = editors.length > 0;
+  }
+
+  function selectShareRecord(id, record) {
+    if (!sharingDraft) return;
+    if (record) {
+      sharingDraft.records.set(id, {
+        role: vaultCore.shareRole(record.role),
+        text: vaultCore.replaceLikelyIdentifiers(record.text),
+      });
+    } else {
+      sharingDraft.records.delete(id);
+    }
+    invalidateShareReview();
+    renderShareEditors();
+  }
+
+  function renderShareChoices() {
+    if (!session || !sharingDraft) return;
+    const query = byId("share-search").value.trim().toLocaleLowerCase();
+    const records = session.data.records.filter(record => !query ||
+      [record.text, record.role, record.relativePath].some(value => value.toLocaleLowerCase().includes(query)));
+    const pages = Math.max(1, Math.ceil(records.length / sharePerPage));
+    const page = Math.max(0, Math.min(sharingDraft.page, pages - 1));
+    sharingDraft.page = page;
+    const choices = records.slice(page * sharePerPage, (page + 1) * sharePerPage).map(record => {
+      const label = document.createElement("label");
+      label.className = "share-check share-choice";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = sharingDraft.records.has(record.id);
+      box.addEventListener("change", () => selectShareRecord(record.id, box.checked ? record : null));
+      const name = document.createElement("span");
+      name.textContent = record.role + " · " + record.relativePath + " · " + record.text.slice(0, 140);
+      label.append(box, name);
+      return label;
+    });
+    if (!choices.length) {
+      const empty = document.createElement("p");
+      empty.className = "hint";
+      empty.textContent = query ? "No matching records." : "No records in this vault yet.";
+      choices.push(empty);
+    }
+    byId("share-choices").replaceChildren(...choices);
+    byId("share-paging").hidden = pages < 2;
+    byId("share-previous").disabled = page === 0;
+    byId("share-next").disabled = page === pages - 1;
+    byId("share-page").textContent = String(page + 1) + " of " + pages;
+  }
+
+  function openSharingDraft() {
+    if (!session || busy || sharingDraft) return;
+    sharingDraft = { page: 0, records: new Map() };
+    byId("share-form").reset();
+    updateShareMode();
+    renderShareChoices();
+    renderShareEditors();
+    byId("share-dialog").showModal();
+    byId("share-offer-title").focus();
+  }
+
+  function saveSharingDraft(file) {
+    if (!session || !sharingDraft || !byId("share-dialog").open) return;
+    const feedback = byId("share-status");
+    try {
+      const draft = vaultCore.reviewedShareDraft({
+        mode: byId("share-mode").value,
+        title: byId("share-offer-title").value,
+        preview: byId("share-preview").value,
+        question: byId("share-question").value,
+        monthlyUSD: byId("share-price").value,
+        allowUpdates: byId("share-updates").checked,
+        reviewed: byId("share-reviewed").checked,
+        records: [...sharingDraft.records.values()],
+      });
+      const blob = new Blob([JSON.stringify(draft[file], null, 2) + "\n"], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      shareDownloads.add(url);
+      setTimeout(() => {
+        if (shareDownloads.delete(url)) URL.revokeObjectURL(url);
+      }, 1000);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = file + ".json";
+      link.click();
+      feedback.textContent = "Your browser is saving " + link.download + " locally.";
+      feedback.classList.toggle("problem", false);
+    } catch (error) {
+      feedback.textContent = error.message;
+      feedback.classList.toggle("problem", true);
+    }
+  }
+
+  function lock(message = "Vault locked. Unlock to keep working.", retainDraft = true) {
+    const previous = session;
+    const pending = retainDraft && previous ? [...heldInferenceEvents, ...(inferenceRun?.events ?? [])] : [];
+    generation += 1;
+    const lockGeneration = generation;
+    if (previous) lockedDraft = retainDraft ? previous.encrypted : null;
+    session = null;
+    cancelLocalInference();
+    inferenceRun = null;
+    heldInferenceEvents = [];
+    if (byId("inference-dialog").open) byId("inference-dialog").close();
+    clearInferenceMap();
+    showWorkspaceTab("dataset");
+    resetProjectForm();
+    renderProjects();
+    inferenceLogPage = 0;
+    renderInferenceLog();
+    if (byId("share-dialog").open) byId("share-dialog").close();
+    clearSharingDraft();
+    for (const url of shareDownloads) URL.revokeObjectURL(url);
+    shareDownloads.clear();
+    filtered = [];
+    currentPage = 0;
+    currentPosition = 0;
+    setBusy(pending.length > 0);
+    clearGate();
+    byId("transcripts").value = "";
+    byId("search").value = "";
+    byId("results").replaceChildren();
+    byId("spatial-deck").replaceChildren();
+    byId("spatial-position").textContent = "";
+    byId("spatial-jump").max = 1;
+    byId("spatial-jump").value = 1;
+    byId("spatial-jump").removeAttribute("aria-valuetext");
+    updateView("list");
+    byId("empty").textContent = "";
+    byId("summary").textContent = "";
+    byId("page").textContent = "";
+    showRecord(null);
+    status("");
+    byId("lock").hidden = true;
+    byId("workspace").hidden = true;
+    byId("gate").hidden = false;
+    byId("action").querySelector('[value="resume"]').hidden = !lockedDraft;
+    byId("action").value = lockedDraft ? "resume" : "create";
+    updateGate();
+    status(message, false, true);
+    if (pending.length) {
+      const history = { ...previous.data, inferenceEvents: [...savedInferenceEvents(previous.data), ...pending] };
+      vaultCore.sealVault(history, previous.key, previous.salt, reader).then(encrypted => {
+        if (generation === lockGeneration) lockedDraft = encrypted;
+      }).catch(() => {
+        if (generation === lockGeneration) status("Vault locked. The latest inference history could not be encrypted.", true, true);
+      }).finally(() => {
+        if (generation === lockGeneration) setBusy(false);
+      });
+    }
+  }
+
+  async function authenticate(event) {
+    event.preventDefault();
+    if (busy) return;
+    const attempt = ++generation;
+    const mode = byId("action").value;
+    const file = byId("vault-file").files[0];
+    const confirmation = byId("confirm").value;
+    let passphrase = byId("passphrase").value;
+    clearGate();
+    setBusy(true);
+    status("Unlocking vault…", false, true);
+    try {
+      if (mode === "create" && (Array.from(passphrase).length < 12 || passphrase !== confirmation)) {
+        throw new Error("Enter matching passphrases of at least 12 characters.");
+      }
+      if (mode === "open" && (!file || file.size > vaultCore.maxDocument)) {
+        throw new Error("Choose a saved BYMYSELF.ai index.html within the portable size limit.");
+      }
+      const opened = mode === "create" ? await vaultCore.newVault(passphrase) :
+        await vaultCore.openVault(mode === "resume" ? lockedDraft : await file.text(), passphrase);
+      passphrase = "";
+      const encrypted = await vaultCore.sealVault(opened.data, opened.key, opened.salt, reader);
+      if (attempt !== generation) return;
+      session = { ...opened, encrypted };
+      lockedDraft = null;
+      byId("gate").hidden = true;
+      byId("workspace").hidden = false;
+      byId("lock").hidden = false;
+      status(mode === "create" ? "Vault created. Save it when you’re ready." : "Vault unlocked.");
+      renderLibrary();
+      byId("workspace-title").focus();
+    } catch (error) {
+      if (attempt === generation) status(error.message, true, true);
+    } finally {
+      passphrase = "";
+      if (attempt === generation) setBusy(false);
+    }
+  }
+
+  async function importTranscripts(event) {
+    event.preventDefault();
+    if (!session || busy) return;
+    const active = generation;
+    const chosen = Array.from(byId("transcripts").files, file => ({
+      file,
+      extension: file.name.toLowerCase().match(/\.[^.]+$/)?.[0],
+    }));
+    if (!chosen.length) {
+      status("Choose transcript files first.", true);
+      return;
+    }
+    const kind = byId("source-kind").value;
+    const automatic = kind === "fullImport";
+    const { limits, supportedExtensions } = vaultCore;
+    const files = automatic ? chosen.filter(item => supportedExtensions.includes(item.extension)) : chosen;
+    if (!files.length) {
+      status("Choose TXT, Markdown, JSON, or JSONL files for Full Import.", true);
+      return;
+    }
+    const total = files.reduce((sum, item) => sum + item.file.size, 0);
+    if (files.length > limits.files || total > limits.total || files.some(item => item.file.size > limits.perFile)) {
+      status("Choose a smaller batch. Each file may be at most 32 MB, with 64 MB and 1,000 files per import.", true);
+      return;
+    }
+
+    setBusy(true);
+    status("Reading the selected files…");
+    try {
+      const data = session.data;
+      const sourcePath = "Files selected in BYMYSELF.ai Portable";
+      const storedKind = automatic ? "genericFolder" : kind;
+      const existing = data.sources.find(source => source.kind === storedKind && (source.fullImport === true) === automatic &&
+        [sourcePath, "Files selected in Coompose Portable"].includes(source.path));
+      const source = existing ?? {
+        id: crypto.randomUUID(),
+        name: automatic ? "Full Import" : vaultCore.kinds[kind],
+        path: sourcePath,
+        kind: storedKind,
+        ...(automatic ? { fullImport: true } : {}),
+      };
+      const records = new Map(data.records.map(record => [record.id, record]));
+      let added = 0, duplicates = 0, skipped = chosen.length - files.length;
+      for (const { file, extension } of files) {
+        if (active !== generation) return;
+        let parsed;
+        try {
+          const text = automatic ? vaultCore.decode.decode(await file.arrayBuffer()) : await file.text();
+          if (active !== generation) return;
+          parsed = vaultCore.parseFile(text, kind, extension);
+        } catch {
+          skipped += 1;
+          continue;
+        }
+        skipped += parsed.invalid;
+        for (const { text, role, timestamp, key, sourceKind } of parsed.messages) {
+          const id = await vaultCore.recordID(sourceKind, file.name, { text, role, key });
+          if (active !== generation) return;
+          if (records.has(id)) {
+            duplicates += 1;
+          } else {
+            if (records.size >= limits.records) throw new Error("This vault reached the 50,000-interaction portable limit.");
+            records.set(id, { id, sourceID: source.id, sourceName: source.name, relativePath: file.name, text, role, timestamp });
+            added += 1;
+          }
+        }
+      }
+      if (added) {
+        const next = { ...data, records: Array.from(records.values()), sources: existing ? data.sources : [...data.sources, source] };
+        const encrypted = await vaultCore.sealVault(next, session.key, session.salt, reader);
+        if (active !== generation) return;
+        session = { ...session, data: next, encrypted };
+      }
+      renderLibrary();
+      const note = skipped ? " " + skipped + " unreadable lines or unsupported files skipped." : "";
+      const duplicateNote = duplicates ? " " + duplicates + " already in the vault." : "";
+      status("Imported " + added + (added === 1 ? " interaction." : " interactions.") + duplicateNote + note +
+        (added ? " Save the encrypted vault to keep this import." : ""));
+    } catch (error) {
+      if (active === generation) status(error.message, true);
+    } finally {
+      if (active === generation) {
+        byId("transcripts").value = "";
+        setBusy(false);
+      }
+    }
+  }
+
+  function downloadLocal(blob) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "index.html";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function save() {
+    if (!session || busy) return;
+    const active = generation;
+    setBusy(true);
+    status("Choose where to save your encrypted vault.");
+    try {
+      if (heldInferenceEvents.length) {
+        const { data, key, salt } = session;
+        const next = { ...data, inferenceEvents: [...savedInferenceEvents(data), ...heldInferenceEvents] };
+        const encrypted = await vaultCore.sealVault(next, key, salt, reader);
+        if (active !== generation) return;
+        session = { ...session, data: next, encrypted };
+        heldInferenceEvents = [];
+      }
+      const blob = new Blob([session.encrypted], { type: "text/html;charset=utf-8" });
+      if (typeof window.showSaveFilePicker === "function") {
+        let handle;
+        try {
+          handle = await window.showSaveFilePicker({
+            suggestedName: "index.html",
+            types: [{ description: "Encrypted BYMYSELF.ai vault", accept: { "text/html": [".html"] } }],
+          });
+        } catch (error) {
+          if (error.name !== "SecurityError" && error.name !== "NotAllowedError") throw error;
+        }
+        if (active !== generation) return;
+        if (handle) {
+          const writer = await handle.createWritable();
+          try {
+            await writer.write(blob);
+            await writer.close();
+          } catch (error) {
+            await writer.abort().catch(() => {});
+            throw error;
+          }
+          if (active === generation) status("Saved the encrypted vault. Open index.html to browse it offline.");
+          return;
+        }
+      }
+      if (active !== generation) return;
+      downloadLocal(blob);
+      status("Your browser is saving the encrypted index. Check its download location.");
+    } catch (error) {
+      if (active === generation) {
+        status(error.name === "AbortError" ? "Save canceled." : "The encrypted vault could not be saved.", error.name !== "AbortError");
+      }
+    } finally {
+      if (active === generation) setBusy(false);
+    }
+  }
+
+  updateGate();
+  byId("action").addEventListener("change", () => { clearGate(); updateGate(); });
+  panel.addEventListener("submit", authenticate);
+  byId("importer").addEventListener("submit", importTranscripts);
+  byId("save").addEventListener("click", save);
+  for (const tab of ["dataset", "projects", "local-inference", "inference-log"]) {
+    byId(tab + "-tab").addEventListener("click", () => showWorkspaceTab(tab));
+  }
+  byId("project-form").addEventListener("submit", saveProject);
+  byId("project-cancel").addEventListener("click", resetProjectForm);
+  byId("inference-log-previous").addEventListener("click", () => {
+    inferenceLogPage = Math.max(0, inferenceLogPage - 1);
+    renderInferenceLog();
+  });
+  byId("inference-log-next").addEventListener("click", () => {
+    inferenceLogPage += 1;
+    renderInferenceLog();
+  });
+  byId("enable-inference").addEventListener("click", runLocalInference);
+  byId("tag-new-records").addEventListener("click", runLocalInference);
+  byId("disable-inference").addEventListener("click", disableLocalInference);
+  byId("open-inference-map").addEventListener("click", openInferenceMap);
+  byId("inference-map-frame").addEventListener("load", renderInferenceMap);
+  byId("inference-map-previous").addEventListener("click", () => {
+    mapPage = Math.max(0, mapPage - 1);
+    renderInferenceMap();
+  });
+  byId("inference-map-next").addEventListener("click", () => {
+    mapPage += 1;
+    renderInferenceMap();
+  });
+  byId("pause-inference").addEventListener("click", toggleInferencePause);
+  byId("cancel-inference").addEventListener("click", cancelLocalInference);
+  byId("close-inference-map").addEventListener("click", () => byId("inference-dialog").close());
+  byId("inference-dialog").addEventListener("close", () => {
+    if (byId("inference-dialog").open) return;
+    cancelLocalInference();
+    clearInferenceMap();
+  });
+  byId("prepare-share").addEventListener("click", openSharingDraft);
+  byId("share-close").addEventListener("click", () => byId("share-dialog").close());
+  byId("share-dialog").addEventListener("close", () => {
+    if (!byId("share-dialog").open) clearSharingDraft();
+  });
+  byId("share-form").addEventListener("submit", event => event.preventDefault());
+  byId("share-mode").addEventListener("change", updateShareMode);
+  for (const id of ["share-offer-title", "share-preview", "share-question", "share-price"]) {
+    byId(id).addEventListener("input", invalidateShareReview);
+  }
+  byId("share-updates").addEventListener("change", invalidateShareReview);
+  byId("share-reviewed").addEventListener("change", () => allowShareSave(byId("share-reviewed").checked));
+  byId("share-search").addEventListener("input", () => {
+    if (!sharingDraft) return;
+    sharingDraft.page = 0;
+    renderShareChoices();
+  });
+  byId("share-previous").addEventListener("click", () => {
+    if (!sharingDraft) return;
+    sharingDraft.page -= 1;
+    renderShareChoices();
+  });
+  byId("share-next").addEventListener("click", () => {
+    if (!sharingDraft) return;
+    sharingDraft.page += 1;
+    renderShareChoices();
+  });
+  byId("share-save-listing").addEventListener("click", () => saveSharingDraft("listing"));
+  byId("share-save-data").addEventListener("click", () => saveSharingDraft("data"));
+  byId("lock").addEventListener("click", () => lock());
+  byId("search").addEventListener("input", () => { currentPage = 0; currentPosition = 0; renderLibrary(); });
+  byId("previous").addEventListener("click", () => { currentPage -= 1; renderList(); });
+  byId("next").addEventListener("click", () => { currentPage += 1; renderList(); });
+  byId("list-mode").addEventListener("click", () => changeView("list"));
+  byId("spatial-mode").addEventListener("click", () => changeView("spatial"));
+  byId("spatial-previous").addEventListener("click", () => navigateSpatial(currentPosition - 1));
+  byId("spatial-next").addEventListener("click", () => navigateSpatial(currentPosition + 1));
+  byId("spatial-jump").addEventListener("input", event => navigateSpatial(Number(event.target.value) - 1));
+  byId("spatial-deck").addEventListener("keydown", event => {
+    const target = { ArrowLeft: currentPosition - 1, ArrowRight: currentPosition + 1, Home: 0, End: filtered.length - 1 };
+    if (!Object.hasOwn(target, event.key)) return;
+    event.preventDefault();
+    navigateSpatial(target[event.key], true);
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && (session || busy)) lock("Vault locked while this window was hidden.");
+  });
+  window.addEventListener("pagehide", () => {
+    lock(undefined, false);
+    lockedDraft = null;
+    byId("action").querySelector('[value="resume"]').hidden = true;
+    byId("action").value = "create";
+    updateGate();
+  });
+  window.addEventListener("dragover", event => event.preventDefault());
+  window.addEventListener("drop", event => event.preventDefault());
+  window.addEventListener("message", openMapConversation);
+})();

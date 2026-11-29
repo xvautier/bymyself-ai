@@ -1,0 +1,29 @@
+{
+  "platforms": {
+    "macos": {
+      "status": "notarization-pending",
+      "url": null,
+      "version": null
+    },
+    "windows": {
+      "status": "unavailable",
+      "url": null,
+      "version": null
+    },
+    "linux": {
+      "status": "unavailable",
+      "url": null,
+      "version": null
+    }
+  },
+  "review": {
+    "repository": null,
+    "releaseNotes": null,
+    "comparison": null,
+    "fromRevision": null,
+    "toRevision": null,
+    "version": null,
+    "summary": []
+  },
+  "reviews": {}
+}

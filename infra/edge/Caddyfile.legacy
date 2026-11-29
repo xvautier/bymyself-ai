@@ -1,0 +1,10 @@
+coompose.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:3000 {
+		header_up X-Real-IP {remote_host}
+	}
+}
+
+http://www.coompose.com, https://www.coompose.com {
+	redir https://coompose.com{uri} 308
+}

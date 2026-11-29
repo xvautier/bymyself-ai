@@ -1,0 +1,463 @@
+import assert from "node:assert/strict";
+import { createHash, webcrypto } from "node:crypto";
+import { readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+import test from "node:test";
+
+const file = name => new URL(name, import.meta.url);
+const reader = readFileSync(file("../Sources/BYMYSELFCore/Resources/Vault.html"), "utf8");
+const core = vm.runInNewContext(
+  readFileSync(file("core.js"), "utf8") + "\nvaultCore;",
+  { TextEncoder, TextDecoder, Uint8Array, crypto: webcrypto, atob, btoa },
+);
+const corpus = readFileSync(file("../Sources/BYMYSELFCore/Resources/LocalTagger.json")).toString("base64");
+const inference = vm.runInNewContext(
+  readFileSync(file("inference.js"), "utf8").replace("{{TAGGER_MODEL}}", corpus) + "\nlocalInference;",
+  { TextEncoder, vaultCore: core },
+);
+const normalized = value => JSON.parse(JSON.stringify(value));
+const lines = (...records) => records.map(record => JSON.stringify(record)).join("\n");
+const passphrase = "example données 🔐";
+const sourceID = "3bd31578-a5b3-4c6a-91a0-97b92e3e705a";
+
+test("encrypts the native v1 vault layout and rejects wrong passwords and tampering", async () => {
+  const { key, salt, data } = await core.newVault(passphrase);
+  assert.equal(data.localInferenceEnabled, undefined);
+  data.localInferenceEnabled = true;
+  data.recordTags = { fixture: ["Engineering"] };
+  data.projects = [{ id: sourceID, name: "Project fixture", description: "Offline project description" }];
+  data.recordProjects = { fixture: [sourceID] };
+  data.inferenceEvents = [{
+    id: "02ad77a0-231b-420d-9f3e-b2522106c34b", recordID: "fixture", timestamp: 1700000000125,
+    inputTokens: 3, tags: ["Engineering"], projectNames: ["Project fixture"],
+  }];
+  data.donationHiddenUntil = 1_730_000_000_125;
+  data.sources.push({ id: sourceID, name: "Fixture", path: "Selected files", kind: "genericFolder" });
+  data.sources.push({
+    id: "7a404a88-0579-478d-a897-04cbb8023d43",
+    name: "Full Import", path: "/local/example", kind: "genericFolder", fullImport: true, bookmark: "ZmFrZQ==",
+  });
+  data.records.push({ id: "fixture", sourceID, sourceName: "Fixture", relativePath: "sample.txt", role: "transcript",
+    text: '<img src="https://example.invalid/private">', timestamp: 1700000000125 });
+  const document = await core.sealVault(data, key, salt, reader);
+  assert.ok(!document.includes(data.records[0].text));
+  assert.ok(!document.includes(passphrase));
+  assert.ok(document.includes("BYMYSELF.ai · Your Professional Dataset"));
+  const copy = await core.openVault(document, passphrase);
+  assert.deepEqual(normalized(copy.data), normalized(data));
+  await assert.rejects(core.openVault(document, "a definitely wrong passphrase"), /passphrase is incorrect/);
+  const tampered = document.replace(/("box":")([a-zA-Z0-9+/])/, (_, prefix, value) => prefix + (value === "A" ? "B" : "A"));
+  await assert.rejects(core.openVault(tampered, passphrase), /passphrase is incorrect/);
+  const resaved = await core.sealVault(copy.data, copy.key, copy.salt, reader);
+  assert.notEqual(resaved, document);
+  assert.deepEqual(normalized((await core.openVault(resaved, passphrase)).data), normalized(data));
+});
+
+test("the same bundled classifier tags local topics and builds a bounded graph snapshot", () => {
+  assert.deepEqual(normalized(inference.tagsFor("Refactor the SWIFT function and rerun the failing unit tests for this bug.")), ["Engineering"]);
+  assert.deepEqual(normalized(inference.tagsFor("SQL query sample variance and build a responsive layout with accessible navigation.")), ["Design", "Data"]);
+  assert.deepEqual(normalized(inference.tagsFor("An unrelated violet finch sat on the alpine branch.")), []);
+  assert.deepEqual(normalized(inference.tagsFor("quartz ".repeat(3000) + "Swift compiler regression and failing tests.")), []);
+  const records = Array.from({ length: 241 }, (_, index) => ({
+    id: String(index), text: "record ".repeat(200), sourceName: "Fixture", role: "user",
+  }));
+  const snapshot = inference.snapshot(records, { "1": ["Data"], "240": ["Engineering"] }, 1, false);
+  assert.equal(snapshot.taggedRecords, 2);
+  assert.equal(snapshot.pageStart, 241);
+  assert.equal(snapshot.records.length, 1);
+  assert.equal(snapshot.records[0].text.length, 560);
+  assert.deepEqual(normalized(snapshot.records[0].tags), ["Engineering"]);
+});
+
+test("project matching counts processed occurrences and keeps projects visible in the local map", () => {
+  const projects = [{ id: sourceID, name: "Lunar Telescope", description: "Lunar telescope observing sessions" }];
+  const vectors = inference.projectVectors(projects);
+  const evaluation = inference.evaluate("lunar telescope lunar and", vectors);
+  assert.equal(evaluation.inputTokens, 3);
+  assert.deepEqual(normalized(evaluation.projectIDs), [sourceID]);
+  assert.deepEqual(normalized(inference.evaluate("spice bread oven", vectors).projectIDs), []);
+  const records = [{ id: "fixture", text: "lunar telescope", sourceName: "Fixture", role: "user" }];
+  const map = inference.snapshot(records, {}, 0, false, projects, { fixture: [sourceID] });
+  assert.deepEqual(normalized(map.labels), [{ name: "Project: Lunar Telescope", count: 1 }]);
+  assert.deepEqual(normalized(map.records[0].tags), ["Project: Lunar Telescope"]);
+});
+
+test("map conversation pages keep complete messages from the selected source and file", () => {
+  const records = Array.from({ length: 32 }, (_, index) => ({
+    sourceID, sourceName: "Fixture", relativePath: "folder/thread.jsonl",
+    role: "user", text: index === 30 ? "文".repeat(100_000) : "Message " + index,
+    id: String(index), timestamp: 1610000000123,
+  }));
+  records.splice(1, 0, { ...records[0], sourceID: "other-source", text: "Other source" },
+    { ...records[0], relativePath: "folder/other.jsonl", text: "Other file" });
+  const first = normalized(inference.conversation(records, records[0], 0));
+  assert.equal(first.title, "thread.jsonl");
+  assert.equal(first.totalPages, 3);
+  assert.equal(first.totalMessages, 32);
+  assert.equal(first.messages.length, 30);
+  assert.deepEqual(first.messages[1], { role: "user", text: "Message 1" });
+  const oversized = normalized(inference.conversation(records, records[0], 1));
+  assert.equal(oversized.messages.length, 1);
+  assert.equal(oversized.messages[0].text, "文".repeat(100_000));
+  const final = normalized(inference.conversation(records, records[0], 2));
+  assert.deepEqual(final.messages, [{ role: "user", text: "Message 31" }]);
+  assert.match(inference.conversation(records, records[0], 3).error, /unavailable/);
+});
+
+test("imports the selected conversation text and skips metadata and tools", () => {
+  const codex = core.parseFile(lines(
+    { type: "response_item", payload: { type: "message", role: "user", content: "<environment_context>machine</environment_context>" } },
+    { type: "event_msg", payload: { type: "user_message", message: "Question" } },
+    { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "Question" }] } },
+    { type: "response_item", payload: { type: "message", role: "assistant", content: "Answer" } },
+  ) + "\nnot JSON", "codex", ".jsonl");
+  assert.equal(codex.invalid, 1);
+  assert.deepEqual(Array.from(codex.messages, message => message.text), ["Question", "Answer"]);
+  const claude = core.parseFile(lines(
+    { type: "user", isMeta: true, message: { content: "hidden data" } },
+    { type: "user", message: { content: [{ type: "tool_result", content: "hidden data" }] } },
+    { type: "assistant", message: { content: [{ type: "text", text: "Answer" }, { type: "thinking", text: "thought" }] } },
+  ), "claudeCode", ".jsonl");
+  assert.deepEqual(Array.from(claude.messages, message => message.text), ["Answer"]);
+  const antigravity = core.parseFile(lines(
+    { type: "USER_INPUT", source: "OTHER", content: "hidden data" },
+    { type: "USER_INPUT", source: "USER_EXPLICIT", content: "<USER_REQUEST>Hello</USER_REQUEST><ADDITIONAL_METADATA>hidden</ADDITIONAL_METADATA>" },
+    { type: "PLANNER_RESPONSE", status: "CLEARED", content: "hidden data" },
+    { type: "PLANNER_RESPONSE", status: "DONE", content: "Answer" },
+  ), "antigravity", ".jsonl");
+  assert.deepEqual(Array.from(antigravity.messages, message => message.text), ["Hello", "Answer"]);
+  const generic = core.parseFile(JSON.stringify({ messages: [
+    { role: "system", content: "hidden data" }, { role: "human", content: "Question" },
+    { role: "model", content: "Answer" },
+  ] }), "genericFolder", ".json");
+  assert.deepEqual(Array.from(generic.messages, message => message.text), ["Question", "Answer"]);
+  assert.equal(core.parseFile("# Notes", "genericFolder", ".md").messages[0].role, "transcript");
+});
+
+test("Full Import detects supported local records and keeps manual import identities", async () => {
+  const contents = lines(
+    { type: "event_msg", payload: { type: "user_message", message: "Codex question" } },
+    { type: "response_item", payload: { type: "message", role: "user", content: "Codex question" } },
+    { type: "user", message: { content: "Claude metadata" }, isMeta: true },
+    { type: "assistant", uuid: "a1", message: { content: [
+      { type: "thinking", text: "Private thought" }, { type: "text", text: "Claude response" },
+    ] } },
+    { type: "USER_INPUT", source: "HARNESS", content: "Tool input" },
+    { type: "PLANNER_RESPONSE", status: "DONE", content: "Antigravity response", step_index: 4 },
+    { role: "model", content: "Generic response" },
+  );
+  const automatic = core.parseFile(contents, "fullImport", ".jsonl");
+  assert.deepEqual(Array.from(automatic.messages, item => [item.sourceKind, item.text]), [
+    ["codex", "Codex question"],
+    ["claudeCode", "Claude response"],
+    ["antigravity", "Antigravity response"],
+    ["genericFolder", "Generic response"],
+  ]);
+  assert.equal(automatic.invalid, 0);
+  const firstManual = core.parseFile(contents, "codex", ".jsonl").messages[0];
+  const [firstAutomatic] = automatic.messages;
+  assert.equal(
+    await core.recordID(firstAutomatic.sourceKind, "agent.jsonl", firstAutomatic),
+    await core.recordID(firstManual.sourceKind, "agent.jsonl", firstManual),
+  );
+  const note = core.parseFile("# Notes", "fullImport", ".markdown").messages[0];
+  assert.equal(note.sourceKind, "genericFolder");
+  assert.equal(note.text, "# Notes");
+  assert.deepEqual(normalized(core.parseFile("binary\0content", "fullImport", ".txt")), {
+    messages: [], invalid: 1,
+  });
+  assert.throws(() => core.parseFile("unsupported", "fullImport", ".png"), /file extension/);
+});
+
+test("share drafts separate public terms from the reviewed text and require consent", () => {
+  assert.equal(core.replaceLikelyIdentifiers(
+    "Write me@example.org about https://example.org/account, /Users/private/notes or (415) 555-0142.",
+  ), "Write [email] about [link] [path] or [phone].");
+  const draft = {
+    mode: "subscription", title: "Selected archive", preview: "This archive tracks a project.",
+    monthlyUSD: "019.5", allowUpdates: true, reviewed: true,
+    records: [{ role: "assistant", text: "Reviewed summary", id: "private", relativePath: "private" }],
+  };
+  const result = normalized(core.reviewedShareDraft(draft));
+  assert.deepEqual(result, {
+    listing: { schema: "bymyself-share-v1", mode: "subscription", title: draft.title, preview: draft.preview,
+      allowUpdates: true, dataRelease: "sellerApproval", monthlyUSD: "19.50" },
+    data: { schema: "bymyself-share-v1", records: [{ role: "assistant", text: "Reviewed summary" }] },
+  });
+  assert.throws(() => core.reviewedShareDraft({ ...draft, reviewed: false }), /Review/);
+  assert.throws(() => core.reviewedShareDraft({ ...draft, monthlyUSD: "0.00" }), /above zero/);
+  assert.throws(() => core.reviewedShareDraft({ ...draft, mode: "bid", records: [] }), /at least one record/);
+  assert.throws(() => core.reviewedShareDraft({ ...draft, mode: "question" }), /Enter the question/);
+  const question = normalized(core.reviewedShareDraft({
+    ...draft, mode: "question", question: "How can this be improved?", records: [], allowUpdates: false,
+  }));
+  assert.equal(question.listing.question, "How can this be improved?");
+  assert.equal(question.listing.allowUpdates, false);
+  assert.ok(!Object.hasOwn(question.listing, "monthlyUSD"));
+  assert.deepEqual(question.data.records, []);
+});
+
+test("map browsing and share drafts clear decrypted content when the vault locks", async () => {
+  const nodes = new Map();
+  let focused;
+  const blobs = new Map();
+  const downloads = [];
+  const posted = [];
+  const inferenceTicks = [];
+  class Element {
+    constructor() {
+      this.value = "";
+      this.open = false;
+      this.checked = false;
+      this.textContent = "";
+      this.attributes = {};
+      this.children = [];
+      this.dataset = {};
+      this.files = [];
+      this.handlers = {};
+      this.classList = { toggle() {} };
+    }
+    append(...children) { this.children.push(...children); }
+    replaceChildren(...children) { this.children = children; }
+    setAttribute(name, value) { this.attributes[name] = String(value); }
+    removeAttribute(name) { delete this.attributes[name]; }
+    querySelector() { return element("resume"); }
+    focus() { focused = this; }
+    showModal() { this.open = true; }
+    close() { this.open = false; this.dispatch("close"); }
+    reset() {
+      for (const id of ["share-offer-title", "share-preview", "share-question", "share-search"]) element(id).value = "";
+      element("share-mode").value = "bid";
+      element("share-price").value = "19.00";
+      element("share-updates").checked = false;
+      element("share-reviewed").checked = false;
+    }
+    click() { downloads.push({ name: this.download, blob: blobs.get(this.href) }); }
+    addEventListener(type, handler) { this.handlers[type] = handler; }
+    dispatch(type, extra = {}) {
+      return this.handlers[type]({ target: this, preventDefault() {}, ...extra });
+    }
+  }
+  function element(id) {
+    if (!nodes.has(id)) nodes.set(id, new Element());
+    return nodes.get(id);
+  }
+  const document = new Element();
+  document.documentElement = {};
+  document.getElementById = element;
+  document.createElement = () => new Element();
+  const window = new Element();
+  const frame = { postMessage: message => posted.push(message) };
+  element("inference-map-frame").contentWindow = frame;
+  const records = Array.from({ length: 50 }, (_, index) => ({
+    id: String(index), sourceID, sourceName: "Fixture", role: "assistant",
+    relativePath: "fixture-" + (index === 2 ? 2 : index + 1), text: "Private text " + (index + 1),
+  }));
+  vm.runInNewContext(readFileSync(file("app.js"), "utf8"), {
+    document, location: { protocol: "file:" }, window, crypto: webcrypto,
+    Blob, URL: {
+      createObjectURL(blob) {
+        const url = "blob:fixture-" + blobs.size;
+        blobs.set(url, blob);
+        return url;
+      },
+      revokeObjectURL: url => blobs.delete(url),
+    },
+    setTimeout: (handler, milliseconds) => { if (milliseconds === 0) inferenceTicks.push(handler); },
+    localInference: {
+      ...inference,
+      evaluate: (_, projects) => ({ tags: ["Engineering"], projectIDs: projects.map(project => project.id), inputTokens: 2 }),
+      mapDocument: () => "Local HTML fixture",
+    },
+    vaultCore: {
+      ...core,
+      decode: new TextDecoder(),
+      fromBase64: () => new Uint8Array(),
+      newVault: async () => ({ data: { records } }),
+      sealVault: async () => "encrypted vault",
+    },
+  });
+  element("action").value = "create";
+  element("passphrase").value = element("confirm").value = passphrase;
+  await element("authenticate").dispatch("submit");
+  const deck = element("spatial-deck");
+  const front = () => deck.children.find(card => card.attributes["aria-current"] === "true");
+  assert.equal(element("results").children.length, 30);
+  element("spatial-mode").dispatch("click");
+  assert.equal(element("results").children.length, 0);
+  assert.equal(element("spatial-position").textContent, "1 of 50");
+  deck.children[1].dispatch("click");
+  assert.equal(element("spatial-position").textContent, "2 of 50");
+  assert.equal(focused, front());
+  deck.dispatch("keydown", { key: "End" });
+  front().dispatch("click");
+  assert.equal(element("detail-text").textContent, "Private text 50");
+  element("spatial-jump").value = 25;
+  element("spatial-jump").dispatch("input");
+  assert.equal(deck.children.length, 5);
+  assert.equal(element("detail-text").textContent, "");
+  element("search").value = "not in this vault";
+  element("search").dispatch("input");
+  assert.equal(element("spatial-view").hidden, true);
+  assert.equal(deck.children.length, 0);
+  element("search").value = "fixture-50";
+  element("search").dispatch("input");
+  assert.equal(element("spatial-position").textContent, "1 of 1");
+  front().dispatch("click");
+
+  element("projects-tab").dispatch("click");
+  element("project-name").value = "Fixture Project";
+  element("project-description").value = "Synthetic description";
+  await element("project-form").dispatch("submit");
+  assert.equal(element("projects-list").children[0].children[0].textContent, "Fixture Project");
+  element("local-inference-tab").dispatch("click");
+  const pause = element("pause-inference");
+  const map = () => posted.filter(message => message.type === "bymyself-inference-map").at(-1).snapshot;
+  const tick = async () => {
+    assert.ok(inferenceTicks.length);
+    inferenceTicks.shift()();
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  const stopped = element("enable-inference").dispatch("click");
+  await tick();
+  assert.equal(map().taggedRecords, 24);
+  assert.ok(map().labels.some(label => label.name === "Project: Fixture Project"));
+  pause.dispatch("click");
+  await tick();
+  element("cancel-inference").dispatch("click");
+  await stopped;
+  assert.equal(map().taggedRecords, 0);
+  assert.equal(element("inference-state").textContent, "Local inference is off.");
+  element("close-inference-map").dispatch("click");
+  element("inference-log-tab").dispatch("click");
+  assert.equal(element("inference-log-count").textContent, "24");
+  assert.equal(element("inference-log-tokens").textContent, "48");
+  element("local-inference-tab").dispatch("click");
+
+  const pass = element("enable-inference").dispatch("click");
+  await tick();
+  assert.equal(map().taggedRecords, 24);
+  pause.dispatch("click");
+  await tick();
+  assert.equal(map().isPaused, true);
+  assert.equal(map().taggedRecords, 24);
+  assert.equal(pause.textContent, "Resume Tagging");
+  assert.equal(inferenceTicks.length, 0);
+  assert.equal(element("inference-state").textContent, "Local inference is off.");
+
+  const request = {
+    type: "bymyself-inference-conversation-request", requestID: "example-1", recordIndex: 1, pageStart: 1, page: 0,
+  };
+  const count = posted.length;
+  window.dispatch("message", { source: {}, data: request });
+  window.dispatch("message", { source: frame, data: { ...request, pageStart: 241 } });
+  assert.equal(posted.length, count);
+  window.dispatch("message", { source: frame, data: request });
+  assert.deepEqual(normalized(posted.at(-1)), {
+    type: "bymyself-inference-conversation", conversation: {
+      requestID: "example-1", title: "fixture-2", page: 0, totalPages: 1, totalMessages: 2,
+      messages: [
+        { role: "assistant", text: "Private text 2" },
+        { role: "assistant", text: "Private text 3" },
+      ],
+    },
+  });
+
+  pause.dispatch("click");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(pause.textContent, "Pause Tagging");
+  await tick();
+  await pass;
+  assert.equal(map().taggedRecords, 50);
+  assert.equal(map().isTagging, false);
+  assert.equal(element("inference-state").textContent, "Local inference is on.");
+  element("close-inference-map").dispatch("click");
+  const closedCount = posted.length;
+  window.dispatch("message", { source: frame, data: request });
+  assert.equal(posted.length, closedCount);
+  element("dataset-tab").dispatch("click");
+
+  element("prepare-share").dispatch("click");
+  assert.equal(element("share-dialog").open, true);
+  assert.equal(element("share-editors").children.length, 0);
+  assert.equal(element("share-choices").children.length, 8);
+  const box = element("share-choices").children[1].children[0];
+  box.checked = true;
+  box.dispatch("change");
+  const editor = element("share-editors").children[0].children[1];
+  assert.equal(editor.value, "Private text 2");
+  element("share-offer-title").value = "A reviewed archive";
+  element("share-preview").value = "This is the listing";
+  element("share-reviewed").checked = true;
+  element("share-reviewed").dispatch("change");
+  assert.equal(element("share-save-data").disabled, false);
+  editor.value = "The final reviewed excerpt";
+  editor.dispatch("input");
+  assert.equal(element("share-reviewed").checked, false);
+  assert.equal(element("share-save-data").disabled, true);
+  element("share-save-data").dispatch("click");
+  assert.equal(downloads.length, 0);
+  element("share-reviewed").checked = true;
+  element("share-reviewed").dispatch("change");
+  element("share-save-listing").dispatch("click");
+  element("share-save-data").dispatch("click");
+  assert.deepEqual(downloads.map(item => item.name), ["listing.json", "data.json"]);
+  assert.deepEqual(JSON.parse(await downloads[0].blob.text()), {
+    schema: "bymyself-share-v1", mode: "bid", title: "A reviewed archive", preview: "This is the listing",
+    allowUpdates: false, dataRelease: "sellerApproval",
+  });
+  assert.deepEqual(JSON.parse(await downloads[1].blob.text()), {
+    schema: "bymyself-share-v1", records: [{ role: "assistant", text: "The final reviewed excerpt" }],
+  });
+  element("lock").dispatch("click");
+  assert.equal(element("inference-dialog").open, false);
+  const lockedCount = posted.length;
+  window.dispatch("message", { source: frame, data: request });
+  assert.equal(posted.length, lockedCount);
+  assert.equal(element("share-dialog").open, false);
+  assert.equal(element("share-choices").children.length, 0);
+  assert.equal(element("share-editors").children.length, 0);
+  assert.equal(element("share-offer-title").value, "");
+  assert.equal(element("share-preview").value, "");
+  assert.equal(element("share-reviewed").checked, false);
+  assert.equal(blobs.size, 0);
+  assert.equal(deck.children.length, 0);
+  assert.equal(element("results").children.length, 0);
+  assert.equal(element("detail-text").textContent, "");
+  assert.equal(element("search").value, "");
+  assert.equal(element("spatial-position").textContent, "");
+  assert.equal(element("list-mode").attributes["aria-pressed"], "true");
+  assert.equal(element("workspace").hidden, true);
+});
+
+test("builds a reproducible, closed single-file app with verified CSP hashes", () => {
+  const folder = mkdtempSync(join(tmpdir(), "bymyself-portable-test-"));
+  try {
+    const output = join(folder, "BYMYSELF.ai.html");
+    const second = join(folder, "Compare.html");
+    for (const path of [output, second]) {
+      const result = spawnSync("python3", [fileURLToPath(file("build.py")), "--output", path], { encoding: "utf8" });
+      assert.equal(result.status, 0, result.stderr);
+    }
+    const app = readFileSync(output, "utf8");
+    assert.equal(app, readFileSync(second, "utf8"));
+    assert.ok(app.includes("<title>BYMYSELF.ai Portable</title>"));
+    const plist = readFileSync(file("../packaging/Info.plist"), "utf8");
+    const version = /<key>CFBundleShortVersionString<\/key>\s*<string>([0-9.]+)<\/string>/.exec(plist)[1];
+    assert.ok(app.includes('<small id="version">Version ' + version + "</small>"));
+    for (const resource of ["style", "script"]) {
+      const embedded = new RegExp("<" + resource + ">([\\s\\S]*?)</" + resource + ">").exec(app);
+      const digest = createHash("sha256").update(embedded[1], "utf8").digest("base64");
+      assert.ok(app.includes(resource + "-src 'sha256-" + digest + "'"));
+    }
+    assert.ok(app.includes("default-src 'none'; connect-src 'none'"));
+    assert.ok(app.includes('location.protocol !== "file:"'));
+    assert.equal(/<(?:script|iframe|img|link)[^>]+(?:src|href)=/i.test(app), false);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});

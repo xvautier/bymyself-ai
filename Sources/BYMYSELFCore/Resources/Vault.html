@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-rgZsBGbuumNsp5a/rXhrYMCRGMkRFqQ4HTnRDtW0SnU='; style-src 'sha256-9U1sZfQFomP//raxsiYh8yNNDmJkPHx13y0mdqdlcY8='; base-uri 'none'; form-action 'none'">
+  <title>BYMYSELF.ai · Your Professional Dataset</title>
+  <style>
+    :root { color-scheme: light dark; --ink: #19251f; --muted: #4d6255; --paper: #f5f7f0; --panel: #fff; --line: #d4ded1; --accent: #17563a; --selected: #e1f1e1; --negative: #9d2a26; }
+    @media (prefers-color-scheme: dark) {
+      :root { --ink: #edf5ea; --muted: #a9c1b1; --paper: #111a15; --panel: #19261d; --line: #34483a; --accent: #a3e9b4; --selected: #233c2a; --negative: #ffaba7; }
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.55 system-ui, sans-serif; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem max(1.25rem, calc((100vw - 76rem) / 2)); border-bottom: 1px solid var(--line); }
+    .wordmark { margin: 0; font-weight: 760; letter-spacing: -.04em; font-size: 1.35rem; }
+    main { max-width: 78.5rem; margin: auto; padding: 2rem 1.25rem 4rem; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: clamp(2rem, 6vw, 3.5rem); letter-spacing: -.065em; line-height: 1.08; }
+    h2 { font-size: 1.35rem; line-height: 1.28; letter-spacing: -.03em; }
+    h3 { font-size: 1.05rem; line-height: 1.4; }
+    .note, .metadata { color: var(--muted); }
+    .lock-panel { max-width: 35rem; margin: clamp(2rem, 9vh, 6rem) auto; padding: clamp(1.25rem, 5vw, 2.5rem); }
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 1rem; }
+    .lock-panel p { margin-top: 1rem; }
+    .lock-panel .note { font-size: .875rem; }
+    form { margin-top: 1.5rem; }
+    label { display: block; font-weight: 650; margin-bottom: .25rem; }
+    button, input, select { font: inherit; }
+    button, input, select { border: 1px solid var(--line); border-radius: .5rem; color: var(--ink); background: var(--panel); }
+    input, select { min-width: 0; padding: .55rem .7rem; width: 100%; }
+    button { cursor: pointer; padding: .5rem .8rem; font-weight: 650; }
+    button:hover:not(:disabled), button[aria-current="true"] { background: var(--selected); }
+    button:disabled { cursor: default; opacity: .6; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    .primary { margin-top: .8rem; background: var(--accent); color: var(--paper); border-color: var(--accent); }
+    .primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.12); }
+    #unlock-status { color: var(--negative); }
+    #unlock-status:empty { display: none; }
+    .dataset-header { margin: 0 0 1.5rem; }
+    .dataset-header p { margin-top: .5rem; }
+    .filters { display: grid; grid-template-columns: 1fr minmax(11rem, 1fr); gap: .75rem; margin-bottom: 1.25rem; max-width: 41rem; }
+    .workspace { display: grid; grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.4fr); gap: 1rem; align-items: start; }
+    .library, .detail, details { padding: 1rem; min-width: 0; }
+    .library h2, .detail h2 { margin-bottom: .65rem; }
+    #record-list, #source-list { list-style: none; margin: 0; padding: 0; }
+    #record-list li + li, #source-list li + li { margin-top: .4rem; }
+    #record-list button { text-align: left; border: 1px solid transparent; display: block; width: 100%; padding: .55rem .6rem; }
+    #record-list button[aria-current="true"] { border-color: var(--line); }
+    .snippet { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+    .metadata { font-size: .875rem; overflow-wrap: anywhere; }
+    .paging { display: flex; gap: .5rem; align-items: center; justify-content: space-between; margin-top: .9rem; }
+    .paging button { padding: .35rem .55rem; }
+    .detail { min-height: 16rem; }
+    #message-text { margin: 1rem 0 0; padding-top: 1rem; border-top: 1px solid var(--line); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+    details { margin-top: 1rem; }
+    summary { cursor: pointer; font-weight: 650; }
+    #source-list:not(:empty) { margin-top: .6rem; }
+    @media (max-width: 44rem) { .workspace { grid-template-columns: 1fr; } #record-list { max-height: 17rem; overflow: auto; } }
+    @media (max-width: 23rem) { .filters { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <p class="wordmark">BYMYSELF.ai</p>
+    <button type="button" id="lock" hidden>Lock dataset</button>
+  </header>
+  <main>
+    <section id="locked" class="panel lock-panel" aria-labelledby="unlock-heading">
+      <h1 id="unlock-heading">Your professional<br>dataset.</h1>
+      <p>Unlock this encrypted file to browse the AI interactions you’ve collected.</p>
+      <form id="unlock" autocomplete="off">
+        <label for="passphrase">Dataset passphrase</label>
+        <input id="passphrase" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+        <button class="primary" type="submit" id="unlock-button">Unlock dataset</button>
+      </form>
+      <p id="unlock-status" aria-live="polite"></p>
+      <p class="note">This page opens offline. An unlocked browser window can appear in screen recordings.</p>
+      <noscript><p>Enable JavaScript in your local browser or unlock the dataset in the BYMYSELF.ai app.</p></noscript>
+    </section>
+
+    <section id="unlocked" hidden aria-labelledby="dataset-heading">
+      <div class="dataset-header">
+        <h1 id="dataset-heading" tabindex="-1">Your professional dataset.</h1>
+        <p id="total" class="note"></p>
+      </div>
+      <div class="filters">
+        <div>
+          <label for="search">Search interactions</label>
+          <input id="search" type="search" placeholder="Message, role, or file" autocomplete="off" spellcheck="false">
+        </div>
+        <div>
+          <label for="source">Scan source</label>
+          <select id="source"><option value="">All sources</option></select>
+        </div>
+      </div>
+      <div class="workspace">
+        <section class="panel library" aria-labelledby="interactions-heading">
+          <h2 id="interactions-heading">Interactions</h2>
+          <p id="empty" class="note" aria-live="polite" hidden></p>
+          <ul id="record-list"></ul>
+          <nav class="paging" id="paging" aria-label="Interaction pages" hidden>
+            <button type="button" id="previous">Previous</button>
+            <span id="page" class="metadata" aria-live="polite"></span>
+            <button type="button" id="next">Next</button>
+          </nav>
+        </section>
+        <article class="panel detail" aria-labelledby="message-title">
+          <h2 id="message-title" tabindex="-1">Interaction</h2>
+          <p id="message-meta" class="metadata"></p>
+          <pre id="message-text" hidden></pre>
+        </article>
+      </div>
+      <details class="panel" id="sources-panel">
+        <summary>Configured scan sources</summary>
+        <ul id="source-list"></ul>
+        <p id="no-sources" class="note" hidden>No sources have been configured.</p>
+      </details>
+    </section>
+  </main>
+
+  <template id="vault-payload"></template>
+  <script>
+    (() => {
+      'use strict';
+
+      const byId = id => document.getElementById(id);
+      const encoder = new TextEncoder();
+      const pageSize = 30;
+      let contents = null;
+      let results = [];
+      let selection = null;
+      let page = 0;
+      let unlockAttempt = 0;
+
+      function count(noun, number) {
+        return `${number.toLocaleString()} ${noun}${number === 1 ? '' : 's'}`;
+      }
+
+      function formattedDate(timestamp) {
+        const date = Number.isFinite(timestamp) ? new Date(timestamp) : null;
+        return date && !Number.isNaN(date.getTime()) ? date.toLocaleString(undefined, {
+          dateStyle: 'medium', timeStyle: 'short'
+        }) : '';
+      }
+
+      function textElement(tag, className, value) {
+        const element = document.createElement(tag);
+        element.className = className;
+        element.textContent = value;
+        return element;
+      }
+
+      function showDetail(record) {
+        const title = byId('message-title');
+        const metadata = byId('message-meta');
+        const text = byId('message-text');
+        title.textContent = record?.role || 'Interaction';
+        metadata.textContent = record
+          ? [record.sourceName, record.relativePath, formattedDate(record.timestamp)].filter(Boolean).join(' · ')
+          : 'Select an interaction to read it.';
+        text.textContent = record?.text || '';
+        text.hidden = !record;
+      }
+
+      function renderPage() {
+        const list = byId('record-list');
+        const records = results.slice(page * pageSize, (page + 1) * pageSize);
+        if (!records.includes(selection)) selection = records[0] ?? null;
+        const items = records.map(record => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.setAttribute('aria-current', String(record === selection));
+          button.append(textElement('span', 'snippet', record.text?.slice(0, 250) || '(Empty message)'));
+          button.append(textElement('span', 'metadata', [record.role, record.sourceName].filter(Boolean).join(' · ')));
+          button.addEventListener('click', () => {
+            list.querySelector('[aria-current="true"]')?.setAttribute('aria-current', 'false');
+            button.setAttribute('aria-current', 'true');
+            selection = record;
+            showDetail(selection);
+            if (matchMedia('(max-width: 44rem)').matches) byId('message-title').focus();
+          });
+          const item = document.createElement('li');
+          item.append(button);
+          return item;
+        });
+        list.replaceChildren(...items);
+        const empty = byId('empty');
+        empty.hidden = records.length !== 0;
+        empty.textContent = contents?.records.length ? 'No matching interactions.' : 'Your dataset has no interactions yet.';
+        const pageCount = Math.ceil(results.length / pageSize);
+        byId('paging').hidden = pageCount < 2;
+        byId('previous').disabled = page === 0;
+        byId('next').disabled = page + 1 >= pageCount;
+        byId('page').textContent = `${page + 1} of ${pageCount}`;
+        showDetail(selection);
+      }
+
+      function filterRecords() {
+        const query = byId('search').value.trim().toLocaleLowerCase();
+        const source = byId('source').value;
+        results = contents.records.filter(record => {
+          if (source && record.sourceID !== source) return false;
+          return !query || [record.text, record.role, record.sourceName, record.relativePath]
+            .some(value => value?.toLocaleLowerCase().includes(query));
+        });
+        page = 0;
+        renderPage();
+      }
+
+      function showDataset(dataset) {
+        contents = dataset;
+        const sourceNames = new Map(dataset.records.map(record => [record.sourceID, record.sourceName]));
+        for (const source of dataset.sources) sourceNames.set(source.id, source.name);
+        const selector = byId('source');
+        for (const [id, name] of sourceNames) selector.add(new Option(name, id));
+        const list = byId('source-list');
+        for (const source of dataset.sources) {
+          const item = document.createElement('li');
+          item.append(textElement('h3', '', source.name));
+          item.append(textElement('p', 'metadata', source.path));
+          list.append(item);
+        }
+        byId('no-sources').hidden = dataset.sources.length !== 0;
+        byId('total').textContent = `${count('interaction', dataset.records.length)} · ${count('scan source', dataset.sources.length)}`;
+        byId('locked').hidden = true;
+        byId('unlocked').hidden = false;
+        byId('lock').hidden = false;
+        filterRecords();
+        byId('dataset-heading').focus();
+      }
+
+      function lockDataset(message = '') {
+        unlockAttempt += 1;
+        contents = null;
+        results = [];
+        selection = null;
+        page = 0;
+        byId('unlocked').hidden = true;
+        byId('lock').hidden = true;
+        byId('locked').hidden = false;
+        byId('passphrase').value = '';
+        byId('search').value = '';
+        byId('unlock-button').disabled = false;
+        byId('unlock-status').textContent = message;
+        byId('source').replaceChildren(new Option('All sources', ''));
+        byId('source-list').replaceChildren();
+        byId('sources-panel').open = false;
+        byId('record-list').replaceChildren();
+        byId('total').textContent = '';
+        showDetail(null);
+      }
+
+      function fromBase64(value) {
+        return Uint8Array.from(atob(value), byte => byte.charCodeAt(0));
+      }
+
+      async function decrypt(password) {
+        const envelope = JSON.parse(byId('vault-payload').content.textContent);
+        const salt = fromBase64(envelope.salt);
+        const box = fromBase64(envelope.box);
+        if (envelope.version !== 1 || salt.length !== 16 || box.length < 28) throw new Error('Invalid dataset');
+        const keyMaterial = await crypto.subtle.importKey('raw', password, 'PBKDF2', false, ['deriveKey']);
+        const key = await crypto.subtle.deriveKey(
+          { name: 'PBKDF2', salt, iterations: 600000, hash: 'SHA-256' },
+          keyMaterial, { name: 'AES-GCM', length: 256 }, false, ['decrypt']
+        );
+        const plaintext = new Uint8Array(await crypto.subtle.decrypt({
+          name: 'AES-GCM', iv: box.subarray(0, 12), additionalData: encoder.encode('Coompose vault format 1')
+        }, key, box.subarray(12)));
+        try {
+          return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plaintext));
+        } finally {
+          plaintext.fill(0);
+        }
+      }
+
+      byId('unlock').addEventListener('submit', async event => {
+        event.preventDefault();
+        const field = byId('passphrase');
+        const button = byId('unlock-button');
+        const status = byId('unlock-status');
+        if (button.disabled) return;
+        if (location.protocol !== 'file:' || !globalThis.crypto?.subtle) {
+          status.textContent = 'Open this local file in a browser with Web Crypto support or use the BYMYSELF.ai app.';
+          return;
+        }
+        const attempt = ++unlockAttempt;
+        const password = encoder.encode(field.value);
+        field.value = '';
+        button.disabled = true;
+        status.textContent = '';
+        try {
+          const dataset = await decrypt(password);
+          if (attempt === unlockAttempt) showDataset(dataset);
+        } catch {
+          if (attempt === unlockAttempt) {
+            status.textContent = 'The passphrase is incorrect or the dataset file is damaged.';
+            field.focus();
+          }
+        } finally {
+          password.fill(0);
+          if (attempt === unlockAttempt) button.disabled = false;
+        }
+      });
+
+      byId('lock').addEventListener('click', () => {
+        lockDataset();
+        byId('passphrase').focus();
+      });
+      byId('search').addEventListener('input', filterRecords);
+      byId('source').addEventListener('change', filterRecords);
+      byId('previous').addEventListener('click', () => { page -= 1; renderPage(); });
+      byId('next').addEventListener('click', () => { page += 1; renderPage(); });
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && contents?.coverWhenInactive !== false) lockDataset();
+      });
+      addEventListener('pagehide', () => lockDataset());
+    })();
+  </script>
+</body>
+</html>

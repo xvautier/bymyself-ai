@@ -1,0 +1,169 @@
+.spatial-explorer {
+  --scene-surface: #111a2b;
+  --scene-border: #536485;
+  --scene-text: #f5f8ff;
+  --scene-muted: #bfcae0;
+  --scene-active: #d9ffc2;
+  margin-block: 0 clamp(3rem, 6vw, 5.5rem);
+}
+
+.spatial-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .45rem 1.4rem;
+  margin-block-end: 1.3rem;
+}
+
+.spatial-heading h2 {
+  margin: 0;
+  font-size: clamp(1.7rem, 3.5vw, 2.9rem);
+  letter-spacing: -.045em;
+  line-height: 1.1;
+}
+
+.spatial-heading p { margin: 0; }
+
+.spatial-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(16rem, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--scene-border);
+  border-radius: 1rem;
+  background: var(--scene-surface);
+  color: var(--scene-text);
+}
+
+.spatial-scene {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  border-inline-end: 1px solid var(--scene-border);
+  background: #080e19;
+}
+
+#spatial-canvas {
+  display: block;
+  width: 100%;
+  height: clamp(18rem, 36vw, 28rem);
+  flex: 1 0 auto;
+  cursor: grab;
+  touch-action: pan-y;
+}
+
+#spatial-canvas.has-target { cursor: pointer; }
+
+#spatial-canvas:active { cursor: grabbing; }
+
+.spatial-explorer :focus-visible {
+  outline: 2px solid var(--scene-active);
+  outline-offset: 2px;
+}
+
+#spatial-canvas:focus-visible { outline-offset: -5px; }
+
+.spatial-help {
+  margin: 0;
+  padding: .9rem 1rem;
+  border-top: 1px solid var(--scene-border);
+  color: var(--scene-muted);
+  font-size: .875rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.spatial-detail {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: clamp(1.15rem, 2.6vw, 1.9rem);
+}
+
+#spatial-selected {
+  order: -1;
+  min-height: 10.1rem;
+}
+
+#spatial-selected h3 {
+  margin: .45rem 0 .6rem;
+  color: var(--scene-text);
+  font-size: clamp(1.3rem, 2.5vw, 1.85rem);
+  letter-spacing: -.03em;
+  line-height: 1.12;
+}
+
+#spatial-selected p {
+  margin: 0;
+  color: var(--scene-muted);
+  font-size: .95rem;
+  line-height: 1.55;
+}
+
+#spatial-selected .spatial-kind {
+  color: var(--scene-active);
+  font-size: .84rem;
+  font-weight: 675;
+}
+
+#spatial-records ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .48rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#spatial-records button {
+  display: inline-flex;
+  width: 100%;
+  min-height: 2.8rem;
+  align-items: center;
+  border: 1px solid var(--scene-border);
+  border-radius: .35rem;
+  padding: .42rem .55rem;
+  background: #1b2840;
+  color: var(--scene-text);
+  font: 620 .86rem/1.28 system-ui, sans-serif;
+  text-align: start;
+  cursor: pointer;
+}
+
+#spatial-records button:hover { border-color: var(--scene-active); }
+
+#spatial-records button[aria-pressed="true"] {
+  border-color: var(--scene-active);
+  background: var(--scene-active);
+  color: #102319;
+}
+
+.spatial-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .48rem;
+  margin-block-start: .65rem;
+}
+
+#spatial-records .spatial-controls button {
+  justify-content: center;
+  background: transparent;
+  color: var(--scene-active);
+  text-align: center;
+}
+
+@media (max-width: 48rem) {
+  .spatial-body { grid-template-columns: minmax(0, 1fr); }
+
+  .spatial-scene {
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--scene-border);
+  }
+
+  #spatial-selected { min-height: 0; }
+  #spatial-canvas { height: clamp(15rem, 53vw, 25rem); }
+}
+
+@media (forced-colors: active) {
+  #spatial-records button[aria-pressed="true"] { border: 2px solid Highlight; }
+}

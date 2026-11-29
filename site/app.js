@@ -166,6 +166,18 @@
       : null;
   }
 
+  function setLinkDestination(link, href) {
+    if (href) link.href = href;
+    else link.removeAttribute("href");
+    if (href && link.origin !== location.origin) {
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+    } else {
+      link.removeAttribute("target");
+      link.removeAttribute("rel");
+    }
+  }
+
   function addReleaseLinks(review) {
     const evidence = [
       ["GitHub source", review.repository],
@@ -176,7 +188,7 @@
     for (const [label, url] of evidence) {
       if (!url) continue;
       const link = document.createElement("a");
-      link.href = url.href;
+      setLinkDestination(link, url.href);
       link.textContent = label;
       links.append(link);
     }
@@ -244,13 +256,14 @@
       selectedInstallGuide.hidden = !download?.desktop;
       if (download?.desktop) {
         const revision = download.review.toRevision.pathname.split("/").pop();
-        selectedInstallGuide.firstElementChild.href =
-          download.review.repository.href.replace(/\/$/, "") + "/tree/" + revision + "/desktop";
+        setLinkDestination(selectedInstallGuide.firstElementChild,
+          download.review.repository.href.replace(/\/$/, "") + "/tree/" + revision + "/desktop");
       }
     }
     if (declineButton) declineButton.hidden = !download;
     optIn.checked = false;
-    releaseButton.removeAttribute("href");
+    setLinkDestination(releaseButton, null);
+    releaseButton.removeAttribute("download");
     releaseButton.hidden = true;
     if (download) {
       selectedDownload.textContent = names[download.platform] + " · " + productName + " " + review.version;
@@ -323,7 +336,7 @@
     updateHistory.replaceChildren(...ordered.map(review => {
       const item = document.createElement("li");
       const link = document.createElement("a");
-      link.href = review.repository.href.replace(/\/$/, "") + "/releases/tag/v" + review.version;
+      setLinkDestination(link, review.repository.href.replace(/\/$/, "") + "/releases/tag/v" + review.version);
       link.textContent = "v" + review.version;
       link.setAttribute("aria-label", "v" + review.version + " on GitHub");
       item.append(link);
@@ -342,7 +355,7 @@
     }
     renderUpdateHistory();
     defaultReview = current && reviews.get(current.version);
-    if (defaultReview) source.href = defaultReview.toRevision.href;
+    if (defaultReview) setLinkDestination(source, defaultReview.toRevision.href);
     for (const row of document.querySelectorAll("[data-platform]")) {
       const platform = row.dataset.platform;
       const entry = manifest.platforms?.[platform];
@@ -379,11 +392,12 @@
 
   optIn.addEventListener("change", () => {
     if (optIn.checked && selection) {
-      releaseButton.href = selection.url;
-      releaseButton.download = "";
+      setLinkDestination(releaseButton, selection.url);
+      releaseButton.toggleAttribute("download", releaseButton.origin === location.origin);
       releaseButton.hidden = false;
     } else {
-      releaseButton.removeAttribute("href");
+      setLinkDestination(releaseButton, null);
+      releaseButton.removeAttribute("download");
       releaseButton.hidden = true;
     }
   });

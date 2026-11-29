@@ -30,7 +30,7 @@
 		file_server
 	}
 
-	@pages path / /index.html /styles.css /themes.css /spatial.css /icon.png /app.js /spatial.js /releases.json
+	@pages path / /index.html /styles.css /icon.png /app.js /releases.json
 	handle @pages {
 		root * /srv
 		file_server

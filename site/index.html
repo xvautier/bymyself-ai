@@ -1,22 +1,20 @@
 <!doctype html>
-<html lang="en" data-theme="editorial">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Keep the context you build with AI in a private, personal dataset. BYMYSELF.ai is free, open source, and runs entirely offline.">
-  <meta name="theme-color" content="#f7f7f0">
+  <meta name="theme-color" content="#e4f0ea">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
   <title>BYMYSELF.ai — Your personal dataset</title>
   <link rel="canonical" href="https://bymyself.ai/">
   <link rel="icon" type="image/png" href="icon.png">
   <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="themes.css">
-  <link rel="stylesheet" href="spatial.css">
   <script src="app.js" defer></script>
-  <script src="spatial.js" defer></script>
 </head>
 <body id="top">
+  <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header shell">
     <a class="wordmark" href="#top" aria-label="BYMYSELF.ai home">
       <span class="spark" aria-hidden="true"></span>
@@ -25,21 +23,10 @@
     <nav class="site-nav" aria-label="Main">
       <a href="#principles">How it works</a>
       <a href="#updates">Updates</a>
-      <details class="style-picker" id="style-picker" hidden>
-        <summary>Style <strong id="style-current">Editorial</strong></summary>
-        <fieldset>
-          <legend>Choose a style</legend>
-          <label><input type="radio" name="website-style" value="editorial" checked> Editorial</label>
-          <label><input type="radio" name="website-style" value="retro"> Early Web</label>
-          <label><input type="radio" name="website-style" value="future"> Futuristic</label>
-          <label><input type="radio" name="website-style" value="plain"> Plain List</label>
-          <label><input type="radio" name="website-style" value="spatial"> Spatial 3D</label>
-        </fieldset>
-      </details>
     </nav>
   </header>
 
-  <main>
+  <main id="main">
     <div class="hero shell">
       <section class="hero-copy" aria-labelledby="hero-title">
         <h1 id="hero-title">You need a <em>personal</em> dataset.</h1>
@@ -47,57 +34,41 @@
         <div class="hero-action">
           <a class="button download-button" href="#download">Install</a>
           <a class="source-link" href="#build-from-source">Build it yourself</a>
-          <a class="source-link" id="spatial-jump" href="#spatial-explorer" hidden>Explore sample data</a>
         </div>
       </section>
 
       <section class="review-card" id="review" aria-labelledby="review-title">
         <h2 id="review-title" tabindex="-1">Ask your AI</h2>
-        <p class="review-intro" id="review-intro">Get an independent explanation of what BYMYSELF.ai does, what it reads, and what stays on your device.</p>
-        <ul class="release-changes" id="release-changes" hidden></ul>
-        <nav class="review-links" id="review-links" aria-label="Public release evidence" hidden></nav>
-        <button class="button copy-button" id="copy-prompt" type="button" hidden>Copy this prompt to your AI for ELI5</button>
-        <p class="copy-status" id="copy-status" role="status"></p>
-        <details class="prompt-preview" id="prompt-preview">
-          <summary>Read the full prompt</summary>
-          <pre id="prompt-text" tabindex="-1">Explain BYMYSELF.ai to me like I’m five, then tell me what you can verify. The project website is https://bymyself.ai/. It describes a free, donation-supported app that turns AI conversations I choose into a local, passphrase-protected personal dataset.
+        <div class="review-body">
+          <p class="review-intro" id="review-intro">Get an independent explanation of what BYMYSELF.ai does, what it reads, and what stays on your device.</p>
+          <ul class="release-changes" id="release-changes" hidden></ul>
+          <nav class="review-links" id="review-links" aria-label="Public release evidence" hidden></nav>
+          <button class="button copy-button" id="copy-prompt" type="button" hidden>Copy this prompt to your AI for ELI5</button>
+          <p class="copy-status" id="copy-status" role="status"></p>
+          <details class="prompt-preview" id="prompt-preview">
+            <summary>Read the full prompt</summary>
+            <pre id="prompt-text" tabindex="-1">Explain BYMYSELF.ai to me like I’m five, then tell me what you can verify. The project website is https://bymyself.ai/. It describes a free, donation-supported app that turns AI conversations I choose into a local, passphrase-protected personal dataset.
 
 Based only on public evidence, explain what the app can read, where it stores data, and how updates and donations work. Look for code or dependencies that can contact the network. Distinguish evidence from the project’s promises and say what you couldn’t verify. Keep my vault, conversation history, passphrase, and private files out of the review.</pre>
-        </details>
-        <noscript>
-          <p class="manual-copy">Open the full prompt and copy its text to your AI assistant.</p>
-        </noscript>
-        <div class="download-consent" id="download-consent" hidden>
-          <p id="selected-download"></p>
-          <p id="download-inference"><strong>Local inference is built in.</strong> It works offline from the first run with no extra installs. It stays off until you turn it on.</p>
-          <label class="consent-label">
-            <input type="checkbox" id="download-opt-in">
-            <span>I choose to download this version.</span>
-          </label>
-          <div class="consent-actions">
-            <a class="button copy-button" id="approved-download" aria-describedby="download-inference" hidden>Download</a>
-            <button class="button consent-decline" id="decline-download" type="button">Keep my version</button>
+          </details>
+          <noscript>
+            <p class="manual-copy">Open the full prompt and copy its text to your AI assistant.</p>
+          </noscript>
+          <div class="download-consent" id="download-consent" hidden>
+            <p id="selected-download"></p>
+            <p id="download-inference"><strong>Local inference is built in.</strong> It works offline from the first run with no extra installs. It stays off until you turn it on.</p>
+            <label class="consent-label">
+              <input type="checkbox" id="download-opt-in">
+              <span>I choose to download this version.</span>
+            </label>
+            <div class="consent-actions">
+              <a class="button copy-button" id="approved-download" aria-describedby="download-inference" hidden>Download</a>
+              <button class="button consent-decline" id="decline-download" type="button">Keep my version</button>
+            </div>
           </div>
         </div>
       </section>
     </div>
-
-    <section class="spatial-explorer shell" id="spatial-explorer" aria-labelledby="spatial-title" hidden>
-      <div class="spatial-heading">
-        <h2 id="spatial-title">Explore a dataset</h2>
-        <p>Try a fictional archive of ideas, decisions, and questions.</p>
-      </div>
-      <div class="spatial-body" hidden>
-        <div class="spatial-scene">
-          <canvas id="spatial-canvas" aria-label="Spatial map of example records" aria-describedby="spatial-help" tabindex="0"></canvas>
-          <p id="spatial-help" class="spatial-help">Use the arrow keys, swipe, or choose a record.</p>
-        </div>
-        <div class="spatial-detail">
-          <nav id="spatial-records" aria-label="Example records"></nav>
-          <article id="spatial-selected" aria-live="polite" aria-atomic="true"></article>
-        </div>
-      </div>
-    </section>
 
     <section class="downloads shell" id="download" aria-labelledby="download-title">
       <div class="section-heading">

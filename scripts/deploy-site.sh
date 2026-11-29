@@ -28,7 +28,7 @@ rollback_image=coompose-app:before-$release
 app=coompose-app-1
 edge=coompose-caddy-1
 candidate_port=13000
-site_assets=(index.html styles.css themes.css spatial.css icon.png app.js spatial.js releases.json
+site_assets=(index.html styles.css icon.png app.js releases.json
     source/BYMYSELF.ai-source.zip source/BYMYSELF.ai-source.zip.sha256)
 exec 9>/opt/coompose-releases/.personal-dataset.lock
 flock -n 9 || fail "Another Coompose site operation is active."
@@ -53,7 +53,7 @@ probe_site() (
     done
     health=$(curl --noproxy '*' -fsS --max-time 10 "$@" "$base/health") || return 1
     [[ "$health" == ok ]] || return 1
-    for path in /library /api /mcp /feed.xml /Caddyfile.site; do
+    for path in /library /api /mcp /feed.xml /Caddyfile.site /themes.css /spatial.css /spatial.js; do
         code=$(curl --noproxy '*' -sS --max-time 10 "$@" --output /dev/null --write-out '%{http_code}' "$base$path") || return 1
         [[ "$code" == 404 ]] || { printf '%s returned %s, expected 404\n' "$path" "$code" >&2; return 1; }
     done

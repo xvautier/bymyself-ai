@@ -99,10 +99,7 @@ PUBLIC_SOURCE = {
     "site/icon.png",
     "site/index.html",
     "site/styles.css",
-    "site/themes.css",
-    "site/spatial.css",
     "site/app.js",
-    "site/spatial.js",
     "site/releases.json",
 }
 

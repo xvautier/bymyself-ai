@@ -58,11 +58,15 @@ check_new_site() (
     if [[ "$mode" == local ]]; then
         curl_args+=(--resolve bymyself.ai:443:127.0.0.1 --resolve www.bymyself.ai:443:127.0.0.1)
     fi
-    for target in index.html styles.css themes.css spatial.css icon.png app.js spatial.js releases.json \
+    for target in index.html styles.css icon.png app.js releases.json \
         source/BYMYSELF.ai-source.zip source/BYMYSELF.ai-source.zip.sha256; do
         local route=$target
         if [[ "$target" == index.html ]]; then route=; fi
         curl "${curl_args[@]}" "https://bymyself.ai/$route" | cmp - "$release_dir/site/$target" || return 1
+    done
+    for target in /themes.css /spatial.css /spatial.js; do
+        status=$(curl "${curl_args[@]}" --no-fail -o /dev/null -w '%{http_code}' "https://bymyself.ai$target") || return 1
+        [[ "$status" == 404 ]] || return 1
     done
     [[ "$(curl "${curl_args[@]}" https://bymyself.ai/health)" == ok ]] || return 1
     status=$(curl "${curl_args[@]}" -o /dev/null -w '%{http_code} %{redirect_url}' 'https://www.bymyself.ai/?from=www') || return 1

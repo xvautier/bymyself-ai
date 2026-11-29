@@ -4,11 +4,8 @@
 !site/
 !site/index.html
 !site/styles.css
-!site/themes.css
-!site/spatial.css
 !site/icon.png
 !site/app.js
-!site/spatial.js
 !site/releases.json
 !site/source/
 !site/source/BYMYSELF.ai-source.zip

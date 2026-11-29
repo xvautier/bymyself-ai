@@ -31,16 +31,13 @@ SHA256 = re.compile(r"[0-9a-f]{64}")
 STATIC = {
     "/index.html": REPO / "site/index.html",
     "/styles.css": REPO / "site/styles.css",
-    "/themes.css": REPO / "site/themes.css",
-    "/spatial.css": REPO / "site/spatial.css",
     "/icon.png": REPO / "site/icon.png",
     "/app.js": REPO / "site/app.js",
-    "/spatial.js": REPO / "site/spatial.js",
     "/releases.json": REPO / "site/releases.json",
     "/health.txt": CONFIG / "health.txt",
     "/404.html": CONFIG / "404.html",
 }
-RETIRED = ("/library", "/api", "/mcp", "/feed.xml", "/Caddyfile.site", "/.env")
+RETIRED = ("/library", "/api", "/mcp", "/feed.xml", "/Caddyfile.site", "/.env", "/themes.css", "/spatial.css", "/spatial.js")
 SOURCE_ROUTE = f"/source/{SOURCE_ZIP}"
 SOURCE_CHECKSUM_ROUTE = f"{SOURCE_ROUTE}.sha256"
 

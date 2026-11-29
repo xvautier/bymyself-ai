@@ -2,43 +2,42 @@
   "platforms": {
     "macos": {
       "status": "available",
-      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.2.1/BYMYSELF.ai-macOS.zip",
-      "version": "0.2.1",
-      "sha256": "3459b6cfc074bc5d17a336c7532836e519142f1f24f483f091207051e519cc5b"
+      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.3.1/BYMYSELF.ai-macOS.zip",
+      "version": "0.3.1",
+      "sha256": "e144b021d2dcc73825a3fa2634b9d81e1eae11cb082c1078be2bac2e4e71e873"
     },
     "windows": {
       "status": "available",
-      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.3.0/BYMYSELF.ai-Windows-x64.zip",
-      "version": "0.3.0",
-      "sha256": "7a189d24b81b2214acf823a18efd6e97c9668d7c4ad143e96ab4a06cc7e26524",
+      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.3.1/BYMYSELF.ai-Windows-x64.zip",
+      "version": "0.3.1",
+      "sha256": "2361d5c3cdbffef2ca58cf036d696476dbae2bb2ee4af8844723c597406b65df",
       "distribution": "desktop",
       "architecture": "x64"
     },
     "linux": {
       "status": "available",
-      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.3.0/BYMYSELF.ai-Linux-x64.zip",
-      "version": "0.3.0",
-      "sha256": "ac6e5a7b00e00fb30d525c9c09dedda31f440e961e6c5ebcb26651220d01757e",
+      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.3.1/BYMYSELF.ai-Linux-x64.zip",
+      "version": "0.3.1",
+      "sha256": "50b0e487877bc58379a678e0d05089e458cbcceb8c531d4a511ab31e12d6e02f",
       "distribution": "desktop",
       "architecture": "x64"
     }
   },
   "review": {
     "repository": "https://github.com/xvautier/bymyself-ai",
-    "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.3.0",
-    "comparison": "https://github.com/xvautier/bymyself-ai/compare/f6784c72858dc13b88755abea0c7e8549e3d7b10...8dc0d3c5a0c4c79be241ce6810004df950bf4dee",
-    "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/f6784c72858dc13b88755abea0c7e8549e3d7b10",
-    "toRevision": "https://github.com/xvautier/bymyself-ai/tree/8dc0d3c5a0c4c79be241ce6810004df950bf4dee",
-    "version": "0.3.0",
+    "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.3.1",
+    "comparison": "https://github.com/xvautier/bymyself-ai/compare/8dc0d3c5a0c4c79be241ce6810004df950bf4dee...4d27e46c406e18daf4401b2094d1158274129e95",
+    "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/8dc0d3c5a0c4c79be241ce6810004df950bf4dee",
+    "toRevision": "https://github.com/xvautier/bymyself-ai/tree/4d27e46c406e18daf4401b2094d1158274129e95",
+    "version": "0.3.1",
     "summary": [
-      "BYMYSELF.ai now has standalone desktop downloads for Windows 11 x64 and Ubuntu 24.04 x64. Extract the ZIP and launch the included application.",
-      "The desktop builds include their runtime and the local classifier. Create or open an encrypted vault, import the transcript files you choose, and enable local inference whenever you want to use it.",
-      "The website shows platform requirements, what to expect at launch, and the exact source and checksum before you opt in to download."
+      "The desktop apps now offer a top-right Ko-fi donation button. They ask before opening the default browser and hide the button for one calendar month after confirmation.",
+      "The website’s AI review prompt now covers the whole release. It gives every reader the same prompt for a version, regardless of which download they select."
     ],
     "reviewQuestions": [
-      "Check what the release packages bundle and what their operating systems provide. Do the published builds need a browser or model download to launch?",
-      "Trace network request blocking, isolation between the app and its interface, file selection, and encrypted vault saving. Can the app fetch content or updates in normal use?",
-      "Check that local inference starts off and that the website still asks for download consent before showing the asset link. Distinguish the source evidence from build and signing claims."
+      "Trace what happens from the first click on Donate through cancellation or confirmation. Verify the exact external address, where the browser opens, and when the button can appear again.",
+      "Inspect where the app stores the cooldown. Check whether the donation action reads or transmits any vault data and whether it changes the normal offline workflows.",
+      "Check whether the website produces the same review prompt for every download of this version. Find the opt-in controls and the separate checksum for each file."
     ]
   },
   "reviews": {
@@ -93,6 +92,23 @@
         "Check what the release packages bundle and what their operating systems provide. Do the published builds need a browser or model download to launch?",
         "Trace network request blocking, isolation between the app and its interface, file selection, and encrypted vault saving. Can the app fetch content or updates in normal use?",
         "Check that local inference starts off and that the website still asks for download consent before showing the asset link. Distinguish the source evidence from build and signing claims."
+      ]
+    },
+    "0.3.1": {
+      "repository": "https://github.com/xvautier/bymyself-ai",
+      "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.3.1",
+      "comparison": "https://github.com/xvautier/bymyself-ai/compare/8dc0d3c5a0c4c79be241ce6810004df950bf4dee...4d27e46c406e18daf4401b2094d1158274129e95",
+      "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/8dc0d3c5a0c4c79be241ce6810004df950bf4dee",
+      "toRevision": "https://github.com/xvautier/bymyself-ai/tree/4d27e46c406e18daf4401b2094d1158274129e95",
+      "version": "0.3.1",
+      "summary": [
+        "The desktop apps now offer a top-right Ko-fi donation button. They ask before opening the default browser and hide the button for one calendar month after confirmation.",
+        "The website’s AI review prompt now covers the whole release. It gives every reader the same prompt for a version, regardless of which download they select."
+      ],
+      "reviewQuestions": [
+        "Trace what happens from the first click on Donate through cancellation or confirmation. Verify the exact external address, where the browser opens, and when the button can appear again.",
+        "Inspect where the app stores the cooldown. Check whether the donation action reads or transmits any vault data and whether it changes the normal offline workflows.",
+        "Check whether the website produces the same review prompt for every download of this version. Find the opt-in controls and the separate checksum for each file."
       ]
     }
   }

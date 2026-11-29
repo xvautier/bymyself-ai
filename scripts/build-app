@@ -33,11 +33,13 @@ bin=$("${build[@]}" --show-bin-path)
 
 stage=$(mktemp -d "$PWD/dist/.stage.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
-app="$stage/BYMYSELF.ai.app"
+bundle=bymyself.ai.app
+archive=bymyself.ai-macOS.zip
+app="$stage/$bundle"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-install -m 755 "$bin/BYMYSELF" "$app/Contents/MacOS/BYMYSELF"
+install -m 755 "$bin/BYMYSELF" "$app/Contents/MacOS/bymyself"
 install -m 644 packaging/Info.plist "$app/Contents/Info.plist"
-install -m 644 packaging/BYMYSELF.icns "$app/Contents/Resources/BYMYSELF.icns"
+install -m 644 packaging/BYMYSELF.icns "$app/Contents/Resources/bymyself.icns"
 install -m 644 LICENSE "$app/Contents/Resources/LICENSE"
 ditto "$bin/BYMYSELF_BYMYSELFCore.bundle" "$app/Contents/Resources/BYMYSELF_BYMYSELFCore.bundle"
 if [[ -n "$donation" ]]; then
@@ -52,11 +54,11 @@ else
 fi
 codesign "${signing[@]}" "$app"
 codesign --verify --strict --deep "$app"
-ditto -c -k --sequesterRsrc --keepParent "$app" "$stage/BYMYSELF.ai-macOS.zip"
+ditto -c -k --sequesterRsrc --keepParent "$app" "$stage/$archive"
 
-if [[ -e dist/BYMYSELF.ai.app ]]; then
-    mv dist/BYMYSELF.ai.app "$stage/previous.app"
+if [[ -e "dist/$bundle" ]]; then
+    mv "dist/$bundle" "$stage/previous.app"
 fi
-mv "$app" dist/BYMYSELF.ai.app
-mv "$stage/BYMYSELF.ai-macOS.zip" dist/BYMYSELF.ai-macOS.zip
-printf 'Built %s/dist/BYMYSELF.ai.app and BYMYSELF.ai-macOS.zip\n' "$PWD"
+mv "$app" "dist/$bundle"
+mv "$stage/$archive" "dist/$archive"
+printf 'Built %s/dist/%s and %s\n' "$PWD" "$bundle" "$archive"

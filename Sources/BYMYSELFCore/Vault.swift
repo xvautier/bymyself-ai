@@ -264,7 +264,7 @@ private enum VaultError: LocalizedError {
         case .shortPassphrase: "Use a passphrase with at least \(Vault.minimumPassphraseLength) characters."
         case .exists: "A dataset already exists in this folder."
         case .locked: "Unlock the dataset before making changes."
-        case .format: "This file is not a supported BYMYSELF.ai dataset."
+        case .format: "This file is not a supported bymyself.ai dataset."
         case .authentication: "The passphrase is incorrect or the dataset file is damaged."
         case .encryption: "The dataset could not be encrypted."
         case .permissions: "The dataset folder and index must be owned by you and private to your macOS account."

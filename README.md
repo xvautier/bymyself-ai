@@ -1,8 +1,8 @@
-# BYMYSELF.ai
+# bymyself.ai
 
 **You need a personal dataset.**
 
-BYMYSELF.ai is a free, MIT-licensed macOS app for keeping the professional context you build with AI. Scan folders you choose, then browse and search in the app or open the encrypted HTML index offline.
+bymyself.ai is a free, MIT-licensed macOS app for keeping the professional context you build with AI. Scan folders you choose, then browse and search in the app or open the encrypted HTML index offline.
 
 ## Build and install the native macOS app
 
@@ -20,7 +20,7 @@ To run tests and build a universal archive without installing it:
 swift test
 BYMYSELF_UNIVERSAL=1 scripts/build-app
 scripts/verify-app
-open dist/BYMYSELF.ai.app
+open dist/bymyself.ai.app
 ```
 
 The universal archive includes Apple Silicon and Intel builds. See [public release and verification](docs/release-app.md) for distribution.
@@ -81,16 +81,16 @@ Use **All conversations** in the evidence panel to search your vault and add mis
 
 ## Privacy
 
-BYMYSELF.ai stores its dataset and preferences in `index.html` inside its user-only Application Support folder. The file contains the encrypted records and the offline reader. Use **Show Vault Folder** to locate it. The vault uses AES-256-GCM with a per-vault salt and PBKDF2-SHA-256 (600,000 rounds). The app has no passphrase recovery service.
+bymyself.ai stores its dataset and preferences in `index.html` inside its user-only Application Support folder. The file contains the encrypted records and the offline reader. Use **Show Vault Folder** to locate it. The vault uses AES-256-GCM with a per-vault salt and PBKDF2-SHA-256 (600,000 rounds). The app has no passphrase recovery service.
 
-If you used the app under its previous name, open BYMYSELF.ai and use your existing passphrase. The macOS app keeps its existing vault location and encryption format.
+If you used the app under its previous name, open bymyself.ai and use your existing passphrase. The macOS app keeps its existing vault location and encryption format.
 
 The signed app uses the macOS App Sandbox without incoming or outgoing network entitlements. It has no accounts, analytics, background collection, or cloud service. The coffee button is the only external web link. In an unlocked vault, it asks before opening the configured Ko-fi or Buy Me a Coffee creator page in your browser. Continuing hides the button for one calendar month. The date is stored in your encrypted vault.
 
 **Shift–Command–P** covers private content before sharing your screen. The automatic cover is on by default and reacts to detected display mirroring or app focus loss while your vault is open. Some macOS capture tools can still capture an uncovered window. The HTML reader locks when the browser reports that its page is hidden. Review [Apple’s window-sharing limitation](https://developer.apple.com/documentation/appkit/nswindow/sharingtype-swift.enum/none).
 
-The scanner skips known cloud storage locations and dataless files. System backups, browser extensions, and sync tools you configure operate independently of BYMYSELF.ai. See [verification and distribution](docs/release-app.md).
+The scanner skips known cloud storage locations and dataless files. System backups, browser extensions, and sync tools you configure operate independently of bymyself.ai. See [verification and distribution](docs/release-app.md).
 
 ## Website
 
-`site/` contains the landing page and opt-in release picker for [BYMYSELF.ai](https://bymyself.ai/). Each release comes with a plain-language explanation, checksums, pinned GitHub source and comparison links, and a prompt you can copy into an AI assistant of your choice. The apps update only when you choose a new download yourself. [Release transparency](docs/release-transparency.md) · [Maintainer policy](CONTRIBUTING.md)
+`site/` contains the landing page and opt-in release picker for [bymyself.ai](https://bymyself.ai/). Each release comes with a plain-language explanation, checksums, pinned GitHub source and comparison links, and a prompt you can copy into an AI assistant of your choice. The apps update only when you choose a new download yourself. [Release transparency](docs/release-transparency.md) · [Maintainer policy](CONTRIBUTING.md)

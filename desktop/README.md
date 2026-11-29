@@ -1,11 +1,11 @@
-# BYMYSELF.ai for Windows and Linux
+# bymyself.ai for Windows and Linux
 
 ## Open the app
 
-Download your platform’s ZIP from the [BYMYSELF.ai release page](https://bymyself.ai/#download). You can compare it with the SHA-256 in the release review before extracting it.
+Download your platform’s ZIP from the [bymyself.ai release page](https://bymyself.ai/#download). You can compare it with the SHA-256 in the release review before extracting it.
 
-- **Windows 11 x64.** Extract the ZIP and open `BYMYSELF.exe` in the `BYMYSELF.ai` folder. The first Windows build is unsigned, so Windows may display a publisher warning.
-- **Ubuntu 24.04 x64.** Extract the ZIP with executable permissions intact. In a graphical desktop session, run `./BYMYSELF` from the extracted `BYMYSELF.ai` folder as your normal user. The app uses the system desktop libraries and requires Chromium’s sandbox to be available.
+- **Windows 11 x64.** Extract the ZIP and open `bymyself.exe` in the `bymyself.ai` folder. Windows may display a publisher warning for the unsigned package.
+- **Ubuntu 24.04 x64.** Extract the ZIP with executable permissions intact. In a graphical desktop session, run `./bymyself` from the extracted `bymyself.ai` folder as your normal user. The app uses the system desktop libraries and requires Chromium’s sandbox to be available.
 
 On some Ubuntu 24.04 setups, AppArmor restricts the user namespaces Chromium needs. If you see a sandbox or namespace error at launch, ask your system administrator for an AppArmor profile scoped to the executable’s absolute path with the `userns` permission. Keep the Chromium sandbox enabled. [Ubuntu 24.04 release notes](https://documentation.ubuntu.com/release-notes/24.04/#unprivileged-user-namespace-restrictions)
 
@@ -26,8 +26,8 @@ The release site lets you review the exact build and decide when to download it.
 From the reviewed source checkout, use Python 3 to package the app for the desired platform. Packaging fetches the pinned Electron runtime and verifies its checksum. The runtime and classifier ship with the finished ZIP.
 
 ```sh
-python desktop/package.py --platform windows --output out/BYMYSELF.ai-Windows-x64.zip
-python desktop/package.py --platform linux --output out/BYMYSELF.ai-Linux-x64.zip
+python desktop/package.py --platform windows --output out/bymyself.ai-Windows-x64.zip
+python desktop/package.py --platform linux --output out/bymyself.ai-Linux-x64.zip
 ```
 
 The [desktop workflow](../.github/workflows/desktop.yml) packages both ZIPs and runs the bundled inference smoke check on the respective GitHub-hosted Windows and Linux runners. Consult the release notes for the platform and runtime checks that passed for a particular build.

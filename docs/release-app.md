@@ -1,4 +1,4 @@
-# Build, verify, and distribute BYMYSELF.ai
+# Build, verify, and distribute bymyself.ai
 
 ## Verify a development build
 
@@ -6,22 +6,22 @@
 swift test
 BYMYSELF_UNIVERSAL=1 scripts/build-app
 scripts/verify-app
-lipo -archs dist/BYMYSELF.ai.app/Contents/MacOS/BYMYSELF
+lipo -archs dist/bymyself.ai.app/Contents/MacOS/bymyself
 ```
 
 The tests cover vault encryption, authentication, filesystem access controls, concurrent writes, and each supported importer. The verification script checks the exact signed entitlement list and the packaged HTML resource. Architecture output should include `arm64` and `x86_64`. In a separate app signed with the same entitlements, macOS rejected both a loopback TCP connection and a loopback socket bind with `EPERM`.
 
-To verify the public source ZIP’s local installation, extract it into a fresh folder and run `./install.sh --destination PATH` with a temporary directory you own. Verify the installed app there with `scripts/verify-app PATH/BYMYSELF.ai.app`. A second invocation should leave that app intact. Verify `--replace` keeps a backup before replacing it.
+To verify the public source ZIP’s local installation, extract it into a fresh folder and run `./install.sh --destination PATH` with a temporary directory you own. Verify the installed app there with `scripts/verify-app PATH/bymyself.ai.app`. A second invocation should leave that app intact. Verify `--replace` keeps a backup before replacing it. Repeat with a copy of an older uppercase app bundle in the destination to verify the rename path.
 
 Run the following acceptance checks on an Apple Silicon Mac and an Intel Mac before a public release. Use a throwaway macOS login and synthetic source files. Disconnect the machine from the network for the import and browsing checks.
 
-1. Open `dist/BYMYSELF.ai.app`, create a vault, add a local transcript folder, and scan. Confirm that only records in the selected folder appear. Scan again and check that no duplicate records appear.
-2. Quit and reopen BYMYSELF.ai. Confirm that an incorrect passphrase is rejected. Unlock with the correct passphrase, then scan the previously connected folder to check that its read authorization survives relaunch.
+1. Open `dist/bymyself.ai.app`, create a vault, add a local transcript folder, and scan. Confirm that only records in the selected folder appear. Scan again and check that no duplicate records appear.
+2. Quit and reopen bymyself.ai. Confirm that an incorrect passphrase is rejected. Unlock with the correct passphrase, then scan the previously connected folder to check that its read authorization survives relaunch.
 3. Use **Show Vault Folder**. Confirm that the mode is `0700` for the folder and `0600` for `index.html`. Run `ls -le` on both entries to confirm there are no extended access grants.
 4. Open the local HTML index in a browser with Web Crypto. Unlock while offline, search for a synthetic interaction, and switch tabs. The browser view should lock when hidden.
 5. Verify that **Shift–Command–P** hides the data, that the default automatic cover hides the dataset after switching apps, and that a mirrored display triggers the automatic cover. End the mirroring session to restore access.
 6. Unlock a test vault and click the top-right coffee icon. Confirm the notice names the donation site, says it opens over HTTPS in the default browser, and explains the one-month cooldown. Cancel and confirm the button stays available. Click again and choose **Open Browser**. Verify the browser opens `https://ko-fi.com/xavierv` in the official build and the button disappears. Restart and unlock the same vault to verify the one-calendar-month cooldown persists.
-7. With a synthetic vault created by the previous app, open the new app and unlock that vault with its original passphrase. Confirm that its records and folder grants are available.
+7. With a synthetic vault created by the previous app, open the new app and unlock that vault with its original passphrase. Confirm that its records and folder grants are available. Check that Finder, the main window, and the application menu show `bymyself.ai`.
 8. Use **Full Import** to select two local fixture folders containing mixed supported transcripts and text. Confirm the automatic parser keeps only the supported records from your selection. Repeat the import to check for duplicate records. Stop a larger import before it completes and confirm that the interrupted batch leaves the previously saved vault intact.
 9. In **Prepare to Share**, select synthetic records with example contact details and source paths. Review and edit the suggested text and listing. Check that changing either file’s contents clears prior approval. Export both files and confirm that `listing.json` contains the preview and seller-approval terms, while `data.json` contains only the reviewed records. Verify the draft is created locally while offline.
 10. Start the packaged app offline with a fresh test vault. Open **Local Inference** and verify it starts off. Choose **Enable Local Inference** and verify it runs using only the app and macOS and that the full-screen HTML map reflects tagging. Pan, zoom, and open a record to verify the saved conversation’s complete text and paging. Pause, verify tagging progress holds, and resume. Stop a run before it saves, then complete a fresh run and reopen the encrypted vault to verify the saved tags. Lock the vault to clear the open map.
@@ -42,23 +42,23 @@ Export `BYMYSELF_SIGNING_IDENTITY` and `BYMYSELF_NOTARY_PROFILE` with the approv
 : "${BYMYSELF_NOTARY_PROFILE:?Notary Keychain profile required}"
 scripts/build-app
 scripts/verify-app
-test "$(plutil -extract BYMYSELFDonationURL raw -o - dist/BYMYSELF.ai.app/Contents/Info.plist)" = 'https://ko-fi.com/xavierv'
-xcrun notarytool submit dist/BYMYSELF.ai-macOS.zip --keychain-profile "$BYMYSELF_NOTARY_PROFILE" --wait
+test "$(plutil -extract BYMYSELFDonationURL raw -o - dist/bymyself.ai.app/Contents/Info.plist)" = 'https://ko-fi.com/xavierv'
+xcrun notarytool submit dist/bymyself.ai-macOS.zip --keychain-profile "$BYMYSELF_NOTARY_PROFILE" --wait
 ```
 
 Stop unless the notary result is **Accepted**. Resolve rejections using `xcrun notarytool log SUBMISSION_ID --keychain-profile "$BYMYSELF_NOTARY_PROFILE"` before retrying.
 
 ```sh
-xcrun stapler staple dist/BYMYSELF.ai.app
-xcrun stapler validate dist/BYMYSELF.ai.app
-scripts/verify-app dist/BYMYSELF.ai.app
-spctl --assess --type execute --verbose=2 dist/BYMYSELF.ai.app
-version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' dist/BYMYSELF.ai.app/Contents/Info.plist)
+xcrun stapler staple dist/bymyself.ai.app
+xcrun stapler validate dist/bymyself.ai.app
+scripts/verify-app dist/bymyself.ai.app
+spctl --assess --type execute --verbose=2 dist/bymyself.ai.app
+version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' dist/bymyself.ai.app/Contents/Info.plist)
 release_dir="dist/public-releases/$version"
 mkdir -p "$release_dir"
-test ! -e "$release_dir/BYMYSELF.ai-macOS.zip"
-ditto -c -k --sequesterRsrc --keepParent dist/BYMYSELF.ai.app "$release_dir/BYMYSELF.ai-macOS.zip"
-shasum -a 256 "$release_dir/BYMYSELF.ai-macOS.zip"
+test ! -e "$release_dir/bymyself.ai-macOS.zip"
+ditto -c -k --sequesterRsrc --keepParent dist/bymyself.ai.app "$release_dir/bymyself.ai-macOS.zip"
+shasum -a 256 "$release_dir/bymyself.ai-macOS.zip"
 ```
 
 Run the acceptance checks above with the stapled build. Publish the tested ZIP and matching MIT-licensed source revision at the approved location. Download the ZIP through that public location on a clean Mac, compare the SHA-256, and confirm that Gatekeeper permits the app to launch. If public verification fails, remove the affected download and restore the last verified release before retrying.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package BYMYSELF.ai with a verified Electron runtime for Windows or Linux."""
+"""Package bymyself.ai with a verified Electron runtime for Windows or Linux."""
 
 import argparse
 import hashlib
@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-APP_ROOT = "BYMYSELF.ai"
+APP_ROOT = "bymyself.ai"
 ELECTRON_VERSION = "45.5.0"
 ELECTRON_RELEASE = f"https://github.com/electron/electron/releases/download/v{ELECTRON_VERSION}"
 RUNTIMES = {
@@ -22,13 +22,13 @@ RUNTIMES = {
         "platform": "win32",
         "sha256": "20155c8b8aa5b1f575f3757bdf21490e0bac2f19a65a26ce9ba99bcf9f2c69bd",
         "launcher": "electron.exe",
-        "renames": {"electron.exe": "BYMYSELF.exe", "electron_wer.dll": "BYMYSELF_wer.dll"},
+        "renames": {"electron.exe": "bymyself.exe", "electron_wer.dll": "bymyself_wer.dll"},
     },
     "linux": {
         "platform": "linux",
         "sha256": "36b44cd0c3d355ee74557bea2353e4539f96e1a09733a52a052bd093134a6142",
         "launcher": "electron",
-        "renames": {"electron": "BYMYSELF"},
+        "renames": {"electron": "bymyself"},
     },
 }
 

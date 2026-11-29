@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the offline BYMYSELF.ai Portable app as one HTML file."""
+"""Build the offline bymyself.ai portable app as one HTML file."""
 
 import argparse
 import base64
@@ -44,14 +44,14 @@ def build(version=None, desktop=False):
     style = "\n" + css
     if "</script" in script.lower() or "</style" in style.lower():
         raise ValueError("Inline assets contain an unexpected closing tag.")
-    app_name = "BYMYSELF.ai" if desktop else "BYMYSELF.ai Portable"
+    app_name = "bymyself.ai" if desktop else "bymyself.ai portable"
     unsupported = (
-        "BYMYSELF.ai could not open its local workspace."
+        "bymyself.ai could not open its local workspace."
         if desktop else
         "Save this app to your device, then open the file in a browser with local Web Crypto support."
     )
     footer = (
-        "BYMYSELF.ai runs locally. Your operating system controls screen sharing and folder access."
+        "bymyself.ai runs locally. Your operating system controls screen sharing and folder access."
         if desktop else
         "This app runs from a local file. Your browser and operating system have their own network and screen-sharing settings."
     )
@@ -71,7 +71,7 @@ def build(version=None, desktop=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", required=True, type=Path, help="New path for BYMYSELF.ai.html")
+    parser.add_argument("--output", required=True, type=Path, help="New path for bymyself.ai.html")
     parser.add_argument("--version", help="Override the displayed version when packaging a desktop release")
     parser.add_argument("--desktop", action="store_true", help="Use the standalone desktop app labels")
     args = parser.parse_args()

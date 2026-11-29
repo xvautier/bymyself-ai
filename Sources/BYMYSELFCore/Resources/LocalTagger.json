@@ -1,5 +1,5 @@
 {
-  "instruction": "Read the record only to assign up to three short tags from the built-in taxonomy. Return the tags alone. Leave the record untagged if there is too little evidence for a tag. BYMYSELF.ai uses those tags to build the graph and display its HTML map. Leave graph creation, HTML, and the original record to the app.",
+  "instruction": "Read the record only to assign up to three short tags from the built-in taxonomy. Return the tags alone. Leave the record untagged if there is too little evidence for a tag. bymyself.ai uses those tags to build the graph and display its HTML map. Leave graph creation, HTML, and the original record to the app.",
   "maximumInputBytes": 12288,
   "maximumTags": 3,
   "maximumTermFrequency": 3,

@@ -83,7 +83,7 @@
   }
 
   function setPrimaryDownload(download) {
-    primaryDownload.textContent = "Review and install for " + names[download.platform];
+    primaryDownload.textContent = "Download for " + names[download.platform];
     primaryDownload.href = downloadReviewLink(download.platform, download.review.version);
     primaryDownload.hidden = false;
     osChoiceLabel.textContent = "Choose another OS";

@@ -1,7 +1,7 @@
 {
   "name": "bymyself-ai",
-  "productName": "BYMYSELF.ai",
-  "version": "0.3.1",
+  "productName": "bymyself.ai",
+  "version": "0.3.2",
   "private": true,
   "description": "An offline vault for your personal AI dataset.",
   "main": "main.cjs",

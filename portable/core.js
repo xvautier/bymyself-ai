@@ -77,7 +77,7 @@ const vaultCore = (() => {
   async function openVault(document, passphrase) {
     const begin = document.indexOf(openSlot);
     const end = document.indexOf(closeSlot, begin + openSlot.length);
-    if (document.length > maxDocument || begin < 0 || end < 0) throw new Error("Choose a supported BYMYSELF.ai vault file.");
+    if (document.length > maxDocument || begin < 0 || end < 0) throw new Error("Choose a supported bymyself.ai vault file.");
     let envelope, salt, box;
     try {
       envelope = JSON.parse(document.slice(begin + openSlot.length, end));
@@ -86,7 +86,7 @@ const vaultCore = (() => {
     } catch {
       throw new Error("The encrypted vault data is invalid.");
     }
-    if (envelope.version !== 1 || salt.length !== 16 || box.length < 28) throw new Error("Unsupported BYMYSELF.ai vault format.");
+    if (envelope.version !== 1 || salt.length !== 16 || box.length < 28) throw new Error("Unsupported bymyself.ai vault format.");
     const key = await keyFor(passphrase, salt);
     let plaintext;
     try {

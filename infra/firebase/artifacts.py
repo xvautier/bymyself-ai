@@ -15,12 +15,14 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 VERSION = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 SOURCE_ROOT = "BYMYSELF.ai"
-APP_BUNDLE = "BYMYSELF.ai.app"
 PORTABLE_HTML = "BYMYSELF.ai.html"
-APP_ZIP = "BYMYSELF.ai-macOS.zip"
+MAC_BUNDLES = {
+    "BYMYSELF.ai-macOS.zip": "BYMYSELF.ai.app",
+    "bymyself.ai-macOS.zip": "bymyself.ai.app",
+}
 SOURCE_ZIP = "BYMYSELF.ai-source.zip"
 PORTABLE_ZIP = "BYMYSELF.ai-portable.zip"
-ARCHIVES = {APP_ZIP, SOURCE_ZIP, PORTABLE_ZIP}
+ARCHIVES = {*MAC_BUNDLES, SOURCE_ZIP, "bymyself.ai-source.zip", PORTABLE_ZIP}
 RELEASE_FILENAMES = "|".join(re.escape(name) for name in sorted(ARCHIVES))
 RELEASE_ROUTE = re.compile(rf"/releases/{VERSION}/(?:{RELEASE_FILENAMES})(?:\.sha256)?")
 
@@ -72,6 +74,7 @@ PUBLIC_SOURCE = {
     "docs/releases/0.2.1.json",
     "docs/releases/0.3.0.json",
     "docs/releases/0.3.1.json",
+    "docs/releases/0.3.2.json",
     "docs/retire-legacy-gcp.md",
     "infra/edge/Caddyfile.legacy",
     "infra/edge/Caddyfile.transition",
@@ -167,22 +170,23 @@ def write_source(output, repo):
         file.write(blob)
 
 
-def verify_app(blob, version, repo):
+def verify_app(blob, version, repo, filename):
     entries = archive_entries(blob)
-    allowed_roots = (APP_BUNDLE, f"__MACOSX/{APP_BUNDLE}")
+    bundle = MAC_BUNDLES[filename]
+    allowed_roots = (bundle, f"__MACOSX/{bundle}")
     for entry in entries:
         name = entry.filename.rstrip("/")
         if name == "__MACOSX" and entry.is_dir():
             continue
         if not any(name == root or name.startswith(f"{root}/") for root in allowed_roots):
-            raise ValueError(f"App ZIP must contain just {APP_BUNDLE} and its AppleDouble metadata.")
+            raise ValueError(f"App ZIP must contain just {bundle} and its AppleDouble metadata.")
 
     with TemporaryDirectory(prefix="bymyself-notary-") as directory:
         root = Path(directory)
-        archive = root / APP_ZIP
+        archive = root / filename
         archive.write_bytes(blob)
         subprocess.run(["ditto", "-x", "-k", str(archive), str(root)], check=True)
-        app = root / APP_BUNDLE
+        app = root / bundle
         with (app / "Contents/Info.plist").open("rb") as info:
             if plistlib.load(info).get("CFBundleShortVersionString") != version:
                 raise ValueError("App bundle version does not match its release folder.")
@@ -228,8 +232,8 @@ def release_assets(directory, repo):
             if artifact.stat().st_size > 2_000_000_000:
                 raise ValueError(f"Firebase Hosting limits individual files to 2 GB: {artifact}.")
             blob = checked_file(artifact)
-            if name == APP_ZIP:
-                verify_app(blob, version, repo)
+            if name in MAC_BUNDLES:
+                verify_app(blob, version, repo, name)
             elif name == PORTABLE_ZIP:
                 verify_portable(blob)
             else:

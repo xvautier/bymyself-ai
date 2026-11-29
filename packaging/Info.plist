@@ -5,21 +5,21 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleExecutable</key>
-    <string>BYMYSELF</string>
+    <string>bymyself</string>
     <key>CFBundleIdentifier</key>
     <string>com.coompose.vault</string>
     <key>CFBundleIconFile</key>
-    <string>BYMYSELF</string>
+    <string>bymyself</string>
     <key>CFBundleDisplayName</key>
-    <string>BYMYSELF.ai</string>
+    <string>bymyself.ai</string>
     <key>CFBundleName</key>
-    <string>BYMYSELF.ai</string>
+    <string>bymyself.ai</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.3.1</string>
+    <string>0.3.2</string>
     <key>CFBundleVersion</key>
-    <string>4</string>
+    <string>5</string>
     <key>BYMYSELFDonationURL</key>
     <string>https://ko-fi.com/xavierv</string>
     <key>LSMinimumSystemVersion</key>

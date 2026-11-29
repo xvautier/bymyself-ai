@@ -144,7 +144,12 @@ struct LibraryView: View {
                     .font(.system(size: 25, weight: .semibold))
                     .lineLimit(1)
                 if let source {
-                    Text(source.path).lineLimit(1).truncationMode(.middle)
+                    let sourcePath = source.path == "Files selected in BYMYSELF.ai Portable"
+                        ? "Files selected in bymyself.ai Portable"
+                        : source.path
+                    Text(sourcePath)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 } else {
                     Text("\(contents.records.count) \(contents.records.count == 1 ? "interaction" : "interactions")")
                 }
@@ -294,7 +299,7 @@ struct LibraryView: View {
             .buttonStyle(.plain)
             .accessibilityValue(contents.coverWhenInactive ? "On" : "Off")
             .disabled(model.busy)
-            Text("Before sharing, press Shift–Command–P to keep BYMYSELF.ai covered. Some capture tools can still see an uncovered window.")
+            Text("Before sharing, press Shift–Command–P to keep bymyself.ai covered. Some capture tools can still see an uncovered window.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }

@@ -34,8 +34,8 @@ final class DatasetModel: ObservableObject {
 
     init() {
         let support = URL.applicationSupportDirectory
+        // Keep both existing vault paths stable for upgrades and rollbacks.
         let brandedVault = Vault(folder: support.appending(path: "BYMYSELF.ai", directoryHint: .isDirectory))
-        // Keep an existing vault in its original folder so the previous app can reopen it during a rollback.
         let legacyVault = Vault(folder: support.appending(path: "Coompose", directoryHint: .isDirectory))
         let vault = brandedVault.exists || !legacyVault.exists ? brandedVault : legacyVault
         vaultExists = vault.exists
@@ -91,7 +91,7 @@ final class DatasetModel: ObservableObject {
         let selectionGeneration = generation
         let folders = chooseFolders(
             title: "Choose a folder for \(kind.title)",
-            message: "BYMYSELF.ai will read this folder only when you scan it.",
+            message: "bymyself.ai will read this folder only when you scan it.",
             prompt: "Allow read access",
             multiple: false
         )
@@ -117,7 +117,7 @@ final class DatasetModel: ObservableObject {
         let selectionGeneration = generation
         let folders = chooseFolders(
             title: "Full Import",
-            message: "Choose one or more folders. BYMYSELF.ai scans their subfolders for supported transcripts and text files and saves the results in your encrypted local vault.",
+            message: "Choose one or more folders. bymyself.ai scans their subfolders for supported transcripts and text files and saves the results in your encrypted local vault.",
             prompt: "Import selected folders",
             multiple: true
         )
@@ -673,7 +673,7 @@ private enum ProjectValidationError: LocalizedError {
 private enum ImportSelectionError: LocalizedError {
     case vaultFolder
 
-    var errorDescription: String? { "Choose a folder outside the BYMYSELF.ai vault." }
+    var errorDescription: String? { "Choose a folder outside the bymyself.ai vault." }
 }
 
 private actor VaultSession {

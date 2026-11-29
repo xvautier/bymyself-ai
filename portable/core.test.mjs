@@ -47,7 +47,7 @@ test("encrypts the native v1 vault layout and rejects wrong passwords and tamper
   const document = await core.sealVault(data, key, salt, reader);
   assert.ok(!document.includes(data.records[0].text));
   assert.ok(!document.includes(passphrase));
-  assert.ok(document.includes("BYMYSELF.ai · Your Professional Dataset"));
+  assert.ok(document.includes("bymyself.ai · Your Professional Dataset"));
   const copy = await core.openVault(document, passphrase);
   assert.deepEqual(normalized(copy.data), normalized(data));
   await assert.rejects(core.openVault(document, "a definitely wrong passphrase"), /passphrase is incorrect/);
@@ -526,7 +526,7 @@ test("map browsing and share drafts clear decrypted content when the vault locks
 test("builds a reproducible, closed single-file app with verified CSP hashes", () => {
   const folder = mkdtempSync(join(tmpdir(), "bymyself-portable-test-"));
   try {
-    const output = join(folder, "BYMYSELF.ai.html");
+    const output = join(folder, "bymyself.ai.html");
     const second = join(folder, "Compare.html");
     for (const path of [output, second]) {
       const result = spawnSync("python3", [fileURLToPath(file("build.py")), "--output", path], { encoding: "utf8" });
@@ -534,7 +534,7 @@ test("builds a reproducible, closed single-file app with verified CSP hashes", (
     }
     const app = readFileSync(output, "utf8");
     assert.equal(app, readFileSync(second, "utf8"));
-    assert.ok(app.includes("<title>BYMYSELF.ai Portable</title>"));
+    assert.ok(app.includes("<title>bymyself.ai portable</title>"));
     const plist = readFileSync(file("../packaging/Info.plist"), "utf8");
     const version = /<key>CFBundleShortVersionString<\/key>\s*<string>([0-9.]+)<\/string>/.exec(plist)[1];
     assert.ok(app.includes('<small id="version">Version ' + version + "</small>"));

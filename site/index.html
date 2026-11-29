@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Keep the context you build with AI in a private, personal dataset. bymyself.ai is free, open source, and runs entirely offline.">
+  <meta name="description" content="Keep what you learn with AI in a private, searchable dataset. bymyself.ai is free, open source, and runs entirely offline.">
   <meta name="theme-color" content="#e4f0ea">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
@@ -34,12 +34,13 @@
     <div class="site-content" id="site-content" tabindex="-1">
       <section class="site-panel download-panel shell" id="panel-download" role="tabpanel" aria-labelledby="tab-download" tabindex="0">
         <div class="hero-copy">
-          <h1 id="hero-title">You need a <em>personal</em> dataset.</h1>
-          <p>I built bymyself.ai to keep your work with AI in a private archive. The app is free, <a href="https://github.com/xvautier/bymyself-ai">open source on GitHub</a>, and runs entirely offline, like software in the ’90s.</p>
+          <h1 id="hero-title">Keep what you <em>learn with AI.</em></h1>
+          <p>Turn the conversations you choose into a private, searchable dataset. Free, <a href="https://github.com/xvautier/bymyself-ai">open source</a>, and offline.</p>
         </div>
         <div class="download-controls" id="download">
-          <div class="hero-action">
-            <a class="button download-button" id="primary-download" hidden>Review and install</a>
+          <a class="button download-button" id="primary-download" aria-describedby="download-note" hidden>Download</a>
+          <p class="download-note" id="download-note">Review the release before you opt in.</p>
+          <div class="download-options">
             <details class="platform-chooser" id="os-choices">
               <summary id="os-choice-label">Choose your operating system</summary>
               <ul class="platform-list" id="platform-list" aria-label="Available operating systems" hidden>
@@ -58,16 +59,15 @@
               </ul>
               <p id="platform-fallback"><a href="https://github.com/xvautier/bymyself-ai/releases">Browse releases on GitHub</a></p>
             </details>
+            <details class="source-build" id="build-from-source">
+              <summary>Build it yourself</summary>
+              <div class="source-body">
+                <a class="source-link" id="source-link" href="/source/BYMYSELF.ai-source.zip">Get the source code</a>
+                <p>On macOS, open the source folder in Terminal and run <code>./install.sh</code>. Requires macOS 14 or later, Xcode 16 or later, and Python 3.</p>
+                <a href="https://github.com/xvautier/bymyself-ai/tree/main/desktop">Windows and Linux source build instructions</a>
+              </div>
+            </details>
           </div>
-          <p class="download-note">Built-in local inference works offline from the first run with no extra installs. Off by default.</p>
-          <details class="source-build" id="build-from-source">
-            <summary>Build it yourself</summary>
-            <div class="source-body">
-              <a class="source-link" id="source-link" href="/source/BYMYSELF.ai-source.zip">Get the source code</a>
-              <p>On macOS, open the source folder in Terminal and run <code>./install.sh</code>. Requires macOS 14 or later, Xcode 16 or later, and Python 3.</p>
-              <a href="https://github.com/xvautier/bymyself-ai/tree/main/desktop">Windows and Linux source build instructions</a>
-            </div>
-          </details>
         </div>
       </section>
 

@@ -1,0 +1,43 @@
+{
+  "summary": [
+    "The app now appears as bymyself.ai in its interface, app launcher, and saved vault reader.",
+    "The download tab now leads with “Keep what you learn with AI.” A larger download button opens the matching release review before you opt in."
+  ],
+  "changes": [
+    {
+      "title": "Use lowercase bymyself.ai on the desktop",
+      "reason": "The apps and the website should use the same name.",
+      "effect": "The new download names, app window, local map, and vault reader use lowercase branding. Keep using your existing vault and passphrase.",
+      "paths": [
+        "packaging/Info.plist",
+        "Sources/BYMYSELFApp/BYMYSELFApp.swift",
+        "desktop/package.py",
+        "portable/build.py",
+        "Sources/BYMYSELFCore/Resources/Vault.html"
+      ]
+    },
+    {
+      "title": "Make the download easier to find",
+      "reason": "You should see what the app does and how to get it as soon as you open the download tab.",
+      "effect": "The page leads with a short description and one main download button for the detected or chosen operating system. The button opens the exact release review, where you can review the checksum and choose whether to download.",
+      "paths": ["site/index.html", "site/styles.css", "site/app.js"]
+    }
+  ],
+  "reviewQuestions": [
+    "Check where the lowercase name appears in the application, archive, and vault reader. Trace how the app still finds and opens an existing encrypted vault.",
+    "Follow the main website button and the alternate operating-system picker. Verify the exact release, checksum, and opt-in before the archive link appears."
+  ],
+  "effects": {
+    "network": "The app processes transcripts and local inference on the device. The donation button still requires confirmation before handing the Ko-fi address to the browser.",
+    "permissions": "The update preserves how the app gets access to files. The signed Mac build retains its App Sandbox entitlements.",
+    "localData": "The app bundle and launcher use lowercase names. Existing vault, encryption, and donation reminder data remain compatible.",
+    "dependencies": "The release bundles the same local classifier and desktop runtime."
+  },
+  "installation": {
+    "requirements": "Choose the reviewed archive for your operating system. Extract the ZIP and open the lowercase app or launcher. Compare the published checksum when verifying a downloaded archive.",
+    "rollback": "Keep a copy of your previous app and a backup of your encrypted vault if you want to return to an earlier version."
+  },
+  "verification": [
+    "The published release records the platform and browser checks for the exact downloads and consent flow."
+  ]
+}

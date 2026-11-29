@@ -14,6 +14,7 @@ const page = path.join(__dirname, "app.html");
 const pageURL = pathToFileURL(page).href;
 const vaultFilename = "index.html";
 const exportFilenames = new Set([vaultFilename, "data.json", "listing.json"]);
+// Keep the existing profile so upgrades retain local settings.
 const profile = verificationFolder ?? path.join(
   (process.platform === "win32" && process.env.LOCALAPPDATA) || app.getPath("appData"),
   "BYMYSELF.ai",
@@ -72,7 +73,7 @@ async function requestDonation(window, confirm, open) {
     type: "info",
     title: "Open Ko-fi in your browser?",
     message: "Open Ko-fi in your default browser?",
-    detail: "Ko-fi is an external website. Your vault stays in BYMYSELF.ai. This button will hide for one month when you continue.",
+    detail: "Ko-fi is an external website. Your vault stays in bymyself.ai. This button will hide for one month when you continue.",
     buttons: ["Cancel", "Open Ko-fi"],
     cancelId: 0,
     defaultId: 0,
@@ -101,7 +102,7 @@ function handleDonation(window) {
         url => shell.openExternal(url));
     } catch {
       if (!window.isDestroyed()) {
-        dialog.showErrorBox("Could not open Ko-fi", "BYMYSELF.ai could not open the donation page in your browser.");
+        dialog.showErrorBox("Could not open Ko-fi", "bymyself.ai could not open the donation page in your browser.");
       }
     } finally {
       prompting = false;
@@ -111,7 +112,7 @@ function handleDonation(window) {
 
 function createWindow(localSession, onSave) {
   const window = new BrowserWindow({
-    title: "BYMYSELF.ai",
+    title: "bymyself.ai",
     icon: path.join(__dirname, "icon.png"),
     width: 1140,
     height: 820,
@@ -155,7 +156,7 @@ function createWindow(localSession, onSave) {
       return;
     }
     item.setSaveDialogOptions({
-      title: filename === vaultFilename ? "Save encrypted BYMYSELF.ai vault" : "Save local BYMYSELF.ai export",
+      title: filename === vaultFilename ? "Save encrypted bymyself.ai vault" : "Save local bymyself.ai export",
       defaultPath: filename,
     });
   });
@@ -186,11 +187,14 @@ async function runPageVerification() {
   if (!crypto.subtle || typeof require !== "undefined" || typeof process !== "undefined") {
     throw new Error("The packaged page requires Web Crypto and a sandboxed renderer.");
   }
+  if (document.title !== "bymyself.ai" || document.querySelector(".product p")?.textContent !== "bymyself.ai") {
+    throw new Error("The window and workspace must display the lowercase product name.");
+  }
   const networkBlocked = await fetch("https://bymyself.ai/health").then(() => false, () => true);
   if (!networkBlocked) throw new Error("The local desktop page could reach the network.");
 
   await waitFor(() => !byId("authenticate").hidden, "the local vault form");
-  byId("passphrase").value = byId("confirm").value = "BYMYSELF desktop smoke fixture only";
+  byId("passphrase").value = byId("confirm").value = "bymyself desktop smoke fixture only";
   byId("authenticate").requestSubmit();
   await waitFor(() => !byId("workspace").hidden && !byId("import").disabled, "fresh vault creation");
   byId("local-inference-tab").click();
@@ -214,6 +218,9 @@ async function runPageVerification() {
   await waitFor(() => byId("inference-progress").textContent.startsWith("Tags ready."), "local inference");
   if (!byId("inference-dialog").open || byId("inference-map-frame").getAttribute("sandbox") !== "allow-scripts") {
     throw new Error("The app did not open the sandboxed local inference map.");
+  }
+  if (!byId("inference-map-frame").srcdoc.includes("<title>bymyself.ai · Data Map</title>")) {
+    throw new Error("The local data map must display the lowercase product name.");
   }
   byId("close-inference-map").click();
   byId("inference-log-tab").click();
@@ -248,7 +255,10 @@ async function verifyWindow(window, download) {
   if (!savedVault.includes("vault-payload") || savedVault.includes("Synthetic desktop fixture.")) {
     throw new Error("The local export did not contain an encrypted vault.");
   }
-  return { ...result, encryptedExport: true };
+  if (!savedVault.includes("<title>bymyself.ai · Your Professional Dataset</title>")) {
+    throw new Error("The exported vault reader must display the lowercase product name.");
+  }
+  return { ...result, encryptedExport: true, brandingVerified: true };
 }
 
 async function verifyDonation(window) {
@@ -310,6 +320,9 @@ async function start() {
     const window = createWindow(localSession, onSave);
     handleDonation(window);
     await window.loadFile(page);
+    if (app.getName() !== "bymyself.ai" || window.getTitle() !== "bymyself.ai") {
+      throw new Error("The packaged app name and window title must use lowercase branding.");
+    }
     await verifyDonation(window);
     writeReport({ ...await verifyWindow(window, download), donationVerified: true });
     window.destroy();

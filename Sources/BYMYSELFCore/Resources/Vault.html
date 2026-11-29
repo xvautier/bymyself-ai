@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-rgZsBGbuumNsp5a/rXhrYMCRGMkRFqQ4HTnRDtW0SnU='; style-src 'sha256-9U1sZfQFomP//raxsiYh8yNNDmJkPHx13y0mdqdlcY8='; base-uri 'none'; form-action 'none'">
-  <title>BYMYSELF.ai · Your Professional Dataset</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ykHYTxuTMEPdKdPix8TW3CnRoWiLjOi59UQvvv2GY/Y='; style-src 'sha256-9U1sZfQFomP//raxsiYh8yNNDmJkPHx13y0mdqdlcY8='; base-uri 'none'; form-action 'none'">
+  <title>bymyself.ai · Your Professional Dataset</title>
   <style>
     :root { color-scheme: light dark; --ink: #19251f; --muted: #4d6255; --paper: #f5f7f0; --panel: #fff; --line: #d4ded1; --accent: #17563a; --selected: #e1f1e1; --negative: #9d2a26; }
     @media (prefers-color-scheme: dark) {
@@ -64,7 +64,7 @@
 </head>
 <body>
   <header>
-    <p class="wordmark">BYMYSELF.ai</p>
+    <p class="wordmark">bymyself.ai</p>
     <button type="button" id="lock" hidden>Lock dataset</button>
   </header>
   <main>
@@ -78,7 +78,7 @@
       </form>
       <p id="unlock-status" aria-live="polite"></p>
       <p class="note">This page opens offline. An unlocked browser window can appear in screen recordings.</p>
-      <noscript><p>Enable JavaScript in your local browser or unlock the dataset in the BYMYSELF.ai app.</p></noscript>
+      <noscript><p>Enable JavaScript in your local browser or unlock the dataset in the bymyself.ai app.</p></noscript>
     </section>
 
     <section id="unlocked" hidden aria-labelledby="dataset-heading">
@@ -284,7 +284,7 @@
         const status = byId('unlock-status');
         if (button.disabled) return;
         if (location.protocol !== 'file:' || !globalThis.crypto?.subtle) {
-          status.textContent = 'Open this local file in a browser with Web Crypto support or use the BYMYSELF.ai app.';
+          status.textContent = 'Open this local file in a browser with Web Crypto support or use the bymyself.ai app.';
           return;
         }
         const attempt = ++unlockAttempt;

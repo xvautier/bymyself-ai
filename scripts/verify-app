@@ -2,7 +2,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-app=${1:-dist/BYMYSELF.ai.app}
+app=${1:-dist/bymyself.ai.app}
 codesign --verify --strict --deep "$app"
 entitlements=$(mktemp)
 trap 'rm -f "$entitlements"' EXIT
@@ -27,10 +27,15 @@ if entitlements != expected:
     raise SystemExit(f"Unexpected signed app entitlements: {entitlements}")
 with open(sys.argv[2], "rb") as file:
     config = plistlib.load(file)
-if (config.get("CFBundleDisplayName"), config.get("CFBundleExecutable"), config.get("CFBundleIdentifier")) != (
-    "BYMYSELF.ai", "BYMYSELF", "com.coompose.vault"
-):
-    raise SystemExit("Unexpected BYMYSELF.ai app identity or display name.")
+display_name = config.get("CFBundleDisplayName")
+names = (display_name, config.get("CFBundleExecutable"))
+# Previously published downloads retain their signed, uppercase metadata.
+if config.get("CFBundleIdentifier") != "com.coompose.vault" or names not in {
+    ("bymyself.ai", "bymyself"), ("BYMYSELF.ai", "BYMYSELF")
+}:
+    raise SystemExit("Unexpected bymyself.ai app identity or display name.")
+if display_name == "bymyself.ai" and config.get("CFBundleName") != display_name:
+    raise SystemExit("Unexpected bymyself.ai bundle name.")
 donation = config.get("BYMYSELFDonationURL")
 if donation and not re.fullmatch(r"https://(?:(?:www\.)?buymeacoffee\.com|ko-fi\.com)/[A-Za-z0-9_-]+/?", donation):
     raise SystemExit("Unexpected donation URL.")

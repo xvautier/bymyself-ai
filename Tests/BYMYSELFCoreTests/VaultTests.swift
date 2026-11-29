@@ -92,7 +92,7 @@ import Testing
     #expect(contents.isDonationReminderDue(at: .now))
     #expect(try String(contentsOf: vault.indexURL, encoding: .utf8) == oldDocument)
     try vault.save(contents)
-    #expect(try String(contentsOf: vault.indexURL, encoding: .utf8).contains("BYMYSELF.ai · Your Professional Dataset"))
+    #expect(try String(contentsOf: vault.indexURL, encoding: .utf8).contains("bymyself.ai · Your Professional Dataset"))
     #expect(try !vault.unlock(passphrase: "Legacy fixture passphrase").coverWhenInactive)
 }
 

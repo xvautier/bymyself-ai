@@ -880,7 +880,7 @@
         throw new Error("Enter matching passphrases of at least 12 characters.");
       }
       if (mode === "open" && (!file || file.size > vaultCore.maxDocument)) {
-        throw new Error("Choose a saved BYMYSELF.ai index.html within the portable size limit.");
+        throw new Error("Choose a saved bymyself.ai index.html within the portable size limit.");
       }
       const opened = mode === "create" ? await vaultCore.newVault(passphrase) :
         await vaultCore.openVault(mode === "resume" ? lockedDraft : await file.text(), passphrase);
@@ -1020,7 +1020,7 @@
         try {
           handle = await window.showSaveFilePicker({
             suggestedName: "index.html",
-            types: [{ description: "Encrypted BYMYSELF.ai vault", accept: { "text/html": [".html"] } }],
+            types: [{ description: "Encrypted bymyself.ai vault", accept: { "text/html": [".html"] } }],
           });
         } catch (error) {
           if (error.name !== "SecurityError" && error.name !== "NotAllowedError") throw error;

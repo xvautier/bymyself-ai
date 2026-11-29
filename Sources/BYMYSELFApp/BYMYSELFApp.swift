@@ -9,7 +9,7 @@ struct BYMYSELFApp: App {
     @StateObject private var dataset = DatasetModel()
 
     var body: some Scene {
-        Window("BYMYSELF.ai", id: "dataset") {
+        Window("bymyself.ai", id: "dataset") {
             DatasetWindow(model: dataset)
                 .frame(minWidth: 760, minHeight: 500)
                 .onAppear { delegate.dataset = dataset }
@@ -57,7 +57,7 @@ private struct DatasetWindow: View {
         }
         return URL(string: value)
     }()
-    private static let donationLabel = donationURL?.host == "ko-fi.com" ? "Support BYMYSELF.ai on Ko-fi" : "Buy Me a Coffee"
+    private static let donationLabel = donationURL?.host == "ko-fi.com" ? "Support bymyself.ai on Ko-fi" : "Buy Me a Coffee"
 
     private var automaticallyCovered: Bool {
         (model.contents?.coverWhenInactive ?? true) && (mirrored || (!active && model.contents != nil))
@@ -230,9 +230,9 @@ private struct DatasetWindow: View {
             Label("Private content covered", systemImage: "eye.slash.fill")
         } description: {
             if automaticallyCovered && mirrored {
-                Text("BYMYSELF.ai detected a mirrored display.")
+                Text("bymyself.ai detected a mirrored display.")
             } else if automaticallyCovered {
-                Text("Return to BYMYSELF.ai to continue.")
+                Text("Return to bymyself.ai to continue.")
             } else {
                 Text("Keep this cover on while sharing your screen.")
             }
@@ -378,7 +378,7 @@ private struct AuthenticationView: View {
             .controlSize(.large)
             .disabled(model.busy)
             if creating {
-                Text("Use a long, unique passphrase of at least \(Vault.minimumPassphraseLength) characters. BYMYSELF.ai has no recovery key.")
+                Text("Use a long, unique passphrase of at least \(Vault.minimumPassphraseLength) characters. bymyself.ai has no recovery key.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }

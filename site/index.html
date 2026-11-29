@@ -32,9 +32,30 @@
       <section class="hero-copy" aria-labelledby="hero-title">
         <h1 id="hero-title">You need a <em>personal</em> dataset.</h1>
         <p>I built BYMYSELF.ai so you can keep the questions, decisions, and ideas from your work with AI in a private archive. The app is free, <a href="https://github.com/xvautier/bymyself-ai">open source on GitHub</a>, and runs entirely offline, like software in the ’90s.</p>
-        <div class="hero-action">
-          <a class="button download-button" href="#download">Install</a>
-          <a class="source-link" href="#build-from-source">Build it yourself</a>
+        <div class="download-controls" id="download">
+          <div class="hero-action">
+            <a class="button download-button" id="primary-download" hidden>Review and install</a>
+            <details class="platform-chooser" id="os-choices">
+              <summary id="os-choice-label">Choose your operating system</summary>
+              <ul class="platform-list" id="platform-list" aria-label="Available operating systems" hidden>
+                <li data-platform="macos" hidden>
+                  <a class="platform-action" data-platform-action>Review macOS</a>
+                  <span data-platform-status></span>
+                </li>
+                <li data-platform="windows" hidden>
+                  <a class="platform-action" data-platform-action>Review Windows</a>
+                  <span data-platform-status></span>
+                </li>
+                <li data-platform="linux" hidden>
+                  <a class="platform-action" data-platform-action>Review Linux</a>
+                  <span data-platform-status></span>
+                </li>
+              </ul>
+              <p id="platform-fallback"><a href="https://github.com/xvautier/bymyself-ai/releases">Browse releases on GitHub</a></p>
+            </details>
+            <a class="source-link" href="#build-from-source">Build it yourself</a>
+          </div>
+          <p class="download-note">Built-in local inference works offline from the first run with no extra installs. Off by default.</p>
         </div>
       </section>
 
@@ -62,6 +83,7 @@ Explain how to check the published downloads and whether build or signing eviden
           </noscript>
           <div class="download-consent" id="download-consent" hidden>
             <p id="selected-download"></p>
+            <p><a class="change-platform" href="#os-choices">Choose another OS</a></p>
             <p><strong>Download SHA-256</strong> <code id="selected-checksum"></code></p>
             <p id="download-inference"><strong>Local inference is built in.</strong> It works offline from the first run with no extra installs. It stays off until you turn it on.</p>
             <label class="consent-label">
@@ -77,37 +99,11 @@ Explain how to check the published downloads and whether build or signing eviden
       </section>
     </div>
 
-    <section class="downloads shell" id="download" aria-labelledby="download-title">
-      <div class="section-heading">
-        <h2 id="download-title">Install</h2>
-        <p>Pick your platform and review the release before you download it.</p>
-      </div>
-      <ul class="platform-list">
-        <li data-platform="macos">
-          <h3>macOS</h3>
-          <p data-platform-status>Awaiting notarization for public release.</p>
-          <p class="platform-inference"><strong>Built-in local inference.</strong> Works offline from the first run with no extra installs. Off by default.</p>
-          <a class="platform-action" data-platform-action hidden>Review and install</a>
-        </li>
-        <li data-platform="windows">
-          <h3>Windows</h3>
-          <p data-platform-status>Public download unavailable.</p>
-          <p class="platform-inference" data-desktop-note hidden></p>
-          <a class="platform-action" data-platform-action hidden>Review and install</a>
-        </li>
-        <li data-platform="linux">
-          <h3>Linux</h3>
-          <p data-platform-status>Public download unavailable.</p>
-          <p class="platform-inference" data-desktop-note hidden></p>
-          <a class="platform-action" data-platform-action hidden>Review and install</a>
-        </li>
-      </ul>
-      <div class="source-build" id="build-from-source">
-        <a class="source-link" id="source-link" href="/source/BYMYSELF.ai-source.zip">Build the app yourself locally</a>
-        <p>On macOS, open the source folder in Terminal and run <code>./install.sh</code>. Requires macOS 14 or later, Xcode 16 or later, and Python 3.</p>
-        <p><a href="https://github.com/xvautier/bymyself-ai/tree/main/desktop">Windows and Linux source build instructions</a></p>
-      </div>
-    </section>
+    <div class="source-build shell" id="build-from-source">
+      <a class="source-link" id="source-link" href="/source/BYMYSELF.ai-source.zip">Build the app yourself locally</a>
+      <p>On macOS, open the source folder in Terminal and run <code>./install.sh</code>. Requires macOS 14 or later, Xcode 16 or later, and Python 3.</p>
+      <p><a href="https://github.com/xvautier/bymyself-ai/tree/main/desktop">Windows and Linux source build instructions</a></p>
+    </div>
 
     <div class="learn">
       <div class="shell learn-inner">

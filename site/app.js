@@ -33,6 +33,11 @@
   const optIn = document.getElementById("download-opt-in");
   const releaseButton = document.getElementById("approved-download");
   const declineButton = document.getElementById("decline-download");
+  const primaryDownload = document.getElementById("primary-download");
+  const osChoices = document.getElementById("os-choices");
+  const osChoiceLabel = document.getElementById("os-choice-label");
+  const platformList = document.getElementById("platform-list");
+  const platformFallback = document.getElementById("platform-fallback");
 
   const source = document.getElementById("source-link");
   const initialPrompt = prompt.textContent.trim();
@@ -41,6 +46,26 @@
   const downloads = new Map();
   let defaultReview = null;
   let selection = null;
+
+  function detectDesktopOS({ userAgentData, userAgent, platform, maxTouchPoints }) {
+    const hint = userAgentData?.platform?.toLowerCase();
+    const legacy = (userAgent || "") + " " + (platform || "");
+    const unsupported = /android|iphone|ipad|ipod|\bios\b|cros|chrome\s?os|windows phone/i;
+    if (userAgentData?.mobile || unsupported.test(hint || "") || unsupported.test(legacy)) return null;
+    switch (hint) {
+      case "windows": return "windows";
+      case "macos": return "macos";
+      case "linux": return "linux";
+    }
+    if (/\bwin(?:32|64|dows)\b/i.test(legacy)) return "windows";
+    if (/\bmac(?:intel|intosh|ppc)?\b/i.test(legacy)) return maxTouchPoints > 1 ? null : "macos";
+    if (/\blinux\b/i.test(legacy)) return "linux";
+    return null;
+  }
+
+  function downloadReviewLink(platform, version) {
+    return "#download-" + platform + "-" + version;
+  }
 
   function githubUrl(value) {
     if (typeof value !== "string") return null;
@@ -217,6 +242,7 @@
     }
     const detail = document.getElementById(fragment.slice(1));
     if (detail?.tagName === "DETAILS") detail.open = true;
+    if (detail === osChoices) osChoiceLabel.focus();
   }
 
   function renderManifest(manifest) {
@@ -233,33 +259,29 @@
       const entry = manifest.platforms?.[platform];
       const status = row.querySelector("[data-platform-status]");
       const action = row.querySelector("[data-platform-action]");
-      if (!entry) continue;
-      if (entry.status === "notarization-pending") {
-        status.textContent = "Awaiting notarization for public release.";
-      } else if (entry.status === "unavailable") {
-        status.textContent = "Public download unavailable.";
-      }
-      if (!["available", "ready"].includes(entry.status)) continue;
+      if (!["available", "ready"].includes(entry?.status)) continue;
       const review = reviews.get(entry.version);
       const url = review && artifactUrl(entry.url, review);
       const desktop = entry.distribution === "desktop" ? desktopPlatforms[platform] : null;
       const validDesktop = entry.distribution !== "desktop" || (desktop && entry.architecture === "x64" && url?.endsWith(".zip"));
-      if (!review || !url || !validDesktop || typeof entry.sha256 !== "string" || !checksum.test(entry.sha256)) {
-        status.textContent = "Public download awaiting review.";
-        continue;
-      }
+      if (!review || !url || !validDesktop || typeof entry.sha256 !== "string" || !checksum.test(entry.sha256)) continue;
       downloads.set(platform, { platform, review, url, sha256: entry.sha256, distribution: entry.distribution, desktop });
       status.textContent = "Version " + review.version;
       if (entry.distribution === "portable") status.textContent += " · portable browser app";
-      if (desktop) {
-        status.textContent += " · " + desktop.system;
-        const note = row.querySelector("[data-desktop-note]");
-        note.textContent = desktop.launch;
-        note.hidden = false;
-        action.textContent = "Review and download";
-      }
-      action.href = "#download-" + platform + "-" + review.version;
-      action.hidden = false;
+      if (desktop) status.textContent += " · " + desktop.system;
+      action.href = downloadReviewLink(platform, review.version);
+      row.hidden = false;
+    }
+    platformList.hidden = downloads.size === 0;
+    platformFallback.hidden = downloads.size > 0;
+    const recommendation = downloads.get(detectDesktopOS(navigator));
+    if (recommendation) {
+      primaryDownload.textContent = "Review and install for " + names[recommendation.platform];
+      primaryDownload.href = downloadReviewLink(recommendation.platform, recommendation.review.version);
+      primaryDownload.hidden = false;
+      osChoiceLabel.textContent = "Choose another OS";
+    } else {
+      osChoices.open = true;
     }
     routeReview();
   }

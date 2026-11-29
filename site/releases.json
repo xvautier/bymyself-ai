@@ -84,7 +84,7 @@
       "toRevision": "https://github.com/xvautier/bymyself-ai/tree/8dc0d3c5a0c4c79be241ce6810004df950bf4dee",
       "version": "0.3.0",
       "summary": [
-        "BYMYSELF.ai now has standalone desktop downloads for Windows 11 x64 and Ubuntu 24.04 x64. Extract the ZIP and launch the included application.",
+        "bymyself.ai now has standalone desktop downloads for Windows 11 x64 and Ubuntu 24.04 x64. Extract the ZIP and launch the included application.",
         "The desktop builds include their runtime and the local classifier. Create or open an encrypted vault, import the transcript files you choose, and enable local inference whenever you want to use it.",
         "The website shows platform requirements, what to expect at launch, and the exact source and checksum before you opt in to download."
       ],

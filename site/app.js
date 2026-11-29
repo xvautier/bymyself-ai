@@ -1,17 +1,17 @@
 (() => {
   "use strict";
 
-  const productName = "BYMYSELF.ai";
+  const productName = "bymyself.ai";
   const projectOrigin = new URL(document.querySelector('link[rel="canonical"]').href).origin;
   const names = { macos: "macOS", windows: "Windows", linux: "Linux" };
   const desktopPlatforms = {
     windows: {
       system: "Windows 11 x64",
-      launch: "Extract the ZIP and run BYMYSELF.exe. Windows may show a publisher warning for this unsigned build."
+      launch: "Extract the ZIP and open the app from the extracted folder. Windows may show a publisher warning for this unsigned build."
     },
     linux: {
       system: "Ubuntu 24.04 x64",
-      launch: "Extract the ZIP and run BYMYSELF from the extracted folder. Requires a graphical desktop and Chromium sandbox support. Some Ubuntu systems may need an AppArmor profile."
+      launch: "Extract the ZIP and follow the launch instructions in the guide. Requires a graphical desktop and Chromium sandbox support. Some Ubuntu systems may need an AppArmor profile."
     }
   };
   const versions = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
@@ -39,6 +39,7 @@
   const selectedDownload = document.getElementById("selected-download");
   const downloadDetails = document.getElementById("download-details");
   const selectedInstall = document.getElementById("selected-install");
+  const selectedInstallGuide = document.getElementById("selected-install-guide");
   const selectedChecksum = document.getElementById("selected-checksum");
   const optIn = document.getElementById("download-opt-in");
   const releaseButton = document.getElementById("approved-download");
@@ -239,6 +240,14 @@
     selectedChecksum.textContent = download?.sha256 || "";
     selectedInstall.textContent = "";
     selectedInstall.hidden = true;
+    if (selectedInstallGuide) {
+      selectedInstallGuide.hidden = !download?.desktop;
+      if (download?.desktop) {
+        const revision = download.review.toRevision.pathname.split("/").pop();
+        selectedInstallGuide.firstElementChild.href =
+          download.review.repository.href.replace(/\/$/, "") + "/tree/" + revision + "/desktop";
+      }
+    }
     if (declineButton) declineButton.hidden = !download;
     optIn.checked = false;
     releaseButton.removeAttribute("href");

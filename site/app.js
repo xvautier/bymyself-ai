@@ -48,6 +48,8 @@
   const osChoiceLabel = document.getElementById("os-choice-label");
   const platformList = document.getElementById("platform-list");
   const platformFallback = document.getElementById("platform-fallback");
+  const updateHistory = document.getElementById("update-history");
+  const updateHistoryFallback = document.getElementById("update-history-fallback");
 
   const source = document.getElementById("source-link");
   const initialPrompt = prompt.textContent.trim();
@@ -306,6 +308,22 @@
     }
   }
 
+  function renderUpdateHistory() {
+    if (!updateHistory || !updateHistoryFallback) return;
+    const ordered = [...reviews.values()].sort((a, b) => b.version.localeCompare(a.version, "en", { numeric: true }));
+    updateHistory.replaceChildren(...ordered.map(review => {
+      const item = document.createElement("li");
+      const link = document.createElement("a");
+      link.href = review.repository.href.replace(/\/$/, "") + "/releases/tag/v" + review.version;
+      link.textContent = "v" + review.version;
+      link.setAttribute("aria-label", "v" + review.version + " on GitHub");
+      item.append(link);
+      return item;
+    }));
+    updateHistory.hidden = ordered.length === 0;
+    updateHistoryFallback.hidden = ordered.length > 0;
+  }
+
   function renderManifest(manifest) {
     const current = reviewData(manifest.review);
     if (current) reviews.set(current.version, current);
@@ -313,6 +331,7 @@
       const review = reviewData(entry);
       if (review?.version === version) reviews.set(version, review);
     }
+    renderUpdateHistory();
     defaultReview = current && reviews.get(current.version);
     if (defaultReview) source.href = defaultReview.toRevision.href;
     for (const row of document.querySelectorAll("[data-platform]")) {

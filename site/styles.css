@@ -551,6 +551,10 @@ summary {
   font-size: .94rem;
 }
 
+#intro-how-it-works p + p {
+  margin-top: .28rem;
+}
+
 .text-link {
   display: inline-block;
   margin-top: .72rem;
@@ -559,6 +563,32 @@ summary {
 
 .update-details {
   margin-top: .7rem;
+}
+
+.release-history {
+  margin-top: .9rem;
+}
+
+.release-history h3 {
+  margin: 0 0 .3rem;
+  font: 700 1rem/1.25 var(--mono);
+}
+
+#update-history {
+  border-block: 1px solid var(--rule);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#update-history li + li {
+  border-top: 1px solid var(--rule);
+}
+
+#update-history a {
+  display: inline-block;
+  padding-block: .24rem;
+  font-size: .9rem;
 }
 
 @media (max-width: 46rem) {

@@ -25,21 +25,20 @@ Run the following acceptance checks on an Apple Silicon Mac and an Intel Mac bef
 8. Use **Full Import** to select two local fixture folders containing mixed supported transcripts and text. Confirm the automatic parser keeps only the supported records from your selection. Repeat the import to check for duplicate records. Stop a larger import before it completes and confirm that the interrupted batch leaves the previously saved vault intact.
 9. In **Prepare to Share**, select synthetic records with example contact details and source paths. Review and edit the suggested text and listing. Check that changing either file’s contents clears prior approval. Export both files and confirm that `listing.json` contains the preview and seller-approval terms, while `data.json` contains only the reviewed records. Verify the draft is created locally while offline.
 10. With the network disconnected, open **Local Inference** in a fresh test vault and verify it starts off. Choose **Enable Local Inference** and check that the full-screen HTML map reflects tagging as it runs. Pan, zoom, and open a record to verify the saved conversation’s complete text and paging. Pause, verify tagging progress holds, and resume. Stop a run before it saves, then complete a fresh run and reopen the encrypted vault to verify the saved tags. Lock the vault to clear the open map.
-11. Create a project whose description matches one group of synthetic records. Run local inference, inspect its project group in the graph, and verify the token total equals the per-record input counts in **Inference Log**. Edit the description and repeat the match. Verify a record with no matching tags still appears in the log and completed history survives locking and reopening the vault.
+11. Create a project whose description matches synthetic conversations spread across map pages. Run local inference, open the project in the map, and verify that its evidence shows all matching conversations, contributing terms, and saved messages. Remove a match, add a conversation from **All conversations**, and verify that your decisions survive a description edit, tagging run, and vault reopen. Return a conversation to the model's decision. Check that a project with zero matches is still selectable. Verify the **Inference Log** token total equals the per-record counts and completed history survives locking and reopening the vault.
 
 ## Prepare a public release
 
-Prerequisites are the owner’s exact Ko-fi or Buy Me a Coffee creator URL, a matching Developer ID Application identity with its private key in Keychain, a working notarytool Keychain profile, and an approved public source and download location.
+Prerequisites are a matching Developer ID Application identity with its private key in Keychain, a working notarytool Keychain profile, and an approved public source and download location.
 
 For one-time tips, Ko-fi Free has no monthly charge or platform fee. Turn off Standard mode in **Settings → Payment**. PayPal or Stripe still charges for processing. [Ko-fi fee details](https://help.ko-fi.com/hc/en-us/articles/360002506494-Does-Ko-fi-take-a-fee)
 
 If no notary profile exists, use `xcrun notarytool store-credentials bymyself-ai` locally. Enter the Apple Developer account and credential at the local prompt. Then run `security find-identity -v -p codesigning` and `xcrun notarytool history --keychain-profile "$BYMYSELF_NOTARY_PROFILE"`. Stop before release signing if either credential is unavailable.
 
-Export `BYMYSELF_SIGNING_IDENTITY`, `BYMYSELF_DONATION_URL`, and `BYMYSELF_NOTARY_PROFILE` with the approved values, then run from the repository:
+Export `BYMYSELF_SIGNING_IDENTITY` and `BYMYSELF_NOTARY_PROFILE` with the approved values. If the owner provides a Ko-fi or Buy Me a Coffee creator URL, set `BYMYSELF_DONATION_URL` to show the coffee button. Run the following from the release checkout.
 
 ```sh
 : "${BYMYSELF_SIGNING_IDENTITY:?Developer ID Application identity required}"
-: "${BYMYSELF_DONATION_URL:?Ko-fi or Buy Me a Coffee creator URL required}"
 : "${BYMYSELF_NOTARY_PROFILE:?Notary Keychain profile required}"
 scripts/build-app
 scripts/verify-app

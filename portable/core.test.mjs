@@ -31,6 +31,7 @@ test("encrypts the native v1 vault layout and rejects wrong passwords and tamper
   data.recordTags = { fixture: ["Engineering"] };
   data.projects = [{ id: sourceID, name: "Project fixture", description: "Offline project description" }];
   data.recordProjects = { fixture: [sourceID] };
+  data.projectEvidenceOverrides = { [sourceID]: { [sourceID + ":path:sample.txt"]: false } };
   data.inferenceEvents = [{
     id: "02ad77a0-231b-420d-9f3e-b2522106c34b", recordID: "fixture", timestamp: 1700000000125,
     inputTokens: 3, tags: ["Engineering"], projectNames: ["Project fixture"],
@@ -106,6 +107,64 @@ test("map conversation pages keep complete messages from the selected source and
   const final = normalized(inference.conversation(records, records[0], 2));
   assert.deepEqual(final.messages, [{ role: "user", text: "Message 31" }]);
   assert.match(inference.conversation(records, records[0], 3).error, /unavailable/);
+});
+
+test("project evidence spans map pages and manual decisions follow a conversation across retagging", () => {
+  const otherSource = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const project = { id: otherSource.toUpperCase(), name: "Lunar Telescope", description: "Lunar telescope observing" };
+  const otherProject = { ...project, id: sourceID, name: "Independent project" };
+  const record = (index, changes = {}) => ({
+    id: String(index), sourceID, sourceName: "Synthetic archive", relativePath: "private/thread-" + index + ".jsonl",
+    role: "user", text: "Unrelated conversation " + index, ...changes,
+  });
+  const records = Array.from({ length: 260 }, (_, index) => record(index));
+  records[1] = record(1, { relativePath: records[0].relativePath, role: "assistant", text: "A résumé on the lunar telescope" });
+  records[3] = record(3, { sourceID: otherSource, relativePath: records[0].relativePath });
+  records[4] = record(4, { relativePath: "" });
+  records[5] = record(5, { relativePath: "" });
+  const assigned = [1, ...Array.from({ length: 13 }, (_, index) => 241 + index)];
+  for (const index of assigned.slice(1)) records[index].text = "Lunar telescope observing";
+  let data = {
+    projects: [project, otherProject], records,
+    recordProjects: Object.fromEntries(assigned.map(index => [String(index), [otherSource, sourceID]])),
+  };
+  const evidence = (page = 0, mode = "matched", query = "") => inference.projectEvidence(data, project, page, mode, query);
+  const first = evidence().rows[0];
+  assert.equal(evidence().totalMatches, 14);
+  assert.equal(evidence().totalConversations, 259);
+  assert.equal(evidence().rows.length, 12);
+  assert.equal(evidence(1).rows[1].recordIndex, 253);
+  assert.equal(first.title, "thread-0.jsonl");
+  assert.equal(first.messageCount, 2);
+  assert.deepEqual(normalized(first.reasons), ["lunar", "telescope"]);
+  assert.ok(first.score > 0);
+  assert.equal(evidence(0, "all", "resume").rows[0].recordIndex, 0);
+  assert.equal(inference.conversation(records, records[4], 0).totalMessages, 1);
+  assert.deepEqual(normalized(inference.snapshot(records, {}, 0, false, data.projects, data.recordProjects)
+    .records[0].tags), ["Project: Lunar Telescope", "Project: Independent project"]);
+
+  data = inference.withEvidenceDecision(data, project, records[1], "exclude");
+  assert.equal(evidence().totalMatches, 13);
+  const excluded = evidence(0, "all", "resume").rows[0];
+  assert.equal(excluded.origin, "excluded");
+  assert.equal(excluded.matched, false);
+  assert.equal(evidence(0, "all", "thread-0.jsonl").rows[1].origin, "unmatched");
+  data = inference.withEvidenceDecision(data, project, records[4], "include");
+  assert.equal(evidence().rows[0].origin, "included");
+  assert.equal(evidence().rows[0].recordIndex, 4);
+  assert.equal(evidence(0, "all", "conversation 5").rows[0].origin, "unmatched");
+
+  data = { ...data, projects: [{ ...project, description: "New wording" }, otherProject], recordProjects: {} };
+  assert.equal(evidence().totalMatches, 1);
+  data = { ...data, recordProjects: { "0": [project.id, otherProject.id] } };
+  const map = () => inference.snapshot(records, {}, 0, false, data.projects, data.recordProjects, data.projectEvidenceOverrides);
+  assert.deepEqual(normalized(map().records[0].tags), ["Project: Independent project"]);
+  assert.deepEqual(normalized(map().records[4].tags), ["Project: Lunar Telescope"]);
+  data = inference.withEvidenceDecision(data, project, records[0], "automatic");
+  assert.equal(evidence().totalMatches, 2);
+  data = inference.withEvidenceDecision(data, project, records[0], "exclude");
+  data = inference.withEvidenceDecision(data, project, records[4], "automatic");
+  assert.equal(map().labels.find(label => label.name === "Project: Lunar Telescope").count, 0);
 });
 
 test("imports the selected conversation text and skips metadata and tools", () => {
@@ -366,6 +425,20 @@ test("map browsing and share drafts clear decrypted content when the vault locks
       ],
     },
   });
+  const projectRequest = {
+    type: "bymyself-inference-project-request", requestID: "evidence-1", name: "Fixture Project",
+    page: 0, mode: "matched", query: "",
+  };
+  const projectResponse = () => posted.filter(message => message.type === "bymyself-inference-project").at(-1)?.project;
+  window.dispatch("message", { source: {}, data: projectRequest });
+  assert.equal(projectResponse(), undefined);
+  window.dispatch("message", { source: frame, data: projectRequest });
+  assert.equal(projectResponse().canEdit, false);
+  const edit = {
+    ...projectRequest, type: "bymyself-inference-project-edit", requestID: "evidence-edit", recordIndex: 1, action: "exclude",
+  };
+  await window.dispatch("message", { source: frame, data: edit });
+  assert.match(projectResponse().error, /before changing evidence/);
 
   pause.dispatch("click");
   await new Promise(resolve => setImmediate(resolve));
@@ -375,9 +448,25 @@ test("map browsing and share drafts clear decrypted content when the vault locks
   assert.equal(map().taggedRecords, 50);
   assert.equal(map().isTagging, false);
   assert.equal(element("inference-state").textContent, "Local inference is on.");
+  await window.dispatch("message", { source: frame, data: edit });
+  assert.equal(projectResponse().canEdit, true);
+  assert.equal(projectResponse().totalMatches, 48);
+  assert.ok(!map().records[1].tags.includes("Project: Fixture Project"));
+  assert.ok(!map().records[2].tags.includes("Project: Fixture Project"));
+  const browse = { ...projectRequest, mode: "all", query: "Private text 3" };
+  window.dispatch("message", { source: frame, data: browse });
+  assert.equal(projectResponse().rows[0].origin, "excluded");
+  window.dispatch("message", { source: frame, data: {
+    ...projectRequest, type: "bymyself-inference-project-conversation-request", recordIndex: 1,
+  } });
+  assert.equal(posted.at(-1).conversation.totalMessages, 2);
+  await window.dispatch("message", { source: frame, data: { ...edit, action: "include" } });
+  assert.equal(projectResponse().totalMatches, 49);
+  assert.equal(projectResponse().rows[1].origin, "included");
   element("close-inference-map").dispatch("click");
   const closedCount = posted.length;
   window.dispatch("message", { source: frame, data: request });
+  window.dispatch("message", { source: frame, data: projectRequest });
   assert.equal(posted.length, closedCount);
   element("dataset-tab").dispatch("click");
 

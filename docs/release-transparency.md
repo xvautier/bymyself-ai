@@ -49,12 +49,15 @@ Use a clean source checkout at the full commit SHA used to build the artifacts. 
 
 Complete the build, signing, and platform acceptance checks before marking any download as available. On macOS, run the [signing and notarization checks](release-app.md). Record the checks actually performed and the platform and architecture they cover. Add a plain-language explanation for each change, why it was made, and what it changes for the user. Use synthetic test data in any public evidence.
 
-Create a release input JSON file outside the source checkout. Fill every field with specific details for the release. A field can describe a check that found no change and name the evidence that supports it.
+Write the release input JSON with specific details for the release. See the [0.2.0 example](releases/0.2.0.json). Keep the generated outputs outside the clean source checkout.
 
 ```json
 {
   "summary": [
     "Closing the vault clears the search box and hides the last open result."
+  ],
+  "reviewQuestions": [
+    "Trace the code that clears the search field on lock. Which data stays in the encrypted vault?"
   ],
   "changes": [
     {
@@ -81,6 +84,8 @@ Create a release input JSON file outside the source checkout. Fill every field w
 ```
 
 Run the generator from the project workspace with the release checkout and locally verified artifacts. Use new paths for the draft outputs. Omit `--base` only for the initial release. Repeat `--asset` for every platform in this release. Each file URL must use the exact version and filename on `https://bymyself.ai` or the official GitHub release.
+
+To prepare notes and the copyable prompt while app builds are still being verified, use `--review-only` without app asset arguments. The generated files are review drafts. Generate them again with verified assets before publishing the release manifest.
 
 ```bash
 set -euo pipefail
@@ -128,7 +133,7 @@ Include only platform and browser combinations that passed verification. To atta
 scripts/release-review "${release_args[@]}"
 ```
 
-Expect a release notes draft and a static manifest. The generator checks local Git revisions, affected file paths, exact release URLs, the version sequence, and SHA-256 of the provided artifacts. Public links and platform signatures must be verified outside the generator. Stop if any source SHA, stated test, signature, download, or digest is in doubt.
+Expect a release notes draft and a static manifest. Both include the optional release-specific review questions. The generated release notes include a prompt that readers can copy from GitHub. The generator checks local Git revisions, affected file paths, exact release URLs, the version sequence, and SHA-256 of the provided artifacts. Public links and platform signatures must be verified outside the generator. Stop if any source SHA, stated test, signature, download, or digest is in doubt.
 
 ## Publish and verify
 

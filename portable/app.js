@@ -22,11 +22,13 @@
   let sharingDraft = null;
   let inferenceRun = null;
   let mapPage = 0;
+  let mapPresentation = 0;
   let mapFullscreen = false;
   let workspaceTab = "dataset";
   let editingProject = null;
   let inferenceLogPage = 0;
   let heldInferenceEvents = [];
+  const projectMembershipCache = new WeakMap();
   const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
   function status(message, error = false, gate = false) {
@@ -132,8 +134,8 @@
     const data = session?.data;
     const projects = localInference.projectList(data);
     const counts = new Map();
-    for (const record of data?.records ?? []) {
-      for (const id of projectIDsForRecord(record, data)) counts.set(id, (counts.get(id) ?? 0) + 1);
+    for (const ids of projectMembership(data).values()) {
+      for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1);
     }
     const cards = projects.map(project => {
       const item = document.createElement("li");
@@ -144,7 +146,7 @@
       const count = document.createElement("p");
       count.className = "hint";
       const matches = counts.get(project.id) ?? 0;
-      count.textContent = matches.toLocaleString() + (matches === 1 ? " matched record" : " matched records");
+      count.textContent = matches.toLocaleString() + (matches === 1 ? " matched conversation" : " matched conversations");
       const edit = document.createElement("button");
       edit.type = "button";
       edit.textContent = "Edit";
@@ -201,15 +203,19 @@
     }
   }
 
-  function projectIDsForRecord(record, data = session?.data) {
-    const assignments = data?.recordProjects;
-    return assignments && Object.hasOwn(assignments, record.id) && Array.isArray(assignments[record.id])
-      ? assignments[record.id] : [];
+  function projectMembership(data) {
+    if (!data) return new Map();
+    if (!projectMembershipCache.has(data)) {
+      projectMembershipCache.set(data, localInference.projectMembership(data.records,
+        localInference.projectList(data), data.recordProjects, data.projectEvidenceOverrides));
+    }
+    return projectMembershipCache.get(data);
   }
 
   function projectNamesForRecord(record, names = new Map(localInference.projectList(session?.data)
     .map(project => [project.id, project.name]))) {
-    return projectIDsForRecord(record).map(id => names.get(id)).filter(Boolean);
+    const projects = projectMembership(session?.data).get(localInference.conversationKey(record)) ?? [];
+    return Array.from(projects, id => names.get(id)).filter(Boolean);
   }
 
   function renderInferenceMap() {
@@ -222,23 +228,24 @@
     byId("inference-map-next").disabled = mapPage === lastPage;
     const run = inferenceRun?.canceled ? null : inferenceRun;
     const snapshot = localInference.snapshot(records, run?.tags ?? recordTags ?? {}, mapPage, run !== null,
-      localInference.projectList(session.data), run?.recordProjects ?? session.data.recordProjects ?? {});
+      localInference.projectList(session.data), run?.recordProjects ?? session.data.recordProjects ?? {},
+      session.data.projectEvidenceOverrides);
     snapshot.isPaused = run?.paused === true;
+    snapshot.canEditProjectEvidence = !busy;
     byId("inference-map-frame").contentWindow?.postMessage({ type: "bymyself-inference-map", snapshot }, "*");
   }
 
-  function openMapConversation(event) {
-    const target = byId("inference-map-frame").contentWindow;
-    if (!session || !byId("inference-dialog").open || !target || event.source !== target) return;
-    const request = event.data;
-    if (request?.type !== "bymyself-inference-conversation-request") return;
+  function openMapConversation(target, request) {
     const { requestID, recordIndex, pageStart, page } = request;
-    const validID = typeof requestID === "string" && requestID.length > 0 && requestID.length <= 128;
     const start = mapPage * localInference.pageSize;
-    if (!validID || !Number.isSafeInteger(recordIndex) || recordIndex < 0 || recordIndex >= localInference.pageSize ||
-        pageStart !== start + 1 || !Number.isSafeInteger(page) || page < 0) return;
-    const records = session.data.records;
-    const record = records[start + recordIndex];
+    if (!Number.isSafeInteger(recordIndex) || recordIndex < 0 || recordIndex >= localInference.pageSize ||
+        pageStart !== start + 1) return;
+    sendMapConversation(target, requestID, start + recordIndex, page);
+  }
+
+  function sendMapConversation(target, requestID, recordIndex, page) {
+    const { records } = session.data;
+    const record = records[recordIndex];
     if (!record) return;
     const conversation = localInference.conversation(records, record, page);
     target.postMessage({
@@ -247,23 +254,94 @@
     }, "*");
   }
 
+  function replyMapProject(target, request, project, error) {
+    const { requestID, name, page, mode, query } = request;
+    const run = inferenceRun?.canceled ? null : inferenceRun;
+    const evidence = project ? localInference.projectEvidence(session.data, project, page, mode, query,
+      run?.recordProjects ?? session.data.recordProjects) : { name };
+    target.postMessage({
+      type: "bymyself-inference-project",
+      project: { ...evidence, requestID, canEdit: !busy, error },
+    }, "*");
+  }
+
+  async function editMapEvidence(target, request, project) {
+    if (busy) {
+      replyMapProject(target, request, project, "Finish or stop local tagging before changing evidence.");
+      return;
+    }
+    const { recordIndex, action } = request;
+    const { data, key, salt } = session;
+    const record = data.records[recordIndex];
+    if (!record || !["include", "exclude", "automatic"].includes(action)) return;
+
+    const active = generation;
+    const presentation = mapPresentation;
+    setBusy(true);
+    let error;
+    try {
+      const next = localInference.withEvidenceDecision(data, project, record, action);
+      const encrypted = await vaultCore.sealVault(next, key, salt, reader);
+      if (active !== generation) return;
+      session = { ...session, data: next, encrypted };
+      status("Project evidence updated. Save the encrypted vault to keep the change.");
+    } catch {
+      error = "The evidence change could not be saved. Try again.";
+    } finally {
+      if (active === generation) {
+        setBusy(false);
+        if (!error) {
+          renderLibrary();
+          renderProjects();
+        }
+        renderInferenceMap();
+        if (byId("inference-dialog").open && presentation === mapPresentation) {
+          replyMapProject(target, request, project, error);
+        }
+      }
+    }
+  }
+
+  function handleMapMessage(event) {
+    const target = byId("inference-map-frame").contentWindow;
+    if (!session || !byId("inference-dialog").open || !target || event.source !== target) return;
+    const request = event.data;
+    const { type, requestID, page, name, recordIndex, mode, query } = request ?? {};
+    if (typeof requestID !== "string" || !requestID.length || requestID.length > 128 ||
+        !Number.isSafeInteger(page) || page < 0) return;
+    if (type === "bymyself-inference-conversation-request") return openMapConversation(target, request);
+    const isEdit = type === "bymyself-inference-project-edit";
+    const isReader = type === "bymyself-inference-project-conversation-request";
+    if (!isEdit && !isReader && type !== "bymyself-inference-project-request") return;
+    if (typeof name !== "string" || !name.length || name.length > 55) return;
+    if ((isEdit || isReader) && (!Number.isSafeInteger(recordIndex) || recordIndex < 0)) return;
+    const project = localInference.projectList(session.data).find(project => project.name === name);
+    if (isReader) return project && sendMapConversation(target, requestID, recordIndex, page);
+    if ((mode !== "matched" && mode !== "all") || typeof query !== "string" || query.length > 120) return;
+    if (!project) return replyMapProject(target, request, null, "This project is unavailable.");
+    if (isEdit) return editMapEvidence(target, request, project);
+    replyMapProject(target, request, project);
+  }
+
   function openInferenceMap() {
     const dialog = byId("inference-dialog");
     if (!session || dialog.open) return;
     const active = generation;
+    const presentation = ++mapPresentation;
     const request = document.fullscreenElement ? undefined : document.documentElement.requestFullscreen?.();
     mapPage = 0;
     byId("inference-progress").textContent = "";
     byId("inference-map-frame").srcdoc = localInference.mapDocument();
     dialog.showModal();
     request?.then(() => {
-      if (active === generation && dialog.open) mapFullscreen = true;
+      if (active === generation && presentation === mapPresentation && dialog.open) mapFullscreen = true;
       else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     }).catch(() => {});
     renderInferenceMap();
   }
 
   function clearInferenceMap() {
+    mapPresentation += 1;
     byId("inference-map-frame").removeAttribute("srcdoc");
     byId("inference-progress").textContent = "";
     if (mapFullscreen && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
@@ -1068,5 +1146,5 @@
   });
   window.addEventListener("dragover", event => event.preventDefault());
   window.addEventListener("drop", event => event.preventDefault());
-  window.addEventListener("message", openMapConversation);
+  window.addEventListener("message", handleMapMessage);
 })();

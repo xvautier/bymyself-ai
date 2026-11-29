@@ -69,13 +69,15 @@ Inference starts off. You can stop a run, turn it off, or tag new records from t
 
 Drag to pan the map and use the wheel or zoom controls to move closer. Select a record to read the saved conversation it came from. The graph updates as tagging runs. **Pause** holds your place, and **Resume** picks up where you stopped. Your records and tagging stay on the device.
 
-Use the minimap to jump around the graph and **Discover** to follow topics that appear together. Projects have their own markers.
+Use the minimap to jump around the graph and **Discover** to follow topics that appear together. Select a project marker to open its evidence panel.
 
 ## Projects and inference history
 
-Create a project with a name and short description in **Projects**. Run local inference to suggest matching records. Editing a description clears its existing matches so the next pass can use the new context. Topic tags remain available while you rematch.
+Create a project with a name and short description in **Projects**. Run local inference to suggest matches. The project's map panel lists matching conversations across the vault and shows which terms contributed to each suggested match. Open a conversation to read its saved messages.
 
-**Inference Log** shows each completed record evaluation, its timestamp, the input token count, and its tag and project results. Input tokens are occurrences of the terms the bundled classifier processes after its input limit and stop-word filtering. Project definitions, assignments, and history stay in the encrypted vault.
+Use **All conversations** in the evidence panel to search your vault and add missing evidence. Remove a match there or from the matching list. Each decision applies to the whole conversation and survives edits to the project description and later tagging runs. You can return a conversation to the model's decision at any time.
+
+**Inference Log** shows each completed record evaluation, its timestamp, the input token count, and its tag and project results. Input tokens are occurrences of the terms the bundled classifier processes after its input limit and stop-word filtering. Project definitions, assignments, manual decisions, and history stay in the encrypted vault.
 
 ## Privacy
 

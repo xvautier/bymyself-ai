@@ -159,6 +159,7 @@ final class DatasetModel: ObservableObject {
     func remove(_ source: ScanSource) {
         update("Source and its imported interactions removed from the vault.") { contents in
             contents.sources.removeAll { $0.id == source.id }
+            ProjectEvidence.removeDecisions(forSource: source.id, in: &contents)
             for record in contents.records where record.sourceID == source.id {
                 contents.recordTags?.removeValue(forKey: record.id)
                 contents.recordProjects?.removeValue(forKey: record.id)
@@ -199,6 +200,44 @@ final class DatasetModel: ObservableObject {
         update("Project removed.") { contents in
             contents.projects?.removeAll { $0.id == id }
             contents.recordProjects = nil
+            ProjectEvidence.removeDecisions(forProject: id, in: &contents)
+        }
+    }
+
+    func setProjectEvidence(
+        _ decision: Bool?, projectID: UUID, recordIndex: Int, record: InteractionRecord,
+        completion: @escaping @MainActor (String?) -> Void
+    ) {
+        guard var contents, contents.records.indices.contains(recordIndex),
+              contents.records[recordIndex].id == record.id,
+              ProjectEvidence.conversationKey(for: contents.records[recordIndex]) == ProjectEvidence.conversationKey(for: record),
+              contents.projects?.contains(where: { $0.id == projectID }) == true else {
+            completion("This project or conversation is no longer available.")
+            return
+        }
+        guard !busy else {
+            completion("Finish the current vault operation before changing evidence.")
+            return
+        }
+        guard ProjectEvidence.setDecision(decision, projectID: projectID,
+                                          record: contents.records[recordIndex], in: &contents) else {
+            completion(nil)
+            return
+        }
+
+        let updated = contents
+        run { generation in
+            do {
+                try await self.storage.save(updated, generation: generation)
+            } catch {
+                if self.generation == generation {
+                    completion("The change could not be saved to your vault.")
+                }
+                throw error
+            }
+            guard self.generation == generation else { return }
+            self.contents = updated
+            completion(nil)
         }
     }
 
@@ -211,14 +250,16 @@ final class DatasetModel: ObservableObject {
 
     func inferenceMapTags(in contents: VaultContents) -> [String: [String]] {
         var labels = localInferenceWorkingTags ?? contents.recordTags ?? [:]
-        let assignments = localInferenceWorkingProjects ?? contents.recordProjects ?? [:]
+        let assignments = ProjectEvidence.effectiveProjectAssignments(
+            in: contents, inferredAssignments: localInferenceWorkingProjects
+        )
         let names = Dictionary(
             (contents.projects ?? []).map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first }
         )
         for (recordID, projects) in assignments {
             let projectLabels = projects.compactMap { names[$0].map { "Project: " + $0 } }
             if !projectLabels.isEmpty {
-                labels[recordID, default: []].append(contentsOf: projectLabels)
+                labels[recordID] = projectLabels + (labels[recordID] ?? [])
             }
         }
         return labels

@@ -86,6 +86,10 @@ def notes_from(path, paths):
     effects = {area: prose(content["effects"][area]) for area in AREAS}
     installation = {key: prose(content["installation"][key]) for key in ("requirements", "rollback")}
     verification = list_of(content["verification"], prose)
+    questions = content.get("reviewQuestions", [])
+    if not isinstance(questions, list):
+        raise ValueError("Review questions must be a list of prompts that refer to public material.")
+    questions = [prose(question) for question in questions]
 
     def change(item):
         files = list_of(item["paths"], prose)
@@ -94,7 +98,7 @@ def notes_from(path, paths):
         return {key: prose(item[key]) for key in ("title", "reason", "effect")} | {"paths": files}
 
     changes = list_of(content["changes"], change)
-    return summary, effects, installation, verification, changes
+    return summary, effects, installation, verification, changes, questions
 
 
 def verify_portable(source_tree, artifact):
@@ -164,7 +168,7 @@ def downloads_from(assets, portable, source_tree, version, github):
     return downloads
 
 
-def updated_manifest(original, version, base, head, github, summary, downloads):
+def updated_manifest(original, version, base, head, github, summary, downloads, questions):
     previous = original.get("review") or {}
     previous_version = previous.get("version")
     history = dict(original.get("reviews", {}))
@@ -186,6 +190,8 @@ def updated_manifest(original, version, base, head, github, summary, downloads):
         "version": version,
         "summary": summary,
     }
+    if questions:
+        review["reviewQuestions"] = questions
     history[version] = review
     platforms.update(downloads)
     for item in platforms.values():
@@ -212,9 +218,27 @@ def markdown(version, review, downloads, summary, effects, installation, verific
     lines += ["", "## Review the public source", "",
               f"- [Release source at its exact commit]({review['toRevision']})"]
     if review["comparison"]:
-        lines += [f"- [Full comparison between release commits]({review['comparison']})",
-                  f"- [Previous release source at its exact commit]({review['fromRevision']})"]
+        lines += [f"- [Full comparison between build commits]({review['comparison']})",
+                  f"- [Earlier build source at its exact commit]({review['fromRevision']})"]
+    prompt = [
+        f"I’m deciding whether to download BYMYSELF.ai {version}. Explain it like I’m five, then give me a short technical review.",
+        "",
+        "Use only these public links.",
+        review["releaseNotes"],
+        review["toRevision"],
+    ]
+    if review["comparison"]:
+        prompt += [review["fromRevision"], review["comparison"]]
+    else:
+        prompt += ["This is the first public release. Review the pinned source as the baseline for future releases."]
+    prompt += ["", *review.get("reviewQuestions", []), "",
+               "Check file access, storage, encryption, network access, dependencies, and whether the app can check for or install updates on its own. Cite the file paths and lines that support your findings.",
+               "Explain what I gain by opting in and what might affect my current vault. Separate source evidence from claims about the downloadable build. List anything you could not verify. Keep my vault, messages, passphrase, and private files out of the review."]
+    fence = "`" * max(3, 1 + max((len(run) for run in re.findall(r"`+", "\n".join(prompt))), default=0))
+    lines += ["", "## Copy this prompt to your AI for ELI5", "", fence + "text", *prompt, fence]
     lines += ["", "## Downloads and SHA-256", ""]
+    if not downloads:
+        lines.append("This draft is for source review. Download links require verified release builds.")
     if any(asset.get("distribution") == "portable" for asset in downloads.values()):
         lines += [
             f"For a portable download, extract the ZIP if needed and open `{PORTABLE_HTML}` locally.",
@@ -243,12 +267,18 @@ def main():
     parser.add_argument("--manifest", required=True, type=Path, help="Current website release index.")
     parser.add_argument("--manifest-output", required=True, type=Path)
     parser.add_argument("--notes-output", required=True, type=Path)
-    parser.add_argument("--asset", required=True, action="append", nargs=3, metavar=("PLATFORM", "FILE", "URL"))
+    parser.add_argument("--asset", default=[], action="append", nargs=3, metavar=("PLATFORM", "FILE", "URL"))
     parser.add_argument("--portable", action="append", default=[], choices=tuple(PLATFORMS),
                         help="Mark the matching platform asset as a local browser app.")
+    parser.add_argument("--review-only", action="store_true",
+                        help="Draft copyable source review material before a binary is ready. Do not promote this manifest.")
     args = parser.parse_args()
 
     version_parts(args.version)
+    if args.review_only and (args.asset or args.portable):
+        raise ValueError("A source review draft cannot advertise app downloads.")
+    if not args.review_only and not args.asset:
+        raise ValueError("Provide verified app assets or explicitly request a source review draft.")
     if not REPOSITORY.fullmatch(args.repository) or args.repository.endswith(".git"):
         raise ValueError("Specify a GitHub repository as OWNER/REPO.")
     if args.manifest_output.resolve() == args.notes_output.resolve():
@@ -259,11 +289,11 @@ def main():
 
     github = f"https://github.com/{args.repository}"
     paths = source_paths(args.source_tree, args.base, args.head)
-    summary, effects, installation, verification, changes = notes_from(args.notes, paths)
+    summary, effects, installation, verification, changes, questions = notes_from(args.notes, paths)
     downloads = downloads_from(args.asset, set(args.portable), args.source_tree, args.version, github)
     manifest, review = updated_manifest(
         json.loads(args.manifest.read_text(encoding="utf-8")),
-        args.version, args.base, args.head, github, summary, downloads,
+        args.version, args.base, args.head, github, summary, downloads, questions,
     )
     with args.manifest_output.open("x", encoding="utf-8") as output:
         output.write(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")

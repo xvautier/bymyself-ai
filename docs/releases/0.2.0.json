@@ -1,0 +1,65 @@
+{
+  "summary": [
+    "Click a project in the Data Map to see its matching conversations across your vault. Open one to read its original saved messages and see which terms helped the model match it.",
+    "Add missing conversations, remove a false match, or return a conversation to the model’s decision. Your choices stay in your encrypted vault and take priority when you tag again.",
+    "The redesigned map uses a forest-green grid, bright project markers, and a light evidence panel. Projects with no matches remain visible so you can start adding evidence."
+  ],
+  "changes": [
+    {
+      "title": "See why the model matched a conversation",
+      "reason": "A project can span hundreds of saved conversations. The graph shows a portion of the vault at a time.",
+      "effect": "The project panel searches and pages through the vault’s saved conversations. Each model match shows the words it shared with the project and, when available, a similarity score. Select the conversation title to read its saved messages.",
+      "paths": [
+        "Sources/BYMYSELFCore/ProjectEvidence.swift",
+        "Sources/BYMYSELFCore/LocalTagger.swift",
+        "Sources/BYMYSELFCore/InferenceMapDocument.swift",
+        "Sources/BYMYSELFApp/InferenceMapView.swift",
+        "portable/inference.js"
+      ]
+    },
+    {
+      "title": "Correct the project yourself",
+      "reason": "You know which conversations belong in your work. The model can miss evidence or suggest irrelevant conversations.",
+      "effect": "Add or remove an entire saved conversation from a project, or choose Use model decision to undo your edit. Adding or removing evidence affects only that project. Your manual decisions survive retagging and changes to the project description.",
+      "paths": [
+        "Sources/BYMYSELFCore/ProjectEvidence.swift",
+        "Sources/BYMYSELFCore/Vault.swift",
+        "Sources/BYMYSELFApp/DatasetModel.swift",
+        "Tests/BYMYSELFCoreTests/ProjectEvidenceTests.swift",
+        "portable/app.js",
+        "portable/core.test.mjs"
+      ]
+    },
+    {
+      "title": "Make projects easier to find in the map",
+      "reason": "Project markers and evidence need to be easy to recognize while you move and zoom around a large graph.",
+      "effect": "Project markers stand out on the grid. The evidence panel keeps the match explanation next to the conversation, and the project list gives you a keyboard-accessible way in.",
+      "paths": [
+        "Sources/BYMYSELFCore/Resources/InferenceMap.html",
+        "Sources/BYMYSELFApp/InferenceMapView.swift",
+        "portable/app.css"
+      ]
+    }
+  ],
+  "reviewQuestions": [
+    "Show where the Data Map finds project evidence across all saved conversations. Which words or scores can explain a model match, and what can you infer from them?",
+    "Trace Add evidence, Remove evidence, and Use model decision. Check where each decision is kept, whether it survives retagging and project edits, and what happens to the original saved messages.",
+    "Describe the visual changes to the map and its keyboard controls. Check whether opening a project, reading a conversation, or changing evidence can make a network request or widen the app’s file access."
+  ],
+  "effects": {
+    "network": "The native app bundles its classifier and map and ships without network entitlements. The portable app runs from disk and its content security policy blocks network requests. The public release page reads a same-site release manifest to present a download you can choose.",
+    "permissions": "Project evidence uses messages already in your unlocked vault. Native import requests read-only access to the folders you choose. The portable file reads what you select in your browser, which controls file access and saving.",
+    "localData": "Existing version 1 vaults open with the same passphrase. Evidence choices are an optional field in the same encrypted index.html. The portable app asks you to save that encrypted file to retain changes on disk.",
+    "dependencies": "Project evidence uses the bundled classifier and existing Swift and browser APIs. The map styles and code ship with the app. Python 3 builds the portable file and Node runs its tests."
+  },
+  "installation": {
+    "requirements": "The native app supports macOS 14 or later. Its universal archive contains Apple Silicon and Intel binaries. Use the published SHA-256 to verify the download before opening the ZIP. The portable edition requires a browser with Web Crypto for local files.",
+    "rollback": "You can skip this release and keep working offline on a compatible computer. Before replacing an earlier build, keep a copy of that build and a separate encrypted backup of your vault. Reopen the backup to return to its earlier state."
+  },
+  "verification": [
+    "Thirty Swift tests passed on Apple Silicon, including encrypted vault compatibility, conversation grouping, match explanations, and evidence decisions across retagging.",
+    "Ten Node tests passed on macOS, including portable encryption, project evidence across map pages, and the local HTML content security policy.",
+    "An isolated WebKit test on macOS verified the native bridge, all three evidence actions, and persistence after locking and reopening a synthetic vault.",
+    "Chromium on macOS passed the portable project evidence workflow with synthetic data, including pagination, the saved conversation, manual edits, and the encrypted save. The app made zero HTTP or HTTPS requests in that test."
+  ]
+}

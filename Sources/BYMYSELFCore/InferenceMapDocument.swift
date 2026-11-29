@@ -21,15 +21,17 @@ public struct InferenceMapSnapshot: Encodable, Sendable {
     private let pageEnd: Int
     private let isTagging: Bool
     private let isPaused: Bool
+    private let canEditProjectEvidence: Bool
     private let labels: [LabelCount]
     private let records: [RecordSummary]
 
     public init(
         records: [InteractionRecord], tags: [String: [String]], isTagging: Bool,
-        page: Int, isPaused: Bool = false
+        page: Int, isPaused: Bool = false, projects: [LocalProject] = [], canEditProjectEvidence: Bool = false
     ) {
         let range = Self.pageRange(recordCount: records.count, page: page)
-        var counts: [String: Int] = [:]
+        let projectLabels = Set(projects.map { "Project: " + $0.name })
+        var counts = Dictionary(uniqueKeysWithValues: projectLabels.map { ($0, 0) })
         var tagged = 0
         var summaries: [RecordSummary] = []
         summaries.reserveCapacity(range.count)
@@ -40,14 +42,15 @@ public struct InferenceMapSnapshot: Encodable, Sendable {
             for value in tags[record.id] ?? [] {
                 let label = String(value.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
                 guard !label.isEmpty, seen.insert(label).inserted else { continue }
-                accepted.append(label)
-                if accepted.count == 8 { break }
+                if accepted.count < 8 {
+                    accepted.append(label)
+                    counts[label, default: 0] += 1
+                } else if projectLabels.contains(label) {
+                    counts[label, default: 0] += 1
+                }
             }
             if !accepted.isEmpty {
                 tagged += 1
-                for label in accepted {
-                    counts[label, default: 0] += 1
-                }
             }
             if range.contains(index) {
                 summaries.append(RecordSummary(
@@ -65,9 +68,13 @@ public struct InferenceMapSnapshot: Encodable, Sendable {
         pageEnd = range.upperBound
         self.isTagging = isTagging
         self.isPaused = isPaused
-        labels = counts.sorted { first, second in
+        self.canEditProjectEvidence = canEditProjectEvidence
+        let sorted = counts.sorted { first, second in
             first.value == second.value ? first.key < second.key : first.value > second.value
-        }.prefix(48).map { LabelCount(name: $0.key, count: $0.value) }
+        }
+        let topics = sorted.filter { !projectLabels.contains($0.key) }.prefix(48)
+        let knownProjects = sorted.filter { projectLabels.contains($0.key) }
+        labels = (topics + knownProjects).map { LabelCount(name: $0.key, count: $0.value) }
         self.records = summaries
     }
 
@@ -104,10 +111,15 @@ public struct InferenceMapConversation: Encodable, Sendable {
         recordIndex: Int, page: Int, requestID: String
     ) {
         let range = InferenceMapSnapshot.pageRange(recordCount: records.count, page: mapPage)
-        guard pageStart == range.lowerBound + 1, (0..<range.count).contains(recordIndex),
+        guard pageStart == range.lowerBound + 1, (0..<range.count).contains(recordIndex) else { return nil }
+        self.init(records: records, absoluteRecordIndex: range.lowerBound + recordIndex, page: page, requestID: requestID)
+    }
+
+    public init?(records: [InteractionRecord], absoluteRecordIndex: Int, page: Int, requestID: String) {
+        guard records.indices.contains(absoluteRecordIndex),
               page >= 0, !requestID.isEmpty, requestID.utf8.count <= 64 else { return nil }
 
-        let selected = records[range.lowerBound + recordIndex]
+        let selected = records[absoluteRecordIndex]
         let conversation = selected.relativePath.isEmpty ? [selected] : records.filter {
             $0.sourceID == selected.sourceID && $0.relativePath == selected.relativePath
         }
@@ -126,9 +138,8 @@ public struct InferenceMapConversation: Encodable, Sendable {
         pages.append(start..<conversation.count)
         guard pages.indices.contains(page) else { return nil }
 
-        let name = selected.sourceName.trimmingCharacters(in: .whitespacesAndNewlines)
         self.requestID = requestID
-        title = name.isEmpty ? "Saved conversation" : String(name.prefix(96))
+        title = ProjectEvidence.conversationTitle(for: selected)
         self.page = page
         totalPages = pages.count
         totalMessages = conversation.count

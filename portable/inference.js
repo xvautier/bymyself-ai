@@ -85,19 +85,24 @@ const localInference = (() => {
     });
   }
 
+  function projectSimilarity(weights, norm, project) {
+    let dot = 0;
+    let matches = 0;
+    for (const [word, weight] of weights) {
+      if (!project.vector.has(word)) continue;
+      dot += weight * project.vector.get(word);
+      matches += 1;
+    }
+    return { matches, score: norm ? Math.min(1, dot / (norm * project.norm)) : 0 };
+  }
+
   function scoreProjects(terms, projects) {
     if (!terms.size || !projects.length) return [];
     const weights = projectWeights(terms);
     const norm = Math.sqrt([...terms.values()].reduce((sum, count) => sum + count, 0));
-    const candidates = projects.flatMap(({ id, index, vector, norm: projectNorm }) => {
-      let dot = 0;
-      let matches = 0;
-      for (const [word, weight] of weights) {
-        if (!vector.has(word)) continue;
-        dot += weight * vector.get(word);
-        matches += 1;
-      }
-      const score = dot / (norm * projectNorm);
+    const candidates = projects.flatMap(project => {
+      const { matches, score } = projectSimilarity(weights, norm, project);
+      const { id, index, vector } = project;
       return matches >= Math.min(2, vector.size) && score >= .20 ? [{ id, index, score }] : [];
     }).sort((first, second) => second.score - first.score || first.index - second.index);
     const best = candidates[0]?.score ?? 0;
@@ -117,17 +122,173 @@ const localInference = (() => {
       typeof project.description === "string") : [];
   }
 
+  const conversationCache = new WeakMap();
+  const canonicalID = id => typeof id === "string" ? id.toLowerCase() : "";
+  const ownValue = (object, key) => object && Object.hasOwn(object, key) ? object[key] : undefined;
+  const conversationKey = record => canonicalID(record.sourceID) +
+    (record.relativePath ? ":path:" + record.relativePath : ":record:" + record.id);
+
+  function indexedConversations(records) {
+    if (conversationCache.has(records)) return conversationCache.get(records);
+    const conversations = new Map();
+    for (const [index, record] of records.entries()) {
+      const key = conversationKey(record);
+      if (!conversations.has(key)) conversations.set(key, { key, index, records: [] });
+      conversations.get(key).records.push(record);
+    }
+    conversationCache.set(records, conversations);
+    return conversations;
+  }
+
+  function inferredIDs(recordProjects, record) {
+    const ids = ownValue(recordProjects, record.id);
+    return Array.isArray(ids) ? ids : [];
+  }
+
+  function projectMembership(records, projects, recordProjects, overrides) {
+    const membership = new Map();
+    if (!projects.length) return membership;
+    const byID = new Map(projects.map(project => [canonicalID(project.id), project.id]));
+    const conversations = indexedConversations(records);
+    for (const { key, records: messages } of conversations.values()) {
+      const inferred = new Set();
+      for (const record of messages) {
+        for (const id of inferredIDs(recordProjects, record)) {
+          if (byID.has(canonicalID(id))) inferred.add(byID.get(canonicalID(id)));
+        }
+      }
+      if (inferred.size) membership.set(key, inferred);
+    }
+    for (const [keyID, originalID] of byID) {
+      for (const [key, decision] of Object.entries(ownValue(overrides, keyID) ?? {})) {
+        if (decision === true && conversations.has(key)) {
+          if (!membership.has(key)) membership.set(key, new Set());
+          membership.get(key).add(originalID);
+        } else if (decision === false && membership.has(key)) {
+          const ids = membership.get(key);
+          ids.delete(originalID);
+          if (!ids.size) membership.delete(key);
+        }
+      }
+    }
+    const order = new Map(projects.map((project, index) => [project.id, index]));
+    for (const [key, ids] of membership) {
+      membership.set(key, [...ids].sort((first, second) => order.get(first) - order.get(second)));
+    }
+    return membership;
+  }
+
+  function withEvidenceDecision(data, project, record, action) {
+    const overrides = { ...data.projectEvidenceOverrides };
+    const id = canonicalID(project.id);
+    const decisions = { ...ownValue(overrides, id) };
+    const key = conversationKey(record);
+    if (action === "automatic") delete decisions[key];
+    else decisions[key] = action === "include";
+    if (Object.keys(decisions).length) overrides[id] = decisions;
+    else delete overrides[id];
+    return { ...data, projectEvidenceOverrides: overrides };
+  }
+
+  const folded = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
+  const titleFor = record => record.relativePath.split(/[\\/]/).filter(Boolean).at(-1)?.trim() ||
+    record.sourceName.trim() || "Saved conversation";
+
+  function excerpt(text, limit) {
+    let end = 0;
+    let count = 0;
+    for (const character of text) {
+      if (count === limit) return text.slice(0, end) + "…";
+      end += character.length;
+      count += 1;
+    }
+    return text;
+  }
+
+  function conversationPreview(text) {
+    const limit = 280;
+    let preview = "";
+    let count = 0;
+    let space = false;
+    for (const character of text) {
+      if (/\s/u.test(character)) {
+        space = count > 0;
+        continue;
+      }
+      if (space && count < limit) {
+        preview += " ";
+        count += 1;
+      }
+      if (count === limit) return preview + "…";
+      preview += character;
+      count += 1;
+      space = false;
+    }
+    return preview;
+  }
+
+  function projectEvidence(data, project, page, mode, query, recordProjects = data.recordProjects) {
+    const size = 12;
+    const id = canonicalID(project.id);
+    const decisions = ownValue(data.projectEvidenceOverrides, id);
+    const search = folded(query.trim().slice(0, 120));
+    const conversations = indexedConversations(data.records);
+    let totalMatches = 0;
+    const found = [];
+    for (const conversation of conversations.values()) {
+      const { key, records } = conversation;
+      const decision = ownValue(decisions, key);
+      const modelMatch = records.find(record => inferredIDs(recordProjects, record)
+        .some(projectID => canonicalID(projectID) === id));
+      const matched = decision === true || (decision !== false && Boolean(modelMatch));
+      if (matched) totalMatches += 1;
+      if (mode === "matched" && !matched) continue;
+      const first = records[0];
+      if (search && !folded(titleFor(first)).includes(search) && !folded(first.sourceName).includes(search) &&
+          !records.some(record => folded(record.text).includes(search))) continue;
+      found.push({ ...conversation, decision, modelMatch, matched });
+    }
+    const totalPages = Math.max(1, Math.ceil(found.length / size));
+    page = Math.min(page, totalPages - 1);
+    const [vector] = projectVectors([project]);
+    const rows = found.slice(page * size, (page + 1) * size).map(({ index, records, decision, modelMatch, matched }) => {
+      const sample = (decision == null && modelMatch) || records.find(record => record.role.toLowerCase() === "user") || records[0];
+      const row = {
+        recordIndex: index, title: excerpt(titleFor(records[0]), 96), source: excerpt(records[0].sourceName.trim(), 96),
+        preview: conversationPreview(sample.text),
+        messageCount: records.length, matched, reasons: [],
+        origin: decision === true ? "included" : decision === false ? "excluded" : modelMatch ? "inferred" : "unmatched",
+      };
+      if (row.origin === "inferred" && vector) {
+        const { terms } = countTerms(modelMatch.text, model.stopWords, settings());
+        const weights = projectWeights(terms);
+        const norm = Math.sqrt([...terms.values()].reduce((sum, count) => sum + count, 0));
+        row.reasons = weights.filter(([word]) => vector.vector.has(word))
+          .sort(([first, a], [second, b]) => b * vector.vector.get(second) - a * vector.vector.get(first))
+          .slice(0, 6).map(([word]) => excerpt(word, 48));
+        if (norm && row.reasons.length) row.score = projectSimilarity(weights, norm, vector).score;
+      }
+      return row;
+    });
+    return {
+      name: project.name, description: project.description, totalMatches, totalConversations: conversations.size,
+      filteredCount: found.length, page, totalPages, rows,
+    };
+  }
+
   const pageSize = 240;
-  function snapshot(records, tags, page, isTagging, projects = [], recordProjects = {}) {
+  function snapshot(records, tags, page, isTagging, projects = [], recordProjects = {}, overrides) {
     const projectLabels = new Map(projects.map(project => [project.id, "Project: " + project.name]));
     const names = [...new Set([...settings().classes.map(item => item.label), ...projectLabels.values()])];
     const counts = new Map(names.map(name => [name, 0]));
+    const projectNames = new Set(projectLabels.values());
+    const membership = projectMembership(records, projects, recordProjects, overrides);
     function tagsForRecord(record) {
       const values = Object.hasOwn(tags, record.id) ? tags[record.id] : null;
-      const assignments = Object.hasOwn(recordProjects, record.id) ? recordProjects[record.id] : null;
+      const projects = membership.get(conversationKey(record)) ?? [];
       return [...new Set([
         ...(Array.isArray(values) ? values.filter(tag => counts.has(tag)) : []),
-        ...(Array.isArray(assignments) ? assignments.map(id => projectLabels.get(id)).filter(Boolean) : []),
+        ...Array.from(projects, id => projectLabels.get(id)),
       ])];
     }
     let taggedRecords = 0;
@@ -144,7 +305,7 @@ const localInference = (() => {
       pageStart: end ? start + 1 : 0,
       pageEnd: end,
       isTagging,
-      labels: names.filter(name => counts.get(name)).map(name => ({ name, count: counts.get(name) })),
+      labels: names.filter(name => counts.get(name) || projectNames.has(name)).map(name => ({ name, count: counts.get(name) })),
       records: records.slice(start, end).map(record => ({
         text: record.text.slice(0, 560),
         source: record.sourceName.slice(0, 120),
@@ -157,14 +318,14 @@ const localInference = (() => {
   function conversation(records, selected, page) {
     const messagesPerPage = 30;
     const bytesPerPage = 256 * 1024;
-    const title = selected.relativePath.split(/[\\/]/).at(-1) || selected.sourceName;
+    const title = titleFor(selected);
     const messages = [];
     let totalMessages = 0;
     let currentPage = 0;
     let pageMessages = 0;
     let pageBytes = 0;
-    for (const record of records) {
-      if (record.sourceID !== selected.sourceID || record.relativePath !== selected.relativePath) continue;
+    const thread = indexedConversations(records).get(conversationKey(selected))?.records ?? [];
+    for (const record of thread) {
       const { role, text } = record;
       const bytes = text.length > bytesPerPage
         ? bytesPerPage + 1
@@ -186,6 +347,7 @@ const localInference = (() => {
 
   return {
     tagsFor: text => evaluate(text).tags, evaluate, projectVectors, projectList, snapshot, conversation, pageSize,
+    conversationKey, projectMembership, projectEvidence, withEvidenceDecision,
     instruction: () => settings().instruction,
     mapDocument: () => vaultCore.decode.decode(vaultCore.fromBase64("{{MAP_DOCUMENT}}")),
   };

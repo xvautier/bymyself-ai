@@ -12,13 +12,13 @@ struct ProjectsTab: View {
     @State private var confirmRemoval = false
 
     private var projects: [LocalProject] { contents.projects ?? [] }
-    private var assignments: [String: [UUID]] {
-        model.localInferenceWorkingProjects ?? contents.recordProjects ?? [:]
-    }
     private var selectedProject: LocalProject? { projects.first { $0.id == selectedProjectID } }
 
     var body: some View {
-        let projectCounts = counts
+        let assignments = ProjectEvidence.effectiveProjectAssignments(
+            in: contents, inferredAssignments: model.localInferenceWorkingProjects
+        )
+        let projectCounts = counts(for: assignments)
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -62,7 +62,7 @@ struct ProjectsTab: View {
                     .frame(minWidth: 180, idealWidth: 225)
 
                     if let selectedProject {
-                        details(for: selectedProject)
+                        details(for: selectedProject, assignments: assignments)
                             .frame(minWidth: 390, maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
@@ -95,18 +95,19 @@ struct ProjectsTab: View {
         }
     }
 
-    private var counts: [UUID: Int] {
-        var result: [UUID: Int] = [:]
+    private func counts(for assignments: [String: [UUID]]) -> [UUID: Int] {
+        var conversations: [UUID: Set<String>] = [:]
         for record in contents.records {
             for project in assignments[record.id] ?? [] {
-                result[project, default: 0] += 1
+                conversations[project, default: []].insert(ProjectEvidence.conversationKey(for: record))
             }
         }
-        return result
+        return conversations.mapValues(\.count)
     }
 
-    private func details(for project: LocalProject) -> some View {
+    private func details(for project: LocalProject, assignments: [String: [UUID]]) -> some View {
         let records = contents.records.filter { assignments[$0.id]?.contains(project.id) == true }
+        let conversations = Set(records.map { ProjectEvidence.conversationKey(for: $0) }).count
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -120,7 +121,7 @@ struct ProjectsTab: View {
                 Text(project.description)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
-                Text("Matched records · (records.count.formatted())")
+                Text("\(conversations.formatted()) matched conversations · \(records.count.formatted()) records")
                     .font(.callout.weight(.semibold))
                     .padding(.top, 4)
             }

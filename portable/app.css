@@ -253,8 +253,8 @@ footer { text-align: center; padding: 1.35rem 0; }
   flex-direction: column;
   overflow: hidden;
   border: 0;
-  background: var(--panel);
-  color: var(--ink);
+  background: #0d140e;
+  color: #f3f2e5;
 }
 .inference-map-controls {
   display: flex;
@@ -263,10 +263,18 @@ footer { text-align: center; padding: 1.35rem 0; }
   justify-content: space-between;
   gap: .45rem 1rem;
   padding: .65rem 1rem;
-  border-bottom: 1px solid var(--outline);
+  border-bottom: 1px solid #394b37;
 }
-.inference-map-controls h2, #inference-progress { margin: 0; }
-#inference-progress { color: var(--muted); }
+.inference-map-controls .inference-actions { margin: 0 0 0 auto; }
+.inference-map-controls button {
+  border: 1px solid #51624b;
+  background: #172117;
+  color: #f3f2e5;
+}
+.inference-map-controls button:focus-visible { outline-color: #deff77; }
+.inference-map-controls button:not(:disabled):hover { border-color: #deff77; }
+#close-inference-map { color: #deff77; }
+#inference-progress { margin: 0; color: #b4c3aa; }
 #inference-map-frame {
   flex: 1;
   width: 100%;

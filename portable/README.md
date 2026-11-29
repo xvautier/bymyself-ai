@@ -17,7 +17,9 @@ In **Interactions**, select **Spatial** to browse your vault as a three-dimensio
 
 In **Local Inference**, choose **Enable Local Inference** to tag the records you have opened. BYMYSELF.ai opens the data map in full screen when the browser allows it and adds tags as the local CPU model works. Drag to pan, use the zoom controls, or select a record to read the saved conversation. **Pause Tagging** keeps your current progress, and **Resume Tagging** continues from there. Stopping, closing the map, or locking the vault discards unfinished tag changes and keeps the completed evaluations in the log.
 
-Open **Projects** to create or edit a name and description. Choose **Tag and Match Records** in **Local Inference** to find related records. The map marks projects as separate groups. **Inference Log** lists completed evaluations and their input token counts. Save the encrypted vault to keep tags, projects, and history on disk.
+Open **Projects** to create or edit a name and description. Choose **Tag and Match Records** in **Local Inference** to find related conversations. Select a project in the map to see every matching conversation and the terms that contributed to each suggestion. You can open the saved messages, remove matches, or switch to **All conversations** to search for and add evidence yourself. Manual decisions take priority on later tagging runs, and you can return a conversation to the model's decision.
+
+**Inference Log** lists completed evaluations and their input token counts. Choose **Save encrypted vault** to keep your projects, evidence decisions, tags, and history on disk.
 
 Use **Prepare to share** to draft a listing for one-time bids, monthly access, or a question. Choose the exact records and edit their text after common identifier replacement. Review the public preview and the edited text before saving `listing.json` and `data.json` separately. The listing is the public-facing draft. The reviewed records are for people you approve. You can offer later updates and review each new version yourself. The browser saves these drafts as plain JSON on your device.
 

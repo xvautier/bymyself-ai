@@ -161,19 +161,18 @@
           <button id="inference-log-next" type="button">Next</button>
         </div>
       </section>
-      <dialog id="inference-dialog" aria-labelledby="inference-map-title">
+      <dialog id="inference-dialog" aria-label="Data Map">
         <header class="inference-map-controls">
-          <h2 id="inference-map-title">Data Map</h2>
           <p id="inference-progress" role="status"></p>
           <div class="inference-actions">
-            <button id="inference-map-previous" type="button">Previous</button>
-            <button id="inference-map-next" type="button">Next</button>
+            <button id="inference-map-previous" type="button" aria-label="Previous map page">Previous page</button>
+            <button id="inference-map-next" type="button" aria-label="Next map page">Next page</button>
             <button id="pause-inference" type="button" hidden>Pause Tagging</button>
             <button id="cancel-inference" type="button" hidden>Stop Tagging</button>
             <button id="close-inference-map" type="button">Close Map</button>
           </div>
         </header>
-        <iframe id="inference-map-frame" title="Tag graph" sandbox="allow-scripts"></iframe>
+        <iframe id="inference-map-frame" title="Local graph and project evidence" sandbox="allow-scripts"></iframe>
       </dialog>
       <dialog id="share-dialog" aria-labelledby="share-title">
         <div class="share-heading">

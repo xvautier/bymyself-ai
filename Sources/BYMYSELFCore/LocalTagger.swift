@@ -82,6 +82,21 @@ public struct LocalTagger: Sendable {
             inputTokens: terms.inputTokens
         )
     }
+
+    /// Describes the terms behind a saved match without assigning tags or projects.
+    func projectEvidenceReason(for text: String) -> (terms: [String], score: Double?) {
+        guard let model = Self.model, let project = projectProfiles.first else { return ([], nil) }
+        let counts = model.tokenize(text).counts
+        let terms = project.weights.compactMap { term, weight -> (String, Double)? in
+            guard let count = counts[term] else { return nil }
+            return (term, weight * sqrt(Double(count)))
+        }.sorted { first, second in
+            first.1 == second.1 ? first.0 < second.0 : first.1 > second.1
+        }.prefix(6).map { String($0.0.prefix(48)) }
+        guard !terms.isEmpty else { return ([], nil) }
+        let score = project.similarity(to: counts, length: sqrt(Double(counts.values.reduce(0, +)))).score
+        return (terms, min(score, 1))
+    }
 }
 
 private extension LocalTagger {
@@ -128,6 +143,17 @@ private extension LocalTagger {
             weights = counts.sorted { $0.key < $1.key }.map { ($0.key, sqrt(Double($0.value))) }
             length = sqrt(Double(counts.values.reduce(0, +)))
         }
+
+        func similarity(to counts: [String: Int], length evidenceLength: Double) -> (overlap: Int, score: Double) {
+            var overlap = 0
+            var dot: Double = 0
+            for (term, weight) in weights {
+                guard let count = counts[term] else { continue }
+                overlap += 1
+                dot += sqrt(Double(count)) * weight
+            }
+            return (overlap, dot / (evidenceLength * length))
+        }
     }
 
     func matchingProjects(_ counts: [String: Int]) -> [UUID] {
@@ -135,14 +161,7 @@ private extension LocalTagger {
         let evidenceLength = sqrt(Double(counts.values.reduce(0, +)))
         var scores: [(index: Int, score: Double)] = []
         for (index, project) in projectProfiles.enumerated() {
-            var overlap = 0
-            var dot: Double = 0
-            for (term, weight) in project.weights {
-                guard let count = counts[term] else { continue }
-                overlap += 1
-                dot += sqrt(Double(count)) * weight
-            }
-            let score = dot / (evidenceLength * project.length)
+            let (overlap, score) = project.similarity(to: counts, length: evidenceLength)
             if overlap >= min(2, project.weights.count), score >= 0.20 {
                 scores.append((index, score))
             }

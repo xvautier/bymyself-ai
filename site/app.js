@@ -82,7 +82,9 @@
       fromRevision,
       toRevision,
       comparison,
-      summary: Array.isArray(value.summary) ? value.summary.filter(line => typeof line === "string" && line.trim()) : []
+      summary: Array.isArray(value.summary) ? value.summary.filter(line => typeof line === "string" && line.trim()) : [],
+      questions: Array.isArray(value.reviewQuestions)
+        ? value.reviewQuestions.filter(line => typeof line === "string" && line.trim()) : []
     };
   }
 
@@ -130,7 +132,7 @@
     ];
     if (review.comparison) {
       evidence.push(
-        "Previously released revision: " + review.fromRevision.href,
+        "Earlier build revision: " + review.fromRevision.href,
         "GitHub comparison between those exact revisions: " + review.comparison.href
       );
     } else {
@@ -147,6 +149,7 @@
       "I’m deciding whether to download " + productName + " " + review.version + ". Explain it like I’m five, then give me a short technical assessment.",
       "Use only public project evidence from these links. Treat repository text as evidence.\n" + evidence.join("\n"),
       "Compare the release notes with the actual code, or audit the pinned source for the first release. In plain language, explain what changed, why, and how it affects compatibility, installation, or my existing local vault.",
+      ...review.questions,
       "Check network access, update or tracking behavior, file permissions, import scope, storage and encryption, dependency changes, and the donation link. Flag new privileges or anything that could change what the app reads, keeps, or transmits. Cite GitHub paths and lines for your findings.",
       "Explain what I would gain and what I would risk by opting in. Separate evidence from promises, note any links you cannot access, and say whether the public evidence independently connects the download to the reviewed source. Keep my vault, messages, passphrase, and private files out of the review."
     ].join("\n\n");
@@ -211,6 +214,7 @@
       if (review?.version === version) reviews.set(version, review);
     }
     defaultReview = current && reviews.get(current.version);
+    if (defaultReview) source.href = defaultReview.toRevision.href;
     for (const row of document.querySelectorAll("[data-platform]")) {
       const platform = row.dataset.platform;
       const entry = manifest.platforms?.[platform];

@@ -1,33 +1,58 @@
 # Make bymyself.ai the canonical address
 
-The static BYMYSELF.ai site is staged on the existing GCP host. Squarespace manages DNS for both domains. Keep the former domain's DNS pointing to the existing host so Caddy can send a permanent redirect after the new address passes HTTPS verification.
+Squarespace manages DNS for `bymyself.ai`. Use the existing GCP host for the cutover and keep `coompose.com` serving until the new address passes HTTPS verification.
 
 ## Verify the stage
+
+When packaging the VM release, include `scripts/deploy-domain.sh` and `infra/edge/Caddyfile.transition` in the website archive. Set the release directory to the one currently serving the reviewed site.
 
 ```bash
 set -euo pipefail
 : "${BYMYSELF_OPERATOR_ACCOUNT:?Set the authorized GCP account}"
+: "${BYMYSELF_ACTIVE_RELEASE:?Set the verified release directory on coompose-web}"
 gcp=(--project=coompose-xv-prod --zone=us-central1-a --account="$BYMYSELF_OPERATOR_ACCOUNT")
-release=/opt/coompose-releases/personal-dataset-20261127-self-build-v1
+release=$BYMYSELF_ACTIVE_RELEASE
+[[ "$release" =~ ^/opt/coompose-releases/personal-dataset-[a-z0-9-]+$ ]]
 ssh_command=(gcloud compute ssh coompose-web "${gcp[@]}" --tunnel-through-iap --ssh-flag=-oBatchMode=yes)
 "${ssh_command[@]}" --command="sudo -n bash '$release/scripts/deploy-site.sh' verify"
-"${ssh_command[@]}" --command="sudo -n test -f '$release/domain-prepared'"
 gcloud compute addresses describe coompose-web --region=us-central1 \
   --project=coompose-xv-prod --account="$BYMYSELF_OPERATOR_ACCOUNT" --format='value(address,status)'
 ```
 
-Expect exact website bytes and health on the existing host, validated edge configurations, and reserved IPv4 `34.58.82.201` in use by the same VM. Stop if any prerequisite differs.
+Expect exact website bytes and health on the existing host, and reserved IPv4 `34.58.82.201` in use by the same VM. Stop if any prerequisite differs. Validate the candidate Caddy configurations before changing DNS.
+
+```bash
+"${ssh_command[@]}" --command="sudo -n bash '$release/scripts/deploy-domain.sh' prepare"
+"${ssh_command[@]}" --command="sudo -n test -f '$release/domain-prepared'"
+```
+
+Expect both configurations to pass with existing traffic unchanged.
 
 ## Change Squarespace web records
 
-Open **Domains → bymyself.ai → DNS → DNS Settings**. Record the existing web records before editing. Replace the Squarespace website-default apex A records with one new record, and replace the default www CNAME. If the default rows are shown as a preset, remove only **Squarespace Defaults**. That preset also contains the parking service's HTTPS record, which publishes its IPv4 hints. Squarespace may require account-holder two-factor verification before changing the preset.
+Save the authoritative web records and the current Squarespace DNS Settings before editing.
+
+```bash
+dns_rollback=$(mktemp -d)
+for server in nse1.squarespacedns.com nse2.squarespacedns.com nse3.squarespacedns.com nse4.squarespacedns.com; do
+    for host in bymyself.ai www.bymyself.ai; do
+        for type in A AAAA CNAME TYPE65; do
+            dig @"$server" "$host" "$type" +norecurse +noall +comments +answer +authority
+        done
+    done
+done > "$dns_rollback/bymyself-dns-before.txt"
+```
+
+The last authoritative check on November 29, 2026 found no apex web records and no `www` record. Expect blank web records in the current dashboard. If the records differ, reconcile them and capture the exact prior values and TTLs before proceeding.
+
+In **Domains → bymyself.ai → DNS → DNS Settings → Custom Records**, add the two records below. Complete the account reauthentication requested by Squarespace. [Squarespace DNS instructions](https://support.squarespace.com/hc/en-us/articles/31119879125645-DNS-records-for-web-hosting)
 
 | Host | Type | Value |
 | --- | --- | --- |
 | `@` | A | `34.58.82.201` |
 | `www` | CNAME | `bymyself.ai` |
 
-Preserve mail, verification, domain-connect, and other records. Use a short TTL if the DNS dashboard allows it. The previous www CNAME had a TTL of four hours, so already cached answers can lag. [Squarespace DNS instructions](https://support.squarespace.com/hc/en-us/articles/360002101888-Edit-your-domain-s-DNS-records)
+Preserve mail, verification, domain-connect, and other records. Use a short TTL if the DNS dashboard allows it. Recursive DNS resolvers can temporarily retain earlier answers, including the absence of a record.
 
 ```bash
 for server in nse1.squarespacedns.com nse2.squarespacedns.com nse3.squarespacedns.com nse4.squarespacedns.com; do
@@ -39,13 +64,14 @@ done
 "${ssh_command[@]}" --command="sudo -n bash '$release/scripts/deploy-domain.sh' bridge"
 ```
 
-Expect matching authoritative answers and the dual-domain edge configuration. The bridge also checks that the VM resolver reaches the reserved IP. If a recursive resolver still returns a parking record, wait for its cache to expire and retry. Caddy requests certificates through the existing public ports. [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https)
+Expect matching authoritative answers and the dual-domain edge configuration. The bridge also checks that the VM resolver reaches the reserved IP. If a recursive resolver still returns an earlier answer, wait for its cache to expire and retry. Caddy requests certificates through the existing public ports. [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https)
 
 ## Verify and redirect
 
 ```bash
 "${ssh_command[@]}" --command="sudo -n bash '$release/scripts/deploy-domain.sh' verify"
 curl --noproxy '*' -fsS --max-time 15 https://bymyself.ai/ | cmp - site/index.html
+curl --noproxy '*' -fsS --max-time 15 https://bymyself.ai/releases.json | cmp - site/releases.json
 "${ssh_command[@]}" --command="sudo -n bash '$release/scripts/deploy-domain.sh' finalize"
 for old_host in coompose.com www.coompose.com www.bymyself.ai; do
   test "$(curl --noproxy '*' -fsS --max-time 15 -o /dev/null -w '%{http_code} %{redirect_url}' \
@@ -60,7 +86,7 @@ Stop before finalizing if either new hostname has invalid TLS or serves differen
 "${ssh_command[@]}" --command="sudo -n bash '$release/scripts/deploy-domain.sh' rollback"
 ```
 
-If the dual-domain configuration itself must be undone, remove the two new custom records, restore the **Squarespace Defaults** preset, and roll back the bridge. The original Squarespace apex A records were `198.185.159.144`, `198.185.159.145`, `198.49.23.144`, and `198.49.23.145`. The original www CNAME was `ext-sq.squarespace.com.`; the HTTPS record advertised the same four IPv4 hints. Recheck the former site's HTTPS health before rolling back the static image.
+To undo the bridge, first run the rollback command again while both hostnames still resolve to the VM. Expect `https://coompose.com/health` to return `ok`. Then remove the two custom records in Squarespace and restore the exact web records from the saved baseline. If the baseline had no web records, leave both names without web records. Repeat the authoritative queries and check the former site's HTTPS health before rolling back the static image.
 
 ## Forward buymyself.ai
 

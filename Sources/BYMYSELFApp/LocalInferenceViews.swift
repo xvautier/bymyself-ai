@@ -44,7 +44,7 @@ struct LocalInferenceTab: View {
             }
 
             if enabled || progress != nil {
-                InferenceMapView(records: contents.records, tags: tags,
+                InferenceMapView(model: model, records: contents.records, tags: tags, projects: contents.projects ?? [],
                                  isTagging: progress?.phase == .tagging || progress?.phase == .pausing,
                                  isPaused: progress?.phase == .paused)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -96,8 +96,10 @@ struct FullScreenInferenceMap: View {
                 Divider()
             }
             InferenceMapView(
+                model: model,
                 records: contents.records,
                 tags: model.inferenceMapTags(in: contents),
+                projects: contents.projects ?? [],
                 isTagging: model.localInferenceProgress?.phase == .tagging || model.localInferenceProgress?.phase == .pausing,
                 isPaused: model.localInferenceProgress?.phase == .paused
             )
@@ -111,7 +113,8 @@ struct FullScreenInferenceMap: View {
                     .padding(12)
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .environment(\.colorScheme, .dark)
+        .background(InferenceMapAppearance.background)
     }
 }
 

@@ -257,7 +257,7 @@ summary {
 }
 
 .platform-chooser summary, .prompt-preview summary, .release-summary summary,
-.download-details summary, .source-build summary, .update-details summary {
+.download-details summary, .source-build summary, .content-details summary {
   padding-block: .19rem;
   color: var(--blue);
   text-decoration: underline;
@@ -451,7 +451,7 @@ summary {
   height: 1.4rem;
 }
 
-.prompt-preview, .release-summary, .download-details, .update-details {
+.prompt-preview, .release-summary, .download-details, .content-details {
   font-size: .88rem;
 }
 
@@ -606,7 +606,7 @@ summary {
   font-size: .9rem;
 }
 
-.update-details {
+.content-details {
   margin-top: .7rem;
 }
 
@@ -648,13 +648,15 @@ summary {
 
   .site-tabs {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(min-content, 1fr)) max-content minmax(min-content, 1fr);
+    gap: .12rem;
   }
 
   .site-tabs a {
     min-height: 2.55rem;
-    padding: .32rem .18rem;
-    font-size: .83rem;
+    padding: .32rem .12rem;
+    font-size: clamp(.75rem, 3.3vw, .83rem);
+    text-wrap: balance;
   }
 
   .site-panel {

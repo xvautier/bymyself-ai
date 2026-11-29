@@ -305,10 +305,9 @@
     const download = platformRoute ? downloads.get(platformRoute[1]) : null;
     const exactDownload = download && download.review.version === platformRoute[2] ? download : null;
     const exactReview = exactDownload ? exactDownload.review : versionRoute && reviews.get(versionRoute[1]);
-    let tab = "download";
-    if (fragment === "#review" || platformRoute || versionRoute) tab = "review";
+    let tab = tabs.find(({ tab }) => tab.hash === fragment)?.name ?? "download";
+    if (platformRoute || versionRoute) tab = "review";
     else if (principleHashes.has(fragment)) tab = "principles";
-    else if (fragment === "#updates") tab = "updates";
 
     if (exactDownload) {
       setPrimaryDownload(exactDownload);

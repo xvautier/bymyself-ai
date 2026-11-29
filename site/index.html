@@ -28,6 +28,7 @@
       <a id="tab-download" role="tab" aria-selected="true" aria-controls="panel-download" href="#download">Download</a>
       <a id="tab-review" role="tab" aria-selected="false" aria-controls="panel-review" href="#review">Ask your AI</a>
       <a id="tab-principles" role="tab" aria-selected="false" aria-controls="panel-principles" href="#principles">How it works</a>
+      <a id="tab-why" role="tab" aria-selected="false" aria-controls="panel-why" href="#why">Why?</a>
       <a id="tab-updates" role="tab" aria-selected="false" aria-controls="panel-updates" href="#updates">Updates</a>
     </div>
 
@@ -295,6 +296,19 @@ Explain how to check the published downloads and whether build or signing eviden
         </div>
       </section>
 
+      <section class="site-panel shell" id="panel-why" role="tabpanel" aria-labelledby="tab-why" tabindex="0">
+        <article class="content-panel" id="why" aria-labelledby="why-title">
+          <h2 id="why-title">Your judgment is worth keeping.</h2>
+          <p>AI is making it cheaper to build things. I think what matters more now is the context you bring. You know which problem is worth solving, what the constraints are, and when to stand behind the result.</p>
+          <p>I built bymyself.ai so you can keep that context in a personal dataset. The questions you asked, the answers you challenged, and the reasons behind your decisions can travel with you from one project or job to the next.</p>
+          <details class="content-details">
+            <summary>What a personal dataset makes possible</summary>
+            <p>Today, it starts with the AI conversations you choose to keep. They stay in an encrypted vault on your computer.</p>
+            <p>Someday, you might choose to share a small part of that record. A prospective client could see how you reached a decision, or someone helping you solve a problem could start with the context you already have. You decide what leaves your computer.</p>
+          </details>
+        </article>
+      </section>
+
       <section class="site-panel shell" id="panel-updates" role="tabpanel" aria-labelledby="tab-updates" tabindex="0">
         <div class="content-panel updates" id="updates">
           <h2 id="updates-title">Each update is your choice.</h2>
@@ -305,7 +319,7 @@ Explain how to check the published downloads and whether build or signing eviden
             <ul id="update-history" role="list" hidden></ul>
             <p id="update-history-fallback"><a href="https://github.com/xvautier/bymyself-ai/releases" target="_blank" rel="noopener noreferrer">Browse all releases on GitHub</a></p>
           </section>
-          <details class="update-details">
+          <details class="content-details">
             <summary>Release and maintenance policy</summary>
             <p>For each release, I explain what changed, why I changed it, and what it means for your vault. I link to the exact source and code changes. Use the AI review prompt to help decide whether to install it.</p>
             <p>I build and maintain bymyself.ai on my own. You can read, use, or fork the public source under the MIT license. Only I publish changes to the official project.</p>

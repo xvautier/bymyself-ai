@@ -1,9 +1,10 @@
 {
   "platforms": {
     "macos": {
-      "status": "notarization-pending",
-      "url": null,
-      "version": null
+      "status": "available",
+      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.2.0/BYMYSELF.ai-macOS.zip",
+      "version": "0.2.0",
+      "sha256": "19b45da9fee5bab99f20137a42af41050dc8cc6135e7483e21ad4bfbde34fd18"
     },
     "windows": {
       "status": "unavailable",
@@ -17,13 +18,41 @@
     }
   },
   "review": {
-    "repository": null,
-    "releaseNotes": null,
-    "comparison": null,
-    "fromRevision": null,
-    "toRevision": null,
-    "version": null,
-    "summary": []
+    "repository": "https://github.com/xvautier/bymyself-ai",
+    "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.2.0",
+    "comparison": "https://github.com/xvautier/bymyself-ai/compare/735050426b5a6846dffed3f87bb3bdba3eb0734d...1aab92a635f6534ab969970d3a4656eae3599efe",
+    "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/735050426b5a6846dffed3f87bb3bdba3eb0734d",
+    "toRevision": "https://github.com/xvautier/bymyself-ai/tree/1aab92a635f6534ab969970d3a4656eae3599efe",
+    "version": "0.2.0",
+    "summary": [
+      "Click a project in the Data Map to see its matching conversations across your vault. Open one to read its original saved messages and see which terms helped the model match it.",
+      "Add missing conversations, remove a false match, or return a conversation to the model’s decision. Your choices stay in your encrypted vault and take priority when you tag again.",
+      "The redesigned map uses a forest-green grid, bright project markers, and a light evidence panel. Projects with no matches remain visible so you can start adding evidence."
+    ],
+    "reviewQuestions": [
+      "Show where the Data Map finds project evidence across all saved conversations. Which words or scores can explain a model match, and what can you infer from them?",
+      "Trace Add evidence, Remove evidence, and Use model decision. Check where each decision is kept, whether it survives retagging and project edits, and what happens to the original saved messages.",
+      "Describe the visual changes to the map and its keyboard controls. Check whether opening a project, reading a conversation, or changing evidence can make a network request or widen the app’s file access."
+    ]
   },
-  "reviews": {}
+  "reviews": {
+    "0.2.0": {
+      "repository": "https://github.com/xvautier/bymyself-ai",
+      "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.2.0",
+      "comparison": "https://github.com/xvautier/bymyself-ai/compare/735050426b5a6846dffed3f87bb3bdba3eb0734d...1aab92a635f6534ab969970d3a4656eae3599efe",
+      "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/735050426b5a6846dffed3f87bb3bdba3eb0734d",
+      "toRevision": "https://github.com/xvautier/bymyself-ai/tree/1aab92a635f6534ab969970d3a4656eae3599efe",
+      "version": "0.2.0",
+      "summary": [
+        "Click a project in the Data Map to see its matching conversations across your vault. Open one to read its original saved messages and see which terms helped the model match it.",
+        "Add missing conversations, remove a false match, or return a conversation to the model’s decision. Your choices stay in your encrypted vault and take priority when you tag again.",
+        "The redesigned map uses a forest-green grid, bright project markers, and a light evidence panel. Projects with no matches remain visible so you can start adding evidence."
+      ],
+      "reviewQuestions": [
+        "Show where the Data Map finds project evidence across all saved conversations. Which words or scores can explain a model match, and what can you infer from them?",
+        "Trace Add evidence, Remove evidence, and Use model decision. Check where each decision is kept, whether it survives retagging and project edits, and what happens to the original saved messages.",
+        "Describe the visual changes to the map and its keyboard controls. Check whether opening a project, reading a conversation, or changing evidence can make a network request or widen the app’s file access."
+      ]
+    }
+  }
 }

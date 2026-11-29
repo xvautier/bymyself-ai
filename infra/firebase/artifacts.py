@@ -26,6 +26,7 @@ RELEASE_ROUTE = re.compile(rf"/releases/{VERSION}/(?:{RELEASE_FILENAMES})(?:\.sh
 
 PUBLIC_SOURCE = {
     ".dockerignore",
+    ".github/workflows/desktop.yml",
     ".gitignore",
     "Caddyfile",
     "Caddyfile.site",
@@ -57,6 +58,10 @@ PUBLIC_SOURCE = {
     "Tests/BYMYSELFCoreTests/ShareDraftTests.swift",
     "Tests/BYMYSELFCoreTests/VaultTests.swift",
     "compose.yaml",
+    "desktop/README.md",
+    "desktop/main.cjs",
+    "desktop/package.json",
+    "desktop/package.py",
     "docs/deploy-site.md",
     "docs/domain-cutover.md",
     "docs/firebase-hosting.md",
@@ -64,6 +69,7 @@ PUBLIC_SOURCE = {
     "docs/release-transparency.md",
     "docs/releases/0.2.0.json",
     "docs/releases/0.2.1.json",
+    "docs/releases/0.3.0.json",
     "docs/retire-legacy-gcp.md",
     "infra/edge/Caddyfile.legacy",
     "infra/edge/Caddyfile.transition",

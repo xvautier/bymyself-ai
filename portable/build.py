@@ -16,11 +16,12 @@ def token(data):
     return base64.b64encode(hashlib.sha256(data.encode("utf-8")).digest()).decode("ascii")
 
 
-def build():
-    with (ROOT.parent / "packaging/Info.plist").open("rb") as metadata:
-        version = plistlib.load(metadata)["CFBundleShortVersionString"]
+def build(version=None, desktop=False):
+    if version is None:
+        with (ROOT.parent / "packaging/Info.plist").open("rb") as metadata:
+            version = plistlib.load(metadata)["CFBundleShortVersionString"]
     if not isinstance(version, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2}", version):
-        raise ValueError("CFBundleShortVersionString must contain three numeric parts.")
+        raise ValueError("The app version must contain three numeric parts.")
     resources = ROOT.parent / "Sources/BYMYSELFCore/Resources"
     reader = (resources / "Vault.html").read_bytes()
     map_document = (resources / "InferenceMap.html").read_text(encoding="utf-8")
@@ -43,11 +44,25 @@ def build():
     style = "\n" + css
     if "</script" in script.lower() or "</style" in style.lower():
         raise ValueError("Inline assets contain an unexpected closing tag.")
+    app_name = "BYMYSELF.ai" if desktop else "BYMYSELF.ai Portable"
+    unsupported = (
+        "BYMYSELF.ai could not open its local workspace."
+        if desktop else
+        "Save this app to your device, then open the file in a browser with local Web Crypto support."
+    )
+    footer = (
+        "BYMYSELF.ai runs locally. Your operating system controls screen sharing and folder access."
+        if desktop else
+        "This app runs from a local file. Your browser and operating system have their own network and screen-sharing settings."
+    )
     return (shell.replace("{{SCRIPT_HASH}}", token(script))
             .replace("{{STYLE_HASH}}", token(style))
             .replace("{{MAP_SCRIPT_HASH}}", map_assets["script"])
             .replace("{{MAP_STYLE_HASH}}", map_assets["style"])
             .replace("{{VERSION}}", version)
+            .replace("{{APP_NAME}}", app_name)
+            .replace("{{UNSUPPORTED_MESSAGE}}", unsupported)
+            .replace("{{OFFLINE_FOOTER}}", footer)
             .replace("{{SCRIPT}}", script)
             .replace("{{STYLE}}", style))
 
@@ -55,8 +70,10 @@ def build():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path, help="New path for BYMYSELF.ai.html")
+    parser.add_argument("--version", help="Override the displayed version when packaging a desktop release")
+    parser.add_argument("--desktop", action="store_true", help="Use the standalone desktop app labels")
     args = parser.parse_args()
-    document = build()
+    document = build(args.version, args.desktop)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x", encoding="utf-8", newline="\n") as output:
         output.write(document)

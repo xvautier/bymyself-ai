@@ -1,0 +1,39 @@
+{
+  "summary": [
+    "BYMYSELF.ai now has standalone desktop downloads for Windows 11 x64 and Ubuntu 24.04 x64. Extract the ZIP and launch the included application.",
+    "The desktop builds include their runtime and the local classifier. Create or open an encrypted vault, import the transcript files you choose, and enable local inference whenever you want to use it.",
+    "The website shows platform requirements, what to expect at launch, and the exact source and checksum before you opt in to download."
+  ],
+  "changes": [
+    {
+      "title": "Open your vault in a Windows or Linux desktop app",
+      "reason": "The local dataset should be available as a standalone app on your desktop.",
+      "effect": "The downloads bundle the shared interface and classifier with a local Electron runtime. You choose which files to import and where to save the encrypted vault.",
+      "paths": ["desktop/main.cjs", "desktop/package.py", "desktop/README.md", ".github/workflows/desktop.yml"]
+    },
+    {
+      "title": "Choose your platform before downloading",
+      "reason": "Compatibility and launch requirements can differ between platforms.",
+      "effect": "Each desktop download has its own launch instructions and a release review with the exact archive checksum. The website asks you to opt in before revealing the download.",
+      "paths": ["site/index.html", "site/app.js"]
+    }
+  ],
+  "reviewQuestions": [
+    "Check what the Windows and Linux packages bundle and what their operating systems provide. How does each desktop edition launch without a browser or model download?",
+    "Trace network request blocking, the sandboxed renderer, file selection, and encrypted vault saving. Can either desktop build fetch content or updates in normal use?",
+    "Check that local inference starts off and that the website still asks for download consent before showing the asset link. Distinguish source evidence from platform and signing claims."
+  ],
+  "effects": {
+    "network": "The desktop app loads its bundled interface and denies renderer network requests and navigation to external pages. Local inference uses the included classifier. The release website hosts the opt-in links.",
+    "permissions": "You select the transcript files and the vault location through desktop dialogs. The Windows and Linux editions use Electron’s sandboxed renderer. Their operating-system controls for files and screen recording depend on the platform.",
+    "localData": "Open and save the same passphrase-protected vault format used by the portable and macOS editions. Inference starts off in fresh vaults. Use Save encrypted vault to persist your changes.",
+    "dependencies": "The downloads include the Electron 45.5.0 runtime and classifier. Windows uses its system libraries. Ubuntu requires a graphical desktop, standard desktop libraries, and support for Chromium’s sandbox."
+  },
+  "installation": {
+    "requirements": "Use Windows 11 x64 or Ubuntu 24.04 x64. Compare the ZIP checksum with the published value. Extract the full Windows ZIP and run BYMYSELF.exe. Windows may show a publisher warning for this unsigned build. On Linux, extract the ZIP with executable permissions intact and run BYMYSELF in the extracted folder. Some Ubuntu configurations may require an AppArmor profile for Chromium’s sandbox.",
+    "rollback": "To go back to a previous build, keep its application files and an encrypted vault backup. Open the saved index.html manually when switching versions. The website keeps the macOS download for version 0.2.1 available."
+  },
+  "verification": [
+    "See the published release verification for the exact runner operating systems, archive checksums, and offline workflow checks used for these downloads."
+  ]
+}

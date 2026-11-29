@@ -4,6 +4,16 @@
   const productName = "BYMYSELF.ai";
   const projectOrigin = new URL(document.querySelector('link[rel="canonical"]').href).origin;
   const names = { macos: "macOS", windows: "Windows", linux: "Linux" };
+  const desktopPlatforms = {
+    windows: {
+      system: "Windows 11 x64",
+      launch: "Extract the ZIP and run BYMYSELF.exe. Windows may show a publisher warning for this unsigned build."
+    },
+    linux: {
+      system: "Ubuntu 24.04 x64",
+      launch: "Extract the ZIP and run BYMYSELF from the extracted folder. Requires a graphical desktop and Chromium sandbox support. Some Ubuntu systems may need an AppArmor profile."
+    }
+  };
   const versions = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
   const revisions = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
   const checksum = /^[a-f0-9]{64}$/;
@@ -185,6 +195,9 @@
       if (download.distribution === "portable") {
         selectedDownload.textContent += ". This portable file opens in your browser. Native operating-system safeguards differ.";
       }
+      if (download.desktop) {
+        selectedDownload.textContent += " · " + download.desktop.system + ". " + download.desktop.launch;
+      }
       releaseButton.textContent = "Download for " + names[download.platform];
     }
   }
@@ -229,14 +242,22 @@
       if (!["available", "ready"].includes(entry.status)) continue;
       const review = reviews.get(entry.version);
       const url = review && artifactUrl(entry.url, review);
-      if (!review || !url || typeof entry.sha256 !== "string" || !checksum.test(entry.sha256)) {
+      const desktop = entry.distribution === "desktop" ? desktopPlatforms[platform] : null;
+      const validDesktop = entry.distribution !== "desktop" || (desktop && entry.architecture === "x64" && url?.endsWith(".zip"));
+      if (!review || !url || !validDesktop || typeof entry.sha256 !== "string" || !checksum.test(entry.sha256)) {
         status.textContent = "Public download awaiting review.";
         continue;
       }
-      downloads.set(platform, { platform, review, url, sha256: entry.sha256, distribution: entry.distribution });
-      status.textContent = entry.distribution === "portable"
-        ? "Version " + review.version + " · portable browser app"
-        : "Version " + review.version;
+      downloads.set(platform, { platform, review, url, sha256: entry.sha256, distribution: entry.distribution, desktop });
+      status.textContent = "Version " + review.version;
+      if (entry.distribution === "portable") status.textContent += " · portable browser app";
+      if (desktop) {
+        status.textContent += " · " + desktop.system;
+        const note = row.querySelector("[data-desktop-note]");
+        note.textContent = desktop.launch;
+        note.hidden = false;
+        action.textContent = "Review and download";
+      }
       action.href = "#download-" + platform + "-" + review.version;
       action.hidden = false;
     }

@@ -1,0 +1,104 @@
+name: Build and verify desktop editions
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.label }} x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows
+            platform: windows
+            runner: windows-2025
+          - label: Linux
+            platform: linux
+            runner: ubuntu-24.04
+    env:
+      DESKTOP_ARCHIVE: out/BYMYSELF.ai-${{ matrix.label }}-x64.zip
+      DESKTOP_PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Package the reviewed source and bundled runtime
+        shell: bash
+        run: |
+          mkdir -p out
+          python desktop/package.py --platform "$DESKTOP_PLATFORM" --output "$DESKTOP_ARCHIVE"
+
+      - name: Run the extracted Windows package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP "bymyself-package"
+          Expand-Archive -LiteralPath $env:DESKTOP_ARCHIVE -DestinationPath $stage
+          $app = Join-Path $stage "BYMYSELF.ai\BYMYSELF.exe"
+          $env:BYMYSELF_SMOKE_LOG = Join-Path $PWD "out\smoke.json"
+          $stdout = Join-Path $stage "stdout.log"
+          $stderr = Join-Path $stage "stderr.log"
+          $process = Start-Process -FilePath $app -ArgumentList "--verify-local-inference" `
+            -PassThru -Wait -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          Get-Content $stdout, $stderr
+          if ($process.ExitCode -ne 0) { exit $process.ExitCode }
+
+      - name: Run the extracted Linux package
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          stage=$(mktemp -d "$RUNNER_TEMP/bymyself-package.XXXXXX")
+          unzip -q "$DESKTOP_ARCHIVE" -d "$stage"
+          app="$stage/BYMYSELF.ai/BYMYSELF"
+          test -x "$app"
+          # Allow exactly this binary to create the namespace for Chromium's sandbox.
+          # This profile is loaded on the disposable hosted runner only.
+          namespace_guard=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+          if [[ -r "$namespace_guard" && $(cat "$namespace_guard") == 1 ]]; then
+            cat > "$stage/apparmor-profile" <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile bymyself-offline-ci "$app" flags=(unconfined) {
+            userns,
+          }
+          EOF
+            sudo apparmor_parser -r "$stage/apparmor-profile"
+          fi
+          export BYMYSELF_SMOKE_LOG="$PWD/out/smoke.json"
+          xvfb-run -a "$app" --verify-local-inference
+
+      - name: Verify first-run inference and network isolation
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          result = json.loads(Path("out/smoke.json").read_text(encoding="utf-8"))
+          platform = {"windows": "win32", "linux": "linux"}[os.environ["DESKTOP_PLATFORM"]]
+          if result.get("platform") != platform or result.get("arch") != "x64":
+              raise SystemExit("Desktop smoke test ran on an unexpected platform or architecture")
+          for key in ("localInference", "inferenceOffByDefault", "networkBlocked", "encryptedExport"):
+              if result.get(key) is not True:
+                  raise SystemExit(f"Desktop smoke test did not verify {key}")
+          if result.get("processedRecords") != 1 or result.get("inputTokens", 0) <= 0:
+              raise SystemExit("Desktop smoke test did not classify the synthetic record")
+          print(json.dumps(result, indent=2))
+          PY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: BYMYSELF.ai-${{ matrix.label }}-x64
+          path: |
+            ${{ env.DESKTOP_ARCHIVE }}
+            out/smoke.json
+          if-no-files-found: error
+          compression-level: 0

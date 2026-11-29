@@ -5,19 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'sha256-{{SCRIPT_HASH}}' 'sha256-{{MAP_SCRIPT_HASH}}'; style-src 'sha256-{{STYLE_HASH}}' 'sha256-{{MAP_STYLE_HASH}}'; frame-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>BYMYSELF.ai Portable</title>
+  <title>{{APP_NAME}}</title>
   <style>{{STYLE}}</style>
 </head>
 <body>
   <header>
-    <div class="product"><p>BYMYSELF.ai Portable</p><small id="version">Version {{VERSION}}</small></div>
+    <div class="product"><p>{{APP_NAME}}</p><small id="version">Version {{VERSION}}</small></div>
     <button id="lock" type="button" hidden>Lock vault</button>
   </header>
   <main>
     <section id="gate" class="panel" aria-labelledby="gate-title">
       <h1 id="gate-title">Your personal dataset.</h1>
       <p>Open an encrypted BYMYSELF.ai vault or create one from the transcripts you choose.</p>
-      <p id="unsupported" class="problem" hidden>Save this app to your device, then open the file in a browser with local Web Crypto support.</p>
+      <p id="unsupported" class="problem" hidden>{{UNSUPPORTED_MESSAGE}}</p>
       <form id="authenticate" autocomplete="off" hidden>
         <label for="action">Vault</label>
         <select id="action">
@@ -61,7 +61,7 @@
       <div class="grid" id="dataset-panel">
         <section class="panel" aria-labelledby="import-title">
           <h2 id="import-title">Import transcripts</h2>
-          <p>Choose local files. The browser gives BYMYSELF.ai access to those files for this session.</p>
+          <p>Choose the local files to import in this session.</p>
           <form id="importer">
             <label for="source-kind">Format</label>
             <select id="source-kind">
@@ -76,7 +76,7 @@
             <p class="hint" id="transcript-formats">Full Import detects supported formats in the files you choose.</p>
             <button id="import" type="submit">Import files</button>
           </form>
-          <p class="hint">Save the encrypted index in a private, local folder. Your browser controls the save location and directory permissions.</p>
+          <p class="hint">Save the encrypted index in a private local folder you control.</p>
         </section>
         <section class="panel library" aria-labelledby="library-title">
           <div class="library-heading">
@@ -234,7 +234,7 @@
         </form>
       </dialog>
     </section>
-    <footer>This app runs from a local file. Your browser and operating system have their own network and screen-sharing settings.</footer>
+    <footer>{{OFFLINE_FOOTER}}</footer>
   </main>
   <script>{{SCRIPT}}</script>
 </body>

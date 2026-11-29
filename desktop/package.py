@@ -95,6 +95,7 @@ def build(platform, output, runtime_path):
             "resources/app/LICENSE": ROOT / "LICENSE",
             "resources/app/package.json": ROOT / "desktop/package.json",
             "resources/app/main.cjs": ROOT / "desktop/main.cjs",
+            "resources/app/preload.cjs": ROOT / "desktop/preload.cjs",
             "resources/app/icon.png": ROOT / "site/icon.png",
             "resources/app/app.html": html,
         }

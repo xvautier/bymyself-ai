@@ -27,6 +27,7 @@ body { margin: 0; color: var(--ink); background: var(--paper); font: 1rem/1.55 s
 header { display: flex; justify-content: space-between; align-items: center; padding: 1rem max(1.25rem, calc((100vw - 80rem) / 2)); border-bottom: 1px solid var(--outline); }
 .product { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .75rem; }
 .product small { color: var(--muted); font-size: .88rem; }
+.header-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
 header p { font-weight: 750; font-size: 1.2rem; letter-spacing: -.04em; }
 main { max-width: 78rem; margin: auto; padding: 2rem 1.25rem; }
 h1, h2, h3, p { margin: 0; }

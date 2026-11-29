@@ -1,0 +1,44 @@
+{
+  "summary": [
+    "The desktop apps now offer a top-right Ko-fi donation button. They ask before opening the default browser and hide the button for one calendar month after confirmation.",
+    "The website’s AI review prompt now covers the whole release. It gives every reader the same prompt for a version, regardless of which download they select."
+  ],
+  "changes": [
+    {
+      "title": "Confirm before opening Ko-fi",
+      "reason": "You should decide when to leave the offline app and visit the public donation page.",
+      "effect": "Choose the top-right donation button and confirm to open the verified Ko-fi page in your browser. Cancelling leaves the button available. After confirmation, the app remembers the cooldown locally for one calendar month.",
+      "paths": [
+        "Sources/BYMYSELFApp/BYMYSELFApp.swift",
+        "packaging/Info.plist",
+        "desktop/main.cjs",
+        "desktop/preload.cjs",
+        "portable/app.html"
+      ]
+    },
+    {
+      "title": "Review the whole release with your AI",
+      "reason": "The review prompt should explain the release to anyone, whichever download they are considering.",
+      "effect": "The prompt links to the exact public release, source revision, and comparison. Each download’s checksum remains beside its own review controls.",
+      "paths": ["site/app.js", "site/index.html", "scripts/release-review"]
+    }
+  ],
+  "reviewQuestions": [
+    "Trace what happens from the first click on Donate through cancellation or confirmation. Verify the exact external address, where the browser opens, and when the button can appear again.",
+    "Inspect where the app stores the cooldown. Check whether the donation action reads or transmits any vault data and whether it changes the normal offline workflows.",
+    "Check whether the website produces the same review prompt for every download of this version. Find the opt-in controls and the separate checksum for each file."
+  ],
+  "effects": {
+    "network": "The apps still import, classify, and display local data offline. Confirming Donate opens the public Ko-fi URL in the default browser. The app keeps its network restrictions.",
+    "permissions": "The donation action opens a fixed HTTPS address after confirmation. The release keeps the existing file selection and vault permissions.",
+    "localData": "The macOS app stores its reminder in the encrypted vault. The Windows and Linux apps store the reminder as a local preference in the app profile. The reminder contains a date. Existing vaults keep the same format and inference settings.",
+    "dependencies": "The Windows and Linux apps continue to bundle the same Electron runtime and classifier. The macOS app continues to use its standard system frameworks and bundled classifier."
+  },
+  "installation": {
+    "requirements": "Use the macOS universal ZIP or the matching Windows or Linux x64 ZIP. Check the release and download checksum before extracting. Updates remain opt-in.",
+    "rollback": "Keep a copy of the earlier app and a backup of your encrypted vault if you want to return to the previous version."
+  },
+  "verification": [
+    "The published release records the packaging and platform checks for each downloadable build."
+  ]
+}

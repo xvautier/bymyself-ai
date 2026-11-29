@@ -48,15 +48,21 @@
           <p class="copy-status" id="copy-status" role="status"></p>
           <details class="prompt-preview" id="prompt-preview">
             <summary>Read the full prompt</summary>
-            <pre id="prompt-text" tabindex="-1">Explain BYMYSELF.ai to me like I’m five, then tell me what you can verify. The project website is https://bymyself.ai/. It describes a free, donation-supported app that turns AI conversations I choose into a local, passphrase-protected personal dataset.
+            <pre id="prompt-text" tabindex="-1">Explain BYMYSELF.ai like I’m five, then give me a short source-based review of the latest published release. Name the version and exact source revision you reviewed.
 
-Based only on public evidence, explain what the app can read, where it stores data, and how updates and donations work. Look for code or dependencies that can contact the network. Distinguish evidence from the project’s promises and say what you couldn’t verify. Keep my vault, conversation history, passphrase, and private files out of the review.</pre>
+Project repository https://github.com/xvautier/bymyself-ai
+Public releases https://github.com/xvautier/bymyself-ai/releases
+
+Use the release notes, pinned source, and revision comparison where available. Explain what changed and what it means for my existing vault. Check file access, storage and encryption, local inference, network access, and updates. Trace what happens when I choose to open the donation page.
+
+Explain how to check the published downloads and whether build or signing evidence ties them to the reviewed source. Cite source paths and lines where you can. Separate verified findings from release claims and identify missing evidence. Keep my vault, messages, passphrase, and private files out of the review.</pre>
           </details>
           <noscript>
             <p class="manual-copy">Open the full prompt and copy its text to your AI assistant.</p>
           </noscript>
           <div class="download-consent" id="download-consent" hidden>
             <p id="selected-download"></p>
+            <p><strong>Download SHA-256</strong> <code id="selected-checksum"></code></p>
             <p id="download-inference"><strong>Local inference is built in.</strong> It works offline from the first run with no extra installs. It stays off until you turn it on.</p>
             <label class="consent-label">
               <input type="checkbox" id="download-opt-in">

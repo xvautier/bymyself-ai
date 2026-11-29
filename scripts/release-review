@@ -153,6 +153,8 @@ def verify_desktop(source_tree, artifact, platform, version):
         "icon.png": "site/icon.png",
         "LICENSE": "LICENSE",
     }
+    if (source_tree / "desktop/preload.cjs").is_file():
+        app_files["preload.cjs"] = "desktop/preload.cjs"
     with ZipFile(artifact) as archive, TemporaryDirectory(prefix="bymyself-desktop-review-") as directory:
         entries = archive.infolist()
         names = {entry.filename.casefold() for entry in entries}
@@ -165,8 +167,12 @@ def verify_desktop(source_tree, artifact, platform, version):
         ):
             raise ValueError("Desktop ZIP has unsafe paths or repeated entries.")
         required = {app_root + name for name in runtime_files}
-        required.update(app_root + "resources/app/" + name for name in (*app_files, "app.html"))
-        if not required <= set(archive.namelist()) or app_root + "resources/default_app.asar" in archive.namelist():
+        app_entries = {app_root + "resources/app/" + name for name in (*app_files, "app.html")}
+        required.update(app_entries)
+        archived_app = {entry.filename for entry in entries if not entry.is_dir()
+                        and entry.filename.startswith(app_root + "resources/app/")}
+        if (not required <= set(archive.namelist()) or archived_app != app_entries
+                or app_root + "resources/default_app.asar" in archive.namelist()):
             raise ValueError("Desktop ZIP does not contain the expected application and runtime notices.")
         for name, source in app_files.items():
             packaged = archive.read(app_root + "resources/app/" + name)
@@ -304,7 +310,7 @@ def markdown(version, review, downloads, summary, effects, installation, verific
         lines += [f"- [Full comparison between build commits]({review['comparison']})",
                   f"- [Earlier build source at its exact commit]({review['fromRevision']})"]
     prompt = [
-        f"I’m deciding whether to download BYMYSELF.ai {version}. Explain it like I’m five, then give me a short technical review.",
+        f"Review BYMYSELF.ai {version} as a whole. Explain what changed like I’m five, then give me a short technical assessment.",
         "",
         "Use only these public links.",
         review["releaseNotes"],
@@ -315,8 +321,8 @@ def markdown(version, review, downloads, summary, effects, installation, verific
     else:
         prompt += ["This is the first public release. Review the pinned source as the baseline for future releases."]
     prompt += ["", *review.get("reviewQuestions", []), "",
-               "Check file access, storage, encryption, network access, dependencies, and whether the app can check for or install updates on its own. Cite the file paths and lines that support your findings.",
-               "Explain what I gain by opting in and what might affect my current vault. Separate source evidence from claims about the downloadable build. List anything you could not verify. Keep my vault, messages, passphrase, and private files out of the review."]
+               "Trace the changes in source and cite paths and lines. Check file access, encryption, networking, local inference, updates, dependencies, and any handoff to the browser.",
+               "Explain any effect on my vault and whether the evidence supports installing now or keeping my current version. Use the release notes and published checksums to assess the shipped files. Say which claims could not be verified. Use public evidence only and leave out private vault files, messages, and passphrases."]
     fence = "`" * max(3, 1 + max((len(run) for run in re.findall(r"`+", "\n".join(prompt))), default=0))
     lines += ["", "## Copy this prompt to your AI for ELI5", "", fence + "text", *prompt, fence]
     lines += ["", "## Downloads and SHA-256", ""]

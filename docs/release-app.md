@@ -20,7 +20,7 @@ Run the following acceptance checks on an Apple Silicon Mac and an Intel Mac bef
 3. Use **Show Vault Folder**. Confirm that the mode is `0700` for the folder and `0600` for `index.html`. Run `ls -le` on both entries to confirm there are no extended access grants.
 4. Open the local HTML index in a browser with Web Crypto. Unlock while offline, search for a synthetic interaction, and switch tabs. The browser view should lock when hidden.
 5. Verify that **Shift–Command–P** hides the data, that the default automatic cover hides the dataset after switching apps, and that a mirrored display triggers the automatic cover. End the mirroring session to restore access.
-6. In a build with the creator URL configured, unlock a test vault and click the top-right coffee icon. Cancel the external-link notice and confirm the button is still available. Reconnect the network, click again, and continue to the browser. Confirm the creator page opens and the coffee button disappears. Restart and unlock the same vault to verify the one-calendar-month cooldown persists.
+6. Unlock a test vault and click the top-right coffee icon. Confirm the notice names the donation site, says it opens over HTTPS in the default browser, and explains the one-month cooldown. Cancel and confirm the button stays available. Click again and choose **Open Browser**. Verify the browser opens `https://ko-fi.com/xavierv` in the official build and the button disappears. Restart and unlock the same vault to verify the one-calendar-month cooldown persists.
 7. With a synthetic vault created by the previous app, open the new app and unlock that vault with its original passphrase. Confirm that its records and folder grants are available.
 8. Use **Full Import** to select two local fixture folders containing mixed supported transcripts and text. Confirm the automatic parser keeps only the supported records from your selection. Repeat the import to check for duplicate records. Stop a larger import before it completes and confirm that the interrupted batch leaves the previously saved vault intact.
 9. In **Prepare to Share**, select synthetic records with example contact details and source paths. Review and edit the suggested text and listing. Check that changing either file’s contents clears prior approval. Export both files and confirm that `listing.json` contains the preview and seller-approval terms, while `data.json` contains only the reviewed records. Verify the draft is created locally while offline.
@@ -35,13 +35,14 @@ For one-time tips, Ko-fi Free has no monthly charge or platform fee. Turn off St
 
 If no notary profile exists, use `xcrun notarytool store-credentials bymyself-ai` locally. Enter the Apple Developer account and credential at the local prompt. Then run `security find-identity -v -p codesigning` and `xcrun notarytool history --keychain-profile "$BYMYSELF_NOTARY_PROFILE"`. Stop before release signing if either credential is unavailable.
 
-Export `BYMYSELF_SIGNING_IDENTITY` and `BYMYSELF_NOTARY_PROFILE` with the approved values. If the owner provides a Ko-fi or Buy Me a Coffee creator URL, set `BYMYSELF_DONATION_URL` to show the coffee button. Run the following from the release checkout.
+Export `BYMYSELF_SIGNING_IDENTITY` and `BYMYSELF_NOTARY_PROFILE` with the approved values. The official build includes `https://ko-fi.com/xavierv` by default. For a custom build, `BYMYSELF_DONATION_URL` can override it with an approved HTTPS creator URL from Ko-fi or Buy Me a Coffee. Run the following from the release checkout. Stop before submitting the public release for notarization if the URL check fails.
 
 ```sh
 : "${BYMYSELF_SIGNING_IDENTITY:?Developer ID Application identity required}"
 : "${BYMYSELF_NOTARY_PROFILE:?Notary Keychain profile required}"
 scripts/build-app
 scripts/verify-app
+test "$(plutil -extract BYMYSELFDonationURL raw -o - dist/BYMYSELF.ai.app/Contents/Info.plist)" = 'https://ko-fi.com/xavierv'
 xcrun notarytool submit dist/BYMYSELF.ai-macOS.zip --keychain-profile "$BYMYSELF_NOTARY_PROFILE" --wait
 ```
 

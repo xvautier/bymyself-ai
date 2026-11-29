@@ -1,9 +1,10 @@
 "use strict";
 
-const { app, BrowserWindow, Menu, session } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, session, shell } = require("electron");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { randomUUID } = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 
 const verifying = process.argv.includes("--verify-local-inference");
@@ -17,6 +18,8 @@ const profile = verificationFolder ?? path.join(
   (process.platform === "win32" && process.env.LOCALAPPDATA) || app.getPath("appData"),
   "BYMYSELF.ai",
 );
+const donationURL = "https://ko-fi.com/xavierv";
+const donationReminder = path.join(profile, "donation-hidden-until");
 
 app.enableSandbox();
 app.commandLine.appendSwitch("disable-background-networking");
@@ -33,6 +36,79 @@ function localResource(url) {
   return url === pageURL || url === "about:blank" || url === "about:srcdoc" || url.startsWith("blob:");
 }
 
+function monthAfter(date) {
+  const next = new Date(date);
+  const day = next.getDate();
+  next.setDate(1);
+  next.setMonth(next.getMonth() + 1);
+  const lastDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
+  next.setDate(Math.min(day, lastDay));
+  return next.getTime();
+}
+
+function donationHiddenUntil() {
+  try {
+    const until = Number(fs.readFileSync(donationReminder, "utf8"));
+    return Number.isSafeInteger(until) && until > 0 ? until : 0;
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    return 0;
+  }
+}
+
+function postponeDonation(date) {
+  const pending = path.join(profile, "donation-" + randomUUID() + ".tmp");
+  try {
+    fs.writeFileSync(pending, String(monthAfter(date)), { mode: 0o600, flag: "wx" });
+    fs.renameSync(pending, donationReminder);
+  } finally {
+    fs.rmSync(pending, { force: true });
+  }
+}
+
+async function requestDonation(window, confirm, open) {
+  if (donationHiddenUntil() > Date.now()) return;
+  const { response } = await confirm(window, {
+    type: "info",
+    title: "Open Ko-fi in your browser?",
+    message: "Open Ko-fi in your default browser?",
+    detail: "Ko-fi is an external website. Your vault stays in BYMYSELF.ai. This button will hide for one month when you continue.",
+    buttons: ["Cancel", "Open Ko-fi"],
+    cancelId: 0,
+    defaultId: 0,
+    noLink: true,
+  });
+  if (response !== 1 ||
+      window.isDestroyed() || donationHiddenUntil() > Date.now()) return;
+  postponeDonation(new Date());
+  await open(donationURL);
+}
+
+function handleDonation(window) {
+  const fromApp = event => event.sender === window.webContents &&
+    event.senderFrame === window.webContents.mainFrame && event.senderFrame.url === pageURL;
+  let prompting = false;
+  ipcMain.handle("bymyself:donation-hidden-until", event => {
+    if (!fromApp(event)) throw new Error("Invalid donation request.");
+    return donationHiddenUntil();
+  });
+  ipcMain.handle("bymyself:request-donation", async event => {
+    if (!fromApp(event)) throw new Error("Invalid donation request.");
+    if (prompting || verifying) return;
+    prompting = true;
+    try {
+      await requestDonation(window, (owner, warning) => dialog.showMessageBox(owner, warning),
+        url => shell.openExternal(url));
+    } catch {
+      if (!window.isDestroyed()) {
+        dialog.showErrorBox("Could not open Ko-fi", "BYMYSELF.ai could not open the donation page in your browser.");
+      }
+    } finally {
+      prompting = false;
+    }
+  });
+}
+
 function createWindow(localSession, onSave) {
   const window = new BrowserWindow({
     title: "BYMYSELF.ai",
@@ -44,6 +120,7 @@ function createWindow(localSession, onSave) {
     show: !verifying,
     webPreferences: {
       session: localSession,
+      preload: path.join(__dirname, "preload.cjs"),
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
@@ -174,6 +251,49 @@ async function verifyWindow(window, download) {
   return { ...result, encryptedExport: true };
 }
 
+async function verifyDonation(window) {
+  function verifyButtonState(hidden) {
+    return window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
+      const start = Date.now();
+      function check() {
+        const button = document.getElementById("donation");
+        if (button && !button.disabled && button.hidden === ${hidden}) resolve();
+        else if (Date.now() - start >= 5000) reject(new Error("Unexpected donation button state."));
+        else setTimeout(check, 40);
+      }
+      check();
+    })`);
+  }
+  const januaryEnd = new Date(2026, 0, 31, 12);
+  if (monthAfter(januaryEnd) !== new Date(2026, 1, 28, 12).getTime()) {
+    throw new Error("Donation cooldown must use calendar months.");
+  }
+  await verifyButtonState(false);
+  const opened = [];
+  const open = async url => { opened.push(url); };
+  await requestDonation(window, async (owner, warning) => {
+    if (owner !== window || !warning.message.includes("default browser") ||
+        !warning.detail.includes("external website") || warning.buttons[warning.defaultId] !== "Cancel") {
+      throw new Error("Donation must warn about the browser before opening it.");
+    }
+    return { response: warning.cancelId };
+  }, open);
+  if (donationHiddenUntil() !== 0 || opened.length) {
+    throw new Error("Canceling donation must leave the button available.");
+  }
+  await requestDonation(window, async (_owner, warning) => ({ response: warning.buttons.indexOf("Open Ko-fi") }), open);
+  const until = donationHiddenUntil();
+  if (opened.length !== 1 || opened[0] !== "https://ko-fi.com/xavierv" ||
+      Math.abs(until - monthAfter(new Date())) > 5000) {
+    throw new Error("Confirmed donation must use the fixed Ko-fi URL and persist one calendar month.");
+  }
+  await requestDonation(window, async () => {
+    throw new Error("Donation cooldown must suppress the confirmation.");
+  }, open);
+  await window.loadFile(page);
+  await verifyButtonState(true);
+}
+
 function writeReport(result) {
   const payload = JSON.stringify({ platform: process.platform, arch: process.arch, ...result }) + "\n";
   if (reportPath) fs.writeFileSync(path.resolve(reportPath), payload, { flag: "wx" });
@@ -188,13 +308,16 @@ async function start() {
     let onSave;
     const download = new Promise(resolve => { onSave = resolve; });
     const window = createWindow(localSession, onSave);
+    handleDonation(window);
     await window.loadFile(page);
-    writeReport(await verifyWindow(window, download));
+    await verifyDonation(window);
+    writeReport({ ...await verifyWindow(window, download), donationVerified: true });
     window.destroy();
     app.exit(0);
     return;
   }
   mainWindow = createWindow(localSession);
+  handleDonation(mainWindow);
   mainWindow.once("closed", () => { mainWindow = null; });
   await mainWindow.loadFile(page);
 }

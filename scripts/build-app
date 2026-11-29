@@ -41,7 +41,7 @@ install -m 644 packaging/BYMYSELF.icns "$app/Contents/Resources/BYMYSELF.icns"
 install -m 644 LICENSE "$app/Contents/Resources/LICENSE"
 ditto "$bin/BYMYSELF_BYMYSELFCore.bundle" "$app/Contents/Resources/BYMYSELF_BYMYSELFCore.bundle"
 if [[ -n "$donation" ]]; then
-    /usr/libexec/PlistBuddy -c "Add :BYMYSELFDonationURL string $donation" "$app/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :BYMYSELFDonationURL $donation" "$app/Contents/Info.plist"
 fi
 
 signing=(--force --sign "$identity" --entitlements packaging/BYMYSELF.entitlements)

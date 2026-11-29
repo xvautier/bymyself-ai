@@ -36,9 +36,9 @@
       "The website shows platform requirements, what to expect at launch, and the exact source and checksum before you opt in to download."
     ],
     "reviewQuestions": [
-      "Check what the Windows and Linux packages bundle and what their operating systems provide. How does each desktop edition launch without a browser or model download?",
-      "Trace network request blocking, the sandboxed renderer, file selection, and encrypted vault saving. Can either desktop build fetch content or updates in normal use?",
-      "Check that local inference starts off and that the website still asks for download consent before showing the asset link. Distinguish source evidence from platform and signing claims."
+      "Check what the release packages bundle and what their operating systems provide. Do the published builds need a browser or model download to launch?",
+      "Trace network request blocking, isolation between the app and its interface, file selection, and encrypted vault saving. Can the app fetch content or updates in normal use?",
+      "Check that local inference starts off and that the website still asks for download consent before showing the asset link. Distinguish the source evidence from build and signing claims."
     ]
   },
   "reviews": {
@@ -73,7 +73,7 @@
         "The website links directly to the public GitHub repository and makes clear that the app runs offline and its source is open."
       ],
       "reviewQuestions": [
-        "Trace how the native app loads its bundled classifier. Can the first inference run load any model or dependency over the network?",
+        "Trace how the app loads its bundled classifier. Can the first inference run load any model or dependency over the network?",
         "Check what a fresh vault does by default and where the user opts in to inference. Check whether the website requires a separate opt-in to download the update."
       ]
     },
@@ -90,9 +90,9 @@
         "The website shows platform requirements, what to expect at launch, and the exact source and checksum before you opt in to download."
       ],
       "reviewQuestions": [
-        "Check what the Windows and Linux packages bundle and what their operating systems provide. How does each desktop edition launch without a browser or model download?",
-        "Trace network request blocking, the sandboxed renderer, file selection, and encrypted vault saving. Can either desktop build fetch content or updates in normal use?",
-        "Check that local inference starts off and that the website still asks for download consent before showing the asset link. Distinguish source evidence from platform and signing claims."
+        "Check what the release packages bundle and what their operating systems provide. Do the published builds need a browser or model download to launch?",
+        "Trace network request blocking, isolation between the app and its interface, file selection, and encrypted vault saving. Can the app fetch content or updates in normal use?",
+        "Check that local inference starts off and that the website still asks for download consent before showing the asset link. Distinguish the source evidence from build and signing claims."
       ]
     }
   }

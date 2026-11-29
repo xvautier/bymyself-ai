@@ -17,6 +17,8 @@ Use **Save encrypted vault** to write changes to an encrypted `index.html` in a 
 
 The desktop app uses a sandboxed Chromium renderer and blocks its network requests and external page navigation. Inference, vault encryption, and the data map all run locally. The operating system provides file selection and save dialogs. Folder access and screen recording controls depend on your desktop environment.
 
+**Donate** in the top-right corner asks before opening the project’s Ko-fi page in your default browser. Continuing hides the button for one calendar month for your local desktop profile, including after you restart the app. Canceling keeps it available.
+
 The release site lets you review the exact build and decide when to download it. Updates are installed manually.
 
 ## Build from source

@@ -11,7 +11,9 @@
 <body>
   <header>
     <div class="product"><p>{{APP_NAME}}</p><small id="version">Version {{VERSION}}</small></div>
-    <button id="lock" type="button" hidden>Lock vault</button>
+    <div class="header-actions">
+      <button id="lock" type="button" hidden>Lock vault</button>{{DESKTOP_DONATION_BUTTON}}
+    </div>
   </header>
   <main>
     <section id="gate" class="panel" aria-labelledby="gate-title">

@@ -74,7 +74,7 @@ jobs:
           export BYMYSELF_SMOKE_LOG="$PWD/out/smoke.json"
           xvfb-run -a "$app" --verify-local-inference
 
-      - name: Verify first-run inference and network isolation
+      - name: Verify offline inference, encrypted export, and donation confirmation
         shell: bash
         run: |
           python - <<'PY'
@@ -86,7 +86,7 @@ jobs:
           platform = {"windows": "win32", "linux": "linux"}[os.environ["DESKTOP_PLATFORM"]]
           if result.get("platform") != platform or result.get("arch") != "x64":
               raise SystemExit("Desktop smoke test ran on an unexpected platform or architecture")
-          for key in ("localInference", "inferenceOffByDefault", "networkBlocked", "encryptedExport"):
+          for key in ("localInference", "inferenceOffByDefault", "networkBlocked", "encryptedExport", "donationVerified"):
               if result.get(key) is not True:
                   raise SystemExit(f"Desktop smoke test did not verify {key}")
           if result.get("processedRecords") != 1 or result.get("inputTokens", 0) <= 0:

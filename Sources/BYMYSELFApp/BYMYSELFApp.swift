@@ -110,15 +110,13 @@ private struct DatasetWindow: View {
                 }
             }
         }
-        .alert("Open donation page?", isPresented: $confirmDonation) {
+        .alert("Open donation page?", isPresented: $confirmDonation, presenting: Self.donationURL) { url in
             Button("Cancel", role: .cancel) {}
             Button("Open Browser") {
-                if let url = Self.donationURL {
-                    model.openDonationPage(url)
-                }
+                model.openDonationPage(url)
             }
-        } message: {
-            Text("You’re leaving the local app. This is its only external link and opens in your default browser.")
+        } message: { url in
+            Text("This opens \(url.host ?? "the donation page") over HTTPS in your default browser. The donation button will be hidden for one month.")
         }
         .task(id: model.contents?.donationHiddenUntil) {
             await refreshDonationReminder()

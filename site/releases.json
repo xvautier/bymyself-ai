@@ -2,9 +2,9 @@
   "platforms": {
     "macos": {
       "status": "available",
-      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.2.0/BYMYSELF.ai-macOS.zip",
-      "version": "0.2.0",
-      "sha256": "19b45da9fee5bab99f20137a42af41050dc8cc6135e7483e21ad4bfbde34fd18"
+      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.2.1/BYMYSELF.ai-macOS.zip",
+      "version": "0.2.1",
+      "sha256": "3459b6cfc074bc5d17a336c7532836e519142f1f24f483f091207051e519cc5b"
     },
     "windows": {
       "status": "unavailable",
@@ -19,20 +19,19 @@
   },
   "review": {
     "repository": "https://github.com/xvautier/bymyself-ai",
-    "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.2.0",
-    "comparison": "https://github.com/xvautier/bymyself-ai/compare/735050426b5a6846dffed3f87bb3bdba3eb0734d...1aab92a635f6534ab969970d3a4656eae3599efe",
-    "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/735050426b5a6846dffed3f87bb3bdba3eb0734d",
-    "toRevision": "https://github.com/xvautier/bymyself-ai/tree/1aab92a635f6534ab969970d3a4656eae3599efe",
-    "version": "0.2.0",
+    "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.2.1",
+    "comparison": "https://github.com/xvautier/bymyself-ai/compare/1aab92a635f6534ab969970d3a4656eae3599efe...f6784c72858dc13b88755abea0c7e8549e3d7b10",
+    "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/1aab92a635f6534ab969970d3a4656eae3599efe",
+    "toRevision": "https://github.com/xvautier/bymyself-ai/tree/f6784c72858dc13b88755abea0c7e8549e3d7b10",
+    "version": "0.2.1",
     "summary": [
-      "Click a project in the Data Map to see its matching conversations across your vault. Open one to read its original saved messages and see which terms helped the model match it.",
-      "Add missing conversations, remove a false match, or return a conversation to the model’s decision. Your choices stay in your encrypted vault and take priority when you tag again.",
-      "The redesigned map uses a forest-green grid, bright project markers, and a light evidence panel. Projects with no matches remain visible so you can start adding evidence."
+      "The download page now explains that local inference is included, works offline from the first run, and needs no extra installs.",
+      "The Local Inference tab explains what the built-in classifier does and how to turn it on. It starts off in a fresh vault.",
+      "The website links directly to the public GitHub repository and makes clear that the app runs offline and its source is open."
     ],
     "reviewQuestions": [
-      "Show where the Data Map finds project evidence across all saved conversations. Which words or scores can explain a model match, and what can you infer from them?",
-      "Trace Add evidence, Remove evidence, and Use model decision. Check where each decision is kept, whether it survives retagging and project edits, and what happens to the original saved messages.",
-      "Describe the visual changes to the map and its keyboard controls. Check whether opening a project, reading a conversation, or changing evidence can make a network request or widen the app’s file access."
+      "Trace how the native app loads its bundled classifier. Can the first inference run load any model or dependency over the network?",
+      "Check what a fresh vault does by default and where the user opts in to inference. Check whether the website requires a separate opt-in to download the update."
     ]
   },
   "reviews": {
@@ -52,6 +51,23 @@
         "Show where the Data Map finds project evidence across all saved conversations. Which words or scores can explain a model match, and what can you infer from them?",
         "Trace Add evidence, Remove evidence, and Use model decision. Check where each decision is kept, whether it survives retagging and project edits, and what happens to the original saved messages.",
         "Describe the visual changes to the map and its keyboard controls. Check whether opening a project, reading a conversation, or changing evidence can make a network request or widen the app’s file access."
+      ]
+    },
+    "0.2.1": {
+      "repository": "https://github.com/xvautier/bymyself-ai",
+      "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.2.1",
+      "comparison": "https://github.com/xvautier/bymyself-ai/compare/1aab92a635f6534ab969970d3a4656eae3599efe...f6784c72858dc13b88755abea0c7e8549e3d7b10",
+      "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/1aab92a635f6534ab969970d3a4656eae3599efe",
+      "toRevision": "https://github.com/xvautier/bymyself-ai/tree/f6784c72858dc13b88755abea0c7e8549e3d7b10",
+      "version": "0.2.1",
+      "summary": [
+        "The download page now explains that local inference is included, works offline from the first run, and needs no extra installs.",
+        "The Local Inference tab explains what the built-in classifier does and how to turn it on. It starts off in a fresh vault.",
+        "The website links directly to the public GitHub repository and makes clear that the app runs offline and its source is open."
+      ],
+      "reviewQuestions": [
+        "Trace how the native app loads its bundled classifier. Can the first inference run load any model or dependency over the network?",
+        "Check what a fresh vault does by default and where the user opts in to inference. Check whether the website requires a separate opt-in to download the update."
       ]
     }
   }

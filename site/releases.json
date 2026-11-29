@@ -7,31 +7,38 @@
       "sha256": "3459b6cfc074bc5d17a336c7532836e519142f1f24f483f091207051e519cc5b"
     },
     "windows": {
-      "status": "unavailable",
-      "url": null,
-      "version": null
+      "status": "available",
+      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.3.0/BYMYSELF.ai-Windows-x64.zip",
+      "version": "0.3.0",
+      "sha256": "7a189d24b81b2214acf823a18efd6e97c9668d7c4ad143e96ab4a06cc7e26524",
+      "distribution": "desktop",
+      "architecture": "x64"
     },
     "linux": {
-      "status": "unavailable",
-      "url": null,
-      "version": null
+      "status": "available",
+      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.3.0/BYMYSELF.ai-Linux-x64.zip",
+      "version": "0.3.0",
+      "sha256": "ac6e5a7b00e00fb30d525c9c09dedda31f440e961e6c5ebcb26651220d01757e",
+      "distribution": "desktop",
+      "architecture": "x64"
     }
   },
   "review": {
     "repository": "https://github.com/xvautier/bymyself-ai",
-    "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.2.1",
-    "comparison": "https://github.com/xvautier/bymyself-ai/compare/1aab92a635f6534ab969970d3a4656eae3599efe...f6784c72858dc13b88755abea0c7e8549e3d7b10",
-    "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/1aab92a635f6534ab969970d3a4656eae3599efe",
-    "toRevision": "https://github.com/xvautier/bymyself-ai/tree/f6784c72858dc13b88755abea0c7e8549e3d7b10",
-    "version": "0.2.1",
+    "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.3.0",
+    "comparison": "https://github.com/xvautier/bymyself-ai/compare/f6784c72858dc13b88755abea0c7e8549e3d7b10...8dc0d3c5a0c4c79be241ce6810004df950bf4dee",
+    "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/f6784c72858dc13b88755abea0c7e8549e3d7b10",
+    "toRevision": "https://github.com/xvautier/bymyself-ai/tree/8dc0d3c5a0c4c79be241ce6810004df950bf4dee",
+    "version": "0.3.0",
     "summary": [
-      "The download page now explains that local inference is included, works offline from the first run, and needs no extra installs.",
-      "The Local Inference tab explains what the built-in classifier does and how to turn it on. It starts off in a fresh vault.",
-      "The website links directly to the public GitHub repository and makes clear that the app runs offline and its source is open."
+      "BYMYSELF.ai now has standalone desktop downloads for Windows 11 x64 and Ubuntu 24.04 x64. Extract the ZIP and launch the included application.",
+      "The desktop builds include their runtime and the local classifier. Create or open an encrypted vault, import the transcript files you choose, and enable local inference whenever you want to use it.",
+      "The website shows platform requirements, what to expect at launch, and the exact source and checksum before you opt in to download."
     ],
     "reviewQuestions": [
-      "Trace how the native app loads its bundled classifier. Can the first inference run load any model or dependency over the network?",
-      "Check what a fresh vault does by default and where the user opts in to inference. Check whether the website requires a separate opt-in to download the update."
+      "Check what the Windows and Linux packages bundle and what their operating systems provide. How does each desktop edition launch without a browser or model download?",
+      "Trace network request blocking, the sandboxed renderer, file selection, and encrypted vault saving. Can either desktop build fetch content or updates in normal use?",
+      "Check that local inference starts off and that the website still asks for download consent before showing the asset link. Distinguish source evidence from platform and signing claims."
     ]
   },
   "reviews": {
@@ -68,6 +75,24 @@
       "reviewQuestions": [
         "Trace how the native app loads its bundled classifier. Can the first inference run load any model or dependency over the network?",
         "Check what a fresh vault does by default and where the user opts in to inference. Check whether the website requires a separate opt-in to download the update."
+      ]
+    },
+    "0.3.0": {
+      "repository": "https://github.com/xvautier/bymyself-ai",
+      "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.3.0",
+      "comparison": "https://github.com/xvautier/bymyself-ai/compare/f6784c72858dc13b88755abea0c7e8549e3d7b10...8dc0d3c5a0c4c79be241ce6810004df950bf4dee",
+      "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/f6784c72858dc13b88755abea0c7e8549e3d7b10",
+      "toRevision": "https://github.com/xvautier/bymyself-ai/tree/8dc0d3c5a0c4c79be241ce6810004df950bf4dee",
+      "version": "0.3.0",
+      "summary": [
+        "BYMYSELF.ai now has standalone desktop downloads for Windows 11 x64 and Ubuntu 24.04 x64. Extract the ZIP and launch the included application.",
+        "The desktop builds include their runtime and the local classifier. Create or open an encrypted vault, import the transcript files you choose, and enable local inference whenever you want to use it.",
+        "The website shows platform requirements, what to expect at launch, and the exact source and checksum before you opt in to download."
+      ],
+      "reviewQuestions": [
+        "Check what the Windows and Linux packages bundle and what their operating systems provide. How does each desktop edition launch without a browser or model download?",
+        "Trace network request blocking, the sandboxed renderer, file selection, and encrypted vault saving. Can either desktop build fetch content or updates in normal use?",
+        "Check that local inference starts off and that the website still asks for download consent before showing the asset link. Distinguish source evidence from platform and signing claims."
       ]
     }
   }

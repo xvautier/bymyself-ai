@@ -37,6 +37,8 @@
   const copyStatus = document.getElementById("copy-status");
   const consent = document.getElementById("download-consent");
   const selectedDownload = document.getElementById("selected-download");
+  const downloadDetails = document.getElementById("download-details");
+  const selectedInstall = document.getElementById("selected-install");
   const selectedChecksum = document.getElementById("selected-checksum");
   const optIn = document.getElementById("download-opt-in");
   const releaseButton = document.getElementById("approved-download");
@@ -209,7 +211,7 @@
   function renderReview(review, download) {
     reviewTitle.textContent = review ? "Ask your AI about " + review.version : "Ask your AI";
     reviewIntro.textContent = review
-      ? "I share the exact release and its source so you can decide whether to install it."
+      ? "Review the exact release and its source before installing."
       : initialIntro;
     links.replaceChildren();
     changes.replaceChildren();
@@ -223,12 +225,18 @@
     }
     links.hidden = !links.childElementCount;
     changes.hidden = !changes.childElementCount;
-    releaseSummary.hidden = changes.hidden;
+    releaseSummary.hidden = changes.hidden && links.hidden;
+    releaseSummary.open = false;
+    preview.open = false;
     prompt.textContent = review ? buildPrompt(review) : initialPrompt;
     copyStatus.textContent = "";
     selection = download;
     consent.hidden = !download;
+    downloadDetails.hidden = !download;
+    downloadDetails.open = false;
     selectedChecksum.textContent = download?.sha256 || "";
+    selectedInstall.textContent = "";
+    selectedInstall.hidden = true;
     if (declineButton) declineButton.hidden = !download;
     optIn.checked = false;
     releaseButton.removeAttribute("href");
@@ -236,11 +244,13 @@
     if (download) {
       selectedDownload.textContent = names[download.platform] + " · " + productName + " " + review.version;
       if (download.distribution === "portable") {
-        selectedDownload.textContent += ". This portable file opens in your browser. Native operating-system safeguards differ.";
+        selectedInstall.textContent = "This portable file opens in your browser. Native operating-system safeguards differ.";
+      } else if (download.desktop) {
+        selectedInstall.textContent = download.desktop.system + ". " + download.desktop.launch;
+      } else if (download.platform === "macos") {
+        selectedInstall.textContent = "Requires macOS 14 or later. Open the ZIP to get the app.";
       }
-      if (download.desktop) {
-        selectedDownload.textContent += " · " + download.desktop.system + ". " + download.desktop.launch;
-      }
+      selectedInstall.hidden = !selectedInstall.textContent;
       releaseButton.textContent = "Download for " + names[download.platform];
     }
   }
@@ -318,7 +328,7 @@
       if (!review || !url || !validDesktop || typeof entry.sha256 !== "string" || !checksum.test(entry.sha256)) continue;
       const offer = { platform, review, url, sha256: entry.sha256, distribution: entry.distribution, desktop };
       downloads.set(platform, offer);
-      status.textContent = "Version " + review.version;
+      status.textContent = "v" + review.version;
       if (entry.distribution === "portable") status.textContent += " · portable browser app";
       if (desktop) status.textContent += " · " + desktop.system;
       action.addEventListener("click", () => {

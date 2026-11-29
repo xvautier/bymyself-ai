@@ -244,7 +244,8 @@ summary {
   cursor: pointer;
 }
 
-.platform-chooser summary, .prompt-preview summary, .release-summary summary, .source-build summary {
+.platform-chooser summary, .prompt-preview summary, .release-summary summary,
+.download-details summary, .source-build summary, .update-details summary {
   padding-block: .19rem;
   color: var(--blue);
   text-decoration: underline;
@@ -405,8 +406,28 @@ summary {
   display: none;
 }
 
-.prompt-preview, .release-summary {
+.prompt-preview, .release-summary, .download-details, .update-details {
   font-size: .88rem;
+}
+
+.download-details + .release-summary {
+  margin-top: .2rem;
+}
+
+.file-details {
+  margin-block: .3rem .55rem;
+  padding: .45rem .65rem;
+  border-inline-start: 2px solid var(--rule);
+  color: var(--muted);
+}
+
+.file-details p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.file-details p + p {
+  margin-top: .35rem;
 }
 
 .prompt-preview {
@@ -459,7 +480,16 @@ summary {
   overflow-wrap: anywhere;
 }
 
+.download-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .16rem .8rem;
+  margin-bottom: .45rem;
+}
+
 #selected-download {
+  margin: 0;
   font-weight: 700;
 }
 
@@ -527,6 +557,10 @@ summary {
   font-size: .9rem;
 }
 
+.update-details {
+  margin-top: .7rem;
+}
+
 @media (max-width: 46rem) {
   .download-panel {
     grid-template-columns: minmax(0, 1fr);
@@ -534,6 +568,11 @@ summary {
 }
 
 @media (max-width: 32rem) {
+  .site-header {
+    min-height: 3.12rem;
+    padding-block: .3rem;
+  }
+
   .site-tabs {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -546,10 +585,49 @@ summary {
   }
 
   .site-panel {
-    padding-block: 1rem 1.25rem;
+    padding-block: .73rem .35rem;
+  }
+
+  .download-panel {
+    gap: .75rem;
+  }
+
+  .hero-copy h1 {
+    max-width: none;
+    font-size: clamp(1.85rem, 8.6vw, 2.75rem);
   }
 
   .hero-copy > p {
-    margin-top: .82rem;
+    margin-top: .58rem;
+    line-height: 1.42;
+  }
+
+  .download-controls {
+    padding: .68rem;
+  }
+
+  .platform-list li {
+    padding-block: .34rem;
+  }
+
+  .download-note {
+    font-size: .85rem;
+    line-height: 1.42;
+  }
+
+  .consent-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .45rem;
+  }
+
+  .consent-actions .button {
+    min-width: 0;
+    padding-inline: .42rem;
+    font-size: .86rem;
+  }
+
+  .consent-decline {
+    justify-self: start;
   }
 }

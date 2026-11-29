@@ -77,16 +77,16 @@
           <div class="review-body">
             <p class="review-intro" id="review-intro">Get an independent explanation of what BYMYSELF.ai does, what it reads, and what stays on your device.</p>
             <div class="download-consent" id="download-consent" hidden>
-              <p id="selected-download"></p>
-              <p><a class="change-platform" href="#os-choices">Choose another OS</a></p>
-              <p><strong>Download SHA-256</strong> <code id="selected-checksum"></code></p>
-              <p id="download-inference"><strong>Local inference is built in.</strong> It works offline from the first run with no extra installs. It stays off until you turn it on.</p>
+              <div class="download-selection">
+                <p id="selected-download"></p>
+                <a class="change-platform" href="#os-choices">Choose another OS</a>
+              </div>
               <label class="consent-label">
                 <input type="checkbox" id="download-opt-in">
                 <span>I choose to download this version.</span>
               </label>
               <div class="consent-actions">
-                <a class="button copy-button" id="approved-download" aria-describedby="download-inference" hidden>Download</a>
+                <a class="button copy-button" id="approved-download" hidden>Download</a>
                 <button class="button consent-decline" id="decline-download" type="button">Keep my version</button>
               </div>
             </div>
@@ -108,11 +108,19 @@ Explain how to check the published downloads and whether build or signing eviden
                 <p class="manual-copy">Open the full prompt and copy its text to your AI assistant.</p>
               </noscript>
             </div>
-            <details class="release-summary" id="release-summary" hidden>
-              <summary>What changed</summary>
-              <ul class="release-changes" id="release-changes" hidden></ul>
+            <details class="download-details" id="download-details" hidden>
+              <summary>Download details</summary>
+              <div class="file-details">
+                <p id="selected-install" hidden></p>
+                <p><strong>Download SHA-256</strong> <code id="selected-checksum"></code></p>
+                <p><strong>Local inference is built in.</strong> It works offline from the first run with no extra installs. It stays off until you turn it on.</p>
+              </div>
             </details>
-            <nav class="review-links" id="review-links" aria-label="Public release evidence" hidden></nav>
+            <details class="release-summary" id="release-summary" hidden>
+              <summary>Release notes and source</summary>
+              <ul class="release-changes" id="release-changes" hidden></ul>
+              <nav class="review-links" id="review-links" aria-label="Public release evidence" hidden></nav>
+            </details>
           </div>
         </section>
       </section>
@@ -145,9 +153,12 @@ Explain how to check the published downloads and whether build or signing eviden
         <div class="content-panel updates" id="updates">
           <h2 id="updates-title">Each update is your choice.</h2>
           <p>You can skip every update. Your copy has no expiration date and keeps working offline on a compatible computer.</p>
-          <p>For each release, I explain what changed, why I changed it, and what it means for your vault. I link to the exact source and code changes. Use the AI review prompt to help decide whether to install it.</p>
-          <p>I build and maintain BYMYSELF.ai on my own. You can read, use, or fork the public source under the MIT license. Only I publish changes to the official project.</p>
           <a class="text-link" href="#review">Read the review prompt</a>
+          <details class="update-details">
+            <summary>Release and maintenance policy</summary>
+            <p>For each release, I explain what changed, why I changed it, and what it means for your vault. I link to the exact source and code changes. Use the AI review prompt to help decide whether to install it.</p>
+            <p>I build and maintain BYMYSELF.ai on my own. You can read, use, or fork the public source under the MIT license. Only I publish changes to the official project.</p>
+          </details>
         </div>
       </section>
     </div>

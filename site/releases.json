@@ -2,42 +2,41 @@
   "platforms": {
     "macos": {
       "status": "available",
-      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.3.1/BYMYSELF.ai-macOS.zip",
-      "version": "0.3.1",
-      "sha256": "e144b021d2dcc73825a3fa2634b9d81e1eae11cb082c1078be2bac2e4e71e873"
+      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.3.2/bymyself.ai-macOS.zip",
+      "version": "0.3.2",
+      "sha256": "f2f748ae55a5a05d0db93cb2efcaa2a9cca191ec0b6df211cfe6774eb1b6cdae"
     },
     "windows": {
       "status": "available",
-      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.3.1/BYMYSELF.ai-Windows-x64.zip",
-      "version": "0.3.1",
-      "sha256": "2361d5c3cdbffef2ca58cf036d696476dbae2bb2ee4af8844723c597406b65df",
+      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.3.2/bymyself.ai-Windows-x64.zip",
+      "version": "0.3.2",
+      "sha256": "721e3cdfd7f9e3e86a67becb70fac35aaf1f90176fd64b2f90e03e1fe0281d88",
       "distribution": "desktop",
       "architecture": "x64"
     },
     "linux": {
       "status": "available",
-      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.3.1/BYMYSELF.ai-Linux-x64.zip",
-      "version": "0.3.1",
-      "sha256": "50b0e487877bc58379a678e0d05089e458cbcceb8c531d4a511ab31e12d6e02f",
+      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.3.2/bymyself.ai-Linux-x64.zip",
+      "version": "0.3.2",
+      "sha256": "65aa6ce4ffd054fa327172c1b20fcdafb05994b729a056a1cc2a5ef828a4508a",
       "distribution": "desktop",
       "architecture": "x64"
     }
   },
   "review": {
     "repository": "https://github.com/xvautier/bymyself-ai",
-    "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.3.1",
-    "comparison": "https://github.com/xvautier/bymyself-ai/compare/8dc0d3c5a0c4c79be241ce6810004df950bf4dee...4d27e46c406e18daf4401b2094d1158274129e95",
-    "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/8dc0d3c5a0c4c79be241ce6810004df950bf4dee",
-    "toRevision": "https://github.com/xvautier/bymyself-ai/tree/4d27e46c406e18daf4401b2094d1158274129e95",
-    "version": "0.3.1",
+    "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.3.2",
+    "comparison": "https://github.com/xvautier/bymyself-ai/compare/4d27e46c406e18daf4401b2094d1158274129e95...c44d807f24cd8b32c65b87a0a10b39c3e1f62387",
+    "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/4d27e46c406e18daf4401b2094d1158274129e95",
+    "toRevision": "https://github.com/xvautier/bymyself-ai/tree/c44d807f24cd8b32c65b87a0a10b39c3e1f62387",
+    "version": "0.3.2",
     "summary": [
-      "The desktop apps now offer a top-right Ko-fi donation button. They ask before opening the default browser and hide the button for one calendar month after confirmation.",
-      "The website’s AI review prompt now covers the whole release. It gives every reader the same prompt for a version, regardless of which download they select."
+      "The app now appears as bymyself.ai in its interface, app launcher, and saved vault reader.",
+      "The download tab now leads with “Keep what you learn with AI.” A larger download button opens the matching release review before you opt in."
     ],
     "reviewQuestions": [
-      "Trace what happens from the first click on Donate through cancellation or confirmation. Verify the exact external address, where the browser opens, and when the button can appear again.",
-      "Inspect where the app stores the cooldown. Check whether the donation action reads or transmits any vault data and whether it changes the normal offline workflows.",
-      "Check whether the website produces the same review prompt for every download of this version. Find the opt-in controls and the separate checksum for each file."
+      "Check where the lowercase name appears in the application, archive, and vault reader. Trace how the app still finds and opens an existing encrypted vault.",
+      "Follow the main website button and the alternate operating-system picker. Verify the exact release, checksum, and opt-in before the archive link appears."
     ]
   },
   "reviews": {
@@ -109,6 +108,22 @@
         "Trace what happens from the first click on Donate through cancellation or confirmation. Verify the exact external address, where the browser opens, and when the button can appear again.",
         "Inspect where the app stores the cooldown. Check whether the donation action reads or transmits any vault data and whether it changes the normal offline workflows.",
         "Check whether the website produces the same review prompt for every download of this version. Find the opt-in controls and the separate checksum for each file."
+      ]
+    },
+    "0.3.2": {
+      "repository": "https://github.com/xvautier/bymyself-ai",
+      "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.3.2",
+      "comparison": "https://github.com/xvautier/bymyself-ai/compare/4d27e46c406e18daf4401b2094d1158274129e95...c44d807f24cd8b32c65b87a0a10b39c3e1f62387",
+      "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/4d27e46c406e18daf4401b2094d1158274129e95",
+      "toRevision": "https://github.com/xvautier/bymyself-ai/tree/c44d807f24cd8b32c65b87a0a10b39c3e1f62387",
+      "version": "0.3.2",
+      "summary": [
+        "The app now appears as bymyself.ai in its interface, app launcher, and saved vault reader.",
+        "The download tab now leads with “Keep what you learn with AI.” A larger download button opens the matching release review before you opt in."
+      ],
+      "reviewQuestions": [
+        "Check where the lowercase name appears in the application, archive, and vault reader. Trace how the app still finds and opens an existing encrypted vault.",
+        "Follow the main website button and the alternate operating-system picker. Verify the exact release, checksum, and opt-in before the archive link appears."
       ]
     }
   }

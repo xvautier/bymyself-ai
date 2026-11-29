@@ -90,17 +90,20 @@ To undo the bridge, first run the rollback command again while both hostnames st
 
 ## Forward buymyself.ai
 
-Complete the BYMYSELF.ai HTTPS verification above first. In Squarespace, open **Domains → buymyself.ai → Website → Domain Forwarding Rules → Add rule**. Complete the account verification if prompted. Add `@` and `www` to one rule, enter `bymyself.ai` without a URL scheme, and select **Permanent Redirect (301)** and **Maintain paths**. Keep HTTPS enabled. If Squarespace reports conflicts, remove only the web records at those two hosts that conflict with the forwarding rule. Preserve mail, security, verification, and domain-connect records.
+Complete the BYMYSELF.ai HTTPS verification above first. In Squarespace, open **Domains → buymyself.ai → Website → Domain forwarding → Add rule**. Complete the account verification if prompted. Enter `bymyself.ai` without a URL scheme and select **Permanent Redirect (301)** and **Maintain paths**. If adding both `@` and `www` conflicts with the parking preset, save `@` first so Squarespace replaces its web defaults. Then edit the rule to add `www`.
 
 Squarespace serves this redirect directly. It can take up to 48 hours for forwarding to update. [Squarespace forwarding guide](https://support.squarespace.com/hc/en-us/articles/214767107-Forwarding-a-domain)
 
 ```bash
 test "$(curl --noproxy '*' -fsS --max-time 15 https://bymyself.ai/health)" = ok
 for hostname in buymyself.ai www.buymyself.ai; do
-  test "$(curl --noproxy '*' -fsS --max-time 15 -o /dev/null -w '%{http_code} %{redirect_url}' \
-    "https://$hostname/health")" = '301 https://bymyself.ai/health'
-  test "$(curl --noproxy '*' -fsSL --max-time 15 "http://$hostname/health")" = ok
+  test "$(curl --noproxy '*' -fsS --max-time 15 -o /dev/null -w '%{http_code}' \
+    "https://$hostname/health")" = 301
+  for scheme in http https; do
+    test "$(curl --noproxy '*' -fsSL --max-redirs 4 --max-time 15 -o /dev/null -w '%{http_code} %{url_effective}' \
+      "$scheme://$hostname/health")" = '200 https://bymyself.ai/health'
+  done
 done
 ```
 
-Both HTTPS hostnames should return 301 to the corresponding secure BYMYSELF.ai URL. If the forward points elsewhere, correct or remove the new rule in Squarespace and verify again.
+Both aliases must accept HTTPS with valid certificates and reach the corresponding HTTPS page on the canonical site. Squarespace currently returns a 301 to the canonical HTTP URL, which upgrades to HTTPS. If the forward points elsewhere, correct the rule in Squarespace and verify again.

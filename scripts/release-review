@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -131,6 +132,15 @@ def verify_portable(source_tree, artifact):
         raise ValueError("The portable HTML differs from the pinned build.")
 
 
+def build_desktop_html(source_tree, destination, version):
+    subprocess.run(
+        [sys.executable, str(source_tree.resolve() / "portable/build.py"),
+         "--desktop", "--version", version, "--output", str(destination)],
+        check=True, text=True, capture_output=True,
+    )
+    return destination.read_bytes()
+
+
 def verify_desktop(source_tree, artifact, platform, version):
     filename, launcher = DESKTOP_FILES[platform]
     if artifact.name != filename:
@@ -143,15 +153,7 @@ def verify_desktop(source_tree, artifact, platform, version):
         "icon.png": "site/icon.png",
         "LICENSE": "LICENSE",
     }
-    with TemporaryDirectory(prefix="bymyself-desktop-review-") as directory:
-        built = Path(directory) / "app.html"
-        subprocess.run(
-            [sys.executable, str(source_tree.resolve() / "portable/build.py"),
-             "--desktop", "--version", version, "--output", str(built)],
-            check=True, text=True, capture_output=True,
-        )
-        expected_html = built.read_bytes()
-    with ZipFile(artifact) as archive:
+    with ZipFile(artifact) as archive, TemporaryDirectory(prefix="bymyself-desktop-review-") as directory:
         entries = archive.infolist()
         names = {entry.filename.casefold() for entry in entries}
         if len(names) != len(entries) or any(
@@ -167,10 +169,30 @@ def verify_desktop(source_tree, artifact, platform, version):
         if not required <= set(archive.namelist()) or app_root + "resources/default_app.asar" in archive.namelist():
             raise ValueError("Desktop ZIP does not contain the expected application and runtime notices.")
         for name, source in app_files.items():
-            if archive.read(app_root + "resources/app/" + name) != (source_tree / source).read_bytes():
+            packaged = archive.read(app_root + "resources/app/" + name)
+            reviewed = (source_tree / source).read_bytes()
+            if platform == "windows" and name != "icon.png":
+                # Git can check out text with CRLF on Windows. Compare its content.
+                packaged = packaged.replace(b"\r\n", b"\n")
+                reviewed = reviewed.replace(b"\r\n", b"\n")
+            if packaged != reviewed:
                 raise ValueError(f"Desktop ZIP {name} differs from the reviewed source.")
         metadata = json.loads(archive.read(app_root + "resources/app/package.json"))
-        if metadata["version"] != version or archive.read(app_root + "resources/app/app.html") != expected_html:
+        packaged_html = archive.read(app_root + "resources/app/app.html")
+        workspace = Path(directory)
+        expected_html = build_desktop_html(source_tree, workspace / "app.html", version)
+        if platform == "windows" and packaged_html != expected_html:
+            # Reproduce a Windows Git checkout for resources embedded as raw bytes.
+            # The finished page and its CSP hashes must still match byte for byte.
+            windows_source = workspace / "windows-source"
+            resources = Path("Sources/BYMYSELFCore/Resources")
+            shutil.copytree(source_tree / "portable", windows_source / "portable")
+            shutil.copytree(source_tree / resources, windows_source / resources)
+            for name in ("Vault.html", "LocalTagger.json"):
+                path = windows_source / resources / name
+                path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+            expected_html = build_desktop_html(windows_source, workspace / "windows.html", version)
+        if metadata["version"] != version or packaged_html != expected_html:
             raise ValueError("Desktop ZIP version or bundled HTML differs from the reviewed build.")
         binary = archive.getinfo(app_root + launcher)
         with archive.open(binary) as stream:

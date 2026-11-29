@@ -195,6 +195,12 @@ button, input {
   transform: translate(1px, 1px);
 }
 
+.site-nav .donation-button {
+  min-height: 2.2rem;
+  padding: .35rem .72rem;
+  white-space: nowrap;
+}
+
 .download-button, #approved-download {
   background: var(--navy);
   color: white;

@@ -59,6 +59,9 @@ ditto -c -k --sequesterRsrc --keepParent "$app" "$stage/$archive"
 if [[ -e "dist/$bundle" ]]; then
     mv "dist/$bundle" "$stage/previous.app"
 fi
+if [[ -e "dist/$archive" ]]; then
+    mv "dist/$archive" "$stage/previous.zip"
+fi
 mv "$app" "dist/$bundle"
 mv "$stage/$archive" "dist/$archive"
 printf 'Built %s/dist/%s and %s\n' "$PWD" "$bundle" "$archive"

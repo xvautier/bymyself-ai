@@ -608,6 +608,10 @@ summary {
 }
 
 @media (max-width: 32rem) {
+  .release-history {
+    margin-top: .65rem;
+  }
+
   .site-header {
     min-height: 3.12rem;
     padding-block: .3rem;

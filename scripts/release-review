@@ -296,7 +296,7 @@ def updated_manifest(original, version, base, head, github, summary, downloads, 
 
 
 def markdown(version, review, downloads, summary, effects, installation, verification, changes):
-    lines = [f"# BYMYSELF.ai {version}", "", "## What changed", ""]
+    lines = [f"# bymyself.ai {version}", "", "## What changed", ""]
     lines.extend(f"- {item}" for item in summary)
     for item in changes:
         lines += ["", f"### {item['title']}", "", item["reason"], "", item["effect"], ""]
@@ -316,7 +316,7 @@ def markdown(version, review, downloads, summary, effects, installation, verific
         lines += [f"- [Full comparison between build commits]({review['comparison']})",
                   f"- [Earlier build source at its exact commit]({review['fromRevision']})"]
     prompt = [
-        f"Review BYMYSELF.ai {version} as a whole. Explain what changed like I’m five, then give me a short technical assessment.",
+        f"Review bymyself.ai {version} as a whole. Explain what changed like I’m five, then give me a short technical assessment.",
         "",
         "Use only these public links.",
         review["releaseNotes"],

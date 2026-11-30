@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Copy an encrypted owner vault between its HTML reader and data-only JSON."""
+
+import argparse
+import base64
+import binascii
+import ctypes
+import errno
+import json
+import os
+from pathlib import Path
+import secrets
+import stat
+import sys
+
+
+MAX_BYTES = 96 * 1024 * 1024  # Same complete-document bound as the portable app.
+OPEN = b'<template id="vault-payload">'
+CLOSE = b"</template>"
+READER = Path(__file__).resolve().parents[1] / "Sources/BYMYSELFCore/Resources/Vault.html"
+
+
+def read_regular(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as file:
+        before = os.fstat(fd)
+        if not stat.S_ISREG(before.st_mode) or not 0 < before.st_size <= MAX_BYTES:
+            raise ValueError("Input must be a nonempty regular file of at most 96 MiB.")
+        data = file.read(before.st_size + 1)
+        after = os.fstat(fd)
+        if (len(data) != before.st_size or before.st_mtime_ns != after.st_mtime_ns
+                or before.st_ctime_ns != after.st_ctime_ns):
+            raise ValueError("Input changed during the read. Save the vault and try again.")
+        return data
+
+
+def checked_base64(value):
+    if type(value) is not str or not value.isascii():
+        raise ValueError("Invalid vault base64 value.")
+    try:
+        decoded = base64.b64decode(value, validate=True)
+    except binascii.Error as error:
+        raise ValueError("Invalid vault base64 value.") from error
+    if base64.b64encode(decoded).decode("ascii") != value:
+        raise ValueError("Vault base64 must use canonical padding.")
+    return len(decoded)
+
+
+def envelope(data):
+    # The v1 envelope is a flat object containing three keys and two strings.
+    # Reject nested and unbounded collections before handing input to the JSON parser.
+    if (data.count(b"{") != 1 or data.count(b"}") != 1 or b"[" in data
+            or data.count(b",") != 2 or data.count(b'"') != 10):
+        raise ValueError("Expected exactly the three fields of a v1 owner vault.")
+    def v1_number(number):
+        if number != "1":
+            raise ValueError("Expected the integer v1 format version.")
+        return 1
+
+    value = json.loads(data.decode("ascii"), parse_int=v1_number, parse_float=v1_number)
+    if (type(value) is not dict or value.keys() != {"version", "salt", "box"}
+            or type(value["version"]) is not int or value["version"] != 1):
+        raise ValueError("Expected a v1 encrypted owner vault.")
+    if checked_base64(value["salt"]) != 16 or checked_base64(value["box"]) < 28:
+        raise ValueError("Invalid v1 salt or sealed-box length.")
+    # Emit only validated data. No bytes from the input reader become executable code.
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("ascii")
+
+
+def extract(document):
+    if document.count(OPEN) != 1:
+        raise ValueError("Expected one v1 vault payload in the HTML file.")
+    start = document.index(OPEN) + len(OPEN)
+    end = document.find(CLOSE, start)
+    if end == -1:
+        raise ValueError("Incomplete HTML vault payload.")
+    return envelope(document[start:end]) + b"\n"
+
+
+def restore(backup):
+    payload = envelope(backup)
+    reader = read_regular(READER)
+    if reader.count(OPEN) != 1 or OPEN + CLOSE not in reader:
+        raise ValueError("The trusted checkout is missing its empty reader template.")
+    if len(reader) + len(payload) > MAX_BYTES:
+        raise ValueError("Restored reader exceeds the supported 96 MiB limit.")
+    return reader.replace(OPEN + CLOSE, OPEN + payload + CLOSE)
+
+
+def reject_extended_acl(fd):
+    if sys.platform != "darwin":
+        return
+    # Darwin ACL grants can exceed the POSIX mode, including on inherited files.
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.acl_get_fd_np.argtypes = [ctypes.c_int, ctypes.c_int]
+    libc.acl_get_fd_np.restype = ctypes.c_void_p
+    acl = libc.acl_get_fd_np(fd, 0x100)  # ACL_TYPE_EXTENDED
+    if acl:
+        libc.acl_free(ctypes.c_void_p(acl))
+        raise ValueError("Choose a private destination folder without extended ACLs.")
+    if ctypes.get_errno() not in (errno.ENOENT, errno.ENOTSUP):
+        raise ValueError("Could not verify the destination ACL.")
+
+
+def save_new(output, data):
+    # Link a fully written private file into place. Concurrent invocations can never
+    # replace an existing destination, and a failed write cannot publish a partial file.
+    parent = os.open(output.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    temporary = ".vault-backup-" + secrets.token_hex(16)
+    try:
+        info = os.fstat(parent)
+        if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+            raise ValueError("Choose a destination directory you own without group or other write access.")
+        reject_extended_acl(parent)
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+        try:
+            with os.fdopen(fd, "wb") as file:
+                os.fchmod(fd, 0o600)
+                if stat.S_IMODE(os.fstat(fd).st_mode) != 0o600:
+                    raise ValueError("Destination filesystem must support private file permissions.")
+                reject_extended_acl(fd)
+                file.write(data)
+                file.flush()
+                os.fsync(fd)
+            os.link(temporary, output.name, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
+        finally:
+            os.unlink(temporary, dir_fd=parent)
+    finally:
+        os.close(parent)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["extract", "restore"])
+    parser.add_argument("source", type=Path)
+    parser.add_argument("destination", type=Path, help="A new file in an existing private local directory")
+    args = parser.parse_args()
+    if sys.platform not in ("linux", "darwin") or os.link not in os.supports_dir_fd:
+        parser.exit(1, "Use a POSIX filesystem on macOS or Linux with private permissions and hard links.\n")
+    try:
+        source = read_regular(args.source)
+        output = extract(source) if args.action == "extract" else restore(source)
+        save_new(args.destination, output)
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()

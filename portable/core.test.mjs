@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, webcrypto } from "node:crypto";
-import { readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -61,6 +61,81 @@ test("encrypts the native v1 vault layout and rejects wrong passwords and tamper
   const resaved = await core.sealVault(copy.data, copy.key, copy.salt, reader);
   assert.notEqual(resaved, document);
   assert.deepEqual(normalized((await core.openVault(resaved, passphrase)).data), normalized(data));
+});
+
+const backupTool = fileURLToPath(file("../scripts/vault-backup"));
+const backupPlatforms = { skip: !["linux", "darwin"].includes(process.platform) };
+const runBackup = (action, input, output) => spawnSync(backupTool, [action, input, output], { encoding: "utf8" });
+
+test("owner backup restores the full encrypted vault into the checkout's reader", backupPlatforms, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bymyself-owner-backup-"));
+  try {
+    const html = join(dir, "owner.html"), backup = join(dir, "backup.json"), restored = join(dir, "restored.html");
+    const { key, salt, data } = await core.newVault(passphrase);
+    data.shareCorrespondences = [{ id: sourceID, title: "Private mapping",
+      entries: [{ alias: "[term 1]", original: "Synthetic internal project" }] }];
+    const document = await core.sealVault(data, key, salt, reader);
+    const open = '<template id="vault-payload">', close = "</template>";
+    const originalBox = JSON.parse(document.split(open)[1].split(close)[0]);
+    // Export even if the old reader has additional markup. Only its ciphertext survives.
+    writeFileSync(html, document.replace("</head>", "<!-- previous reader metadata --></head>"));
+    const previous = readFileSync(html);
+    const first = runBackup("extract", html, backup);
+    assert.equal(first.status, 0, first.stderr);
+    assert.deepEqual(JSON.parse(readFileSync(backup, "utf8")), originalBox);
+    assert.equal(statSync(backup).mode & 0o777, 0o600);
+    const second = runBackup("restore", backup, restored);
+    assert.equal(second.status, 0, second.stderr);
+    assert.equal(statSync(restored).mode & 0o777, 0o600);
+    const rebuilt = readFileSync(restored, "utf8");
+    assert.equal(rebuilt, reader.replace(open + close, open + readFileSync(backup, "utf8").trim() + close));
+    assert.deepEqual(readFileSync(html), previous);
+    assert.deepEqual(normalized((await core.openVault(rebuilt, passphrase)).data), normalized(data));
+    await assert.rejects(core.openVault(rebuilt, "incorrect passphrase"), /passphrase is incorrect/);
+    const changed = { ...originalBox, box: (originalBox.box[0] === "A" ? "B" : "A") + originalBox.box.slice(1) };
+    writeFileSync(backup, JSON.stringify(changed));
+    const modified = join(dir, "modified.html");
+    assert.equal(runBackup("restore", backup, modified).status, 0);
+    await assert.rejects(core.openVault(readFileSync(modified, "utf8"), passphrase), /passphrase is incorrect/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("owner backup rejects ambiguous envelopes, nonregular inputs and existing outputs", backupPlatforms, () => {
+  const dir = mkdtempSync(join(tmpdir(), "bymyself-owner-backup-validation-"));
+  try {
+    const source = join(dir, "input"), output = join(dir, "output"), link = join(dir, "link");
+    const fields = { version: 1, salt: Buffer.alloc(16).toString("base64"), box: Buffer.alloc(28).toString("base64") };
+    const regular = JSON.stringify(fields);
+    for (const invalid of [regular + "extra", regular.replace('"version":1', '"version":1,"version":1'),
+      ...[{ ...fields, version: true }, { ...fields, version: 2 }, { ...fields, salt: "AA==" },
+        { ...fields, box: "AA==" }, { ...fields, box: "not base64" }, { ...fields, box: {} },
+        { ...fields, box: "<p>text</p>" }, { ...fields, unknown: 0 },
+        { ...fields, salt: "AAAAAAAAAAAAAAAAAAAAAB==" }].map(item => JSON.stringify(item))]) {
+      writeFileSync(source, invalid);
+      assert.notEqual(runBackup("restore", source, output).status, 0);
+      assert.equal(existsSync(output), false);
+    }
+    writeFileSync(source, '<template id="vault-payload">' + regular + '</template><template id="vault-payload"></template>');
+    assert.notEqual(runBackup("extract", source, output).status, 0);
+    assert.notEqual(runBackup("restore", dir, output).status, 0);
+    const fifo = join(dir, "pipe");
+    assert.equal(spawnSync("mkfifo", [fifo]).status, 0);
+    assert.notEqual(runBackup("restore", fifo, output).status, 0);
+    writeFileSync(source, regular);
+    symlinkSync(source, link);
+    assert.notEqual(runBackup("restore", link, output).status, 0);
+    assert.notEqual(runBackup("restore", source, link).status, 0);
+    writeFileSync(output, "keep this file");
+    assert.notEqual(runBackup("restore", source, output).status, 0);
+    assert.equal(readFileSync(output, "utf8"), "keep this file");
+    assert.equal(readFileSync(source, "utf8"), regular);
+    truncateSync(source, 96 * 1024 * 1024 + 1);
+    assert.notEqual(runBackup("restore", source, join(dir, "absent")).status, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("the same bundled classifier tags local topics and builds a bounded graph snapshot", () => {

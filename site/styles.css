@@ -708,3 +708,11 @@ summary {
     justify-self: start;
   }
 }
+
+.header-links { display: flex; align-items: center; gap: 1rem; }
+.trust-page { display: block; overflow-y: auto; }
+.trust-page main { max-width: 48rem; padding-block: 1rem 4rem; }
+.trust-page .wordmark { text-decoration: none; }
+.trust-page h1 { font: bold clamp(2rem, 5vw, 3.5rem)/1.08 var(--mono); }
+.trust-page h2 { margin-block: 2rem .4rem; font-size: 1.3rem; }
+.trust-page p, .trust-page li { max-width: 69ch; }

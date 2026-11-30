@@ -107,7 +107,7 @@ PRE_UPDATE_PUBLIC_SOURCE = {
     "site/app.js",
     "site/releases.json",
 }
-PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
+V040_PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
     "Sources/BYMYSELFApp/AppUpdateModel.swift",
     "Sources/BYMYSELFCore/LocalSourceDiscovery.swift",
     "Sources/BYMYSELFReleaseCheck/ReleaseCheckService.swift",
@@ -121,6 +121,8 @@ PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
     "packaging/ReleaseCheck-Info.plist",
     "packaging/ReleaseCheck.entitlements",
 }
+
+PUBLIC_SOURCE = V040_PUBLIC_SOURCE | {"site/trust.html", "SECURITY.md"}
 
 
 def checked_file(path, repo=None):
@@ -157,7 +159,8 @@ def verify_source(blob, *, allow_legacy=False):
     entries = archive_entries(blob)
     files = {entry.filename for entry in entries if not entry.is_dir()}
     permitted = {f"{SOURCE_ROOT}/{name}" for name in PUBLIC_SOURCE}
-    if allow_legacy and files == {f"{SOURCE_ROOT}/{name}" for name in PRE_UPDATE_PUBLIC_SOURCE}:
+    if allow_legacy and any(files == {f"{SOURCE_ROOT}/{name}" for name in layout}
+                            for layout in (PRE_UPDATE_PUBLIC_SOURCE, V040_PUBLIC_SOURCE)):
         permitted = files
     folders = {entry.filename.rstrip("/") for entry in entries if entry.is_dir()}
     parents = {str(parent) for name in permitted for parent in PurePosixPath(name).parents}

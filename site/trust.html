@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <link rel="canonical" href="https://bymyself.ai/trust">
+  <link rel="icon" href="/icon.png">
+  <link rel="stylesheet" href="/styles.css">
+  <title>Privacy and security · bymyself.ai</title>
+</head>
+<body class="trust-page">
+  <header class="site-header shell">
+    <a class="wordmark" href="/"><span class="spark" aria-hidden="true"></span>bymyself.ai</a>
+    <a href="/#download">Downloads</a>
+  </header>
+  <main class="shell">
+    <h1>Privacy and security</h1>
+    <p>A vault keeps your chosen conversations on your computer. Opening it, exporting from it, and handing someone a copy give different people access. Here is what each step allows.</p>
+
+    <h2>Finding and importing conversations</h2>
+    <p>In desktop release 0.4.0, startup discovery checks standard local AI history locations and suggests folders. You can see the paths and leave them unchecked. Selecting a source and choosing Import lets the app read its supported files. Refreshing a connected source reads it again. A broad folder selection can include other people’s messages or confidential work. The portable app reads files you choose in the browser. <a href="https://github.com/xvautier/bymyself-ai/blob/v0.4.0/Sources/BYMYSELFCore/LocalSourceDiscovery.swift">Discovery</a> · <a href="https://github.com/xvautier/bymyself-ai/blob/v0.4.0/Sources/BYMYSELFCore/Scanner.swift">Import rules</a></p>
+
+    <h2>What goes online</h2>
+    <p>The macOS 0.4.0 vault process has no network entitlement. A separate helper requests the public release list at startup. Linux 0.4.0 makes that request from its Electron main process. The release server receives ordinary connection information, including the requesting IP address. The request contains no transcripts or vault passphrase. Opening a release or donation page hands the public address to your browser. <a href="https://github.com/xvautier/bymyself-ai/blob/v0.4.0/packaging/BYMYSELF.entitlements">Mac entitlements</a> · <a href="https://github.com/xvautier/bymyself-ai/blob/v0.4.0/Sources/BYMYSELFReleaseCheck/ReleaseCheckService.swift">Mac release helper</a> · <a href="https://github.com/xvautier/bymyself-ai/blob/v0.4.0/desktop/updates.cjs">Desktop update request</a></p>
+    <p>Windows 0.3.2 and Linux use Electron. The app restricts the renderer’s requests. Its main process runs with the user’s OS permissions. A portable vault opens in your browser, where extensions, the reader code, and the browser itself have their own privileges. Use an official reader and a browser profile you trust. <a href="https://github.com/xvautier/bymyself-ai/blob/v0.3.2/desktop/main.cjs">Windows 0.3.2</a> · <a href="https://github.com/xvautier/bymyself-ai/blob/v0.4.0/portable/README.md">Browser edition</a></p>
+
+    <h2>What the vault protects</h2>
+    <p>The 0.4.0 vault encrypts records with AES-256-GCM, a per-vault salt and a key derived from your passphrase with 600,000 PBKDF2-SHA-256 rounds. The maintainer has no recovery key. Local inference runs on your computer and starts off. An unlocked app displays readable data. Someone who controls your device, changes the HTML reader, or captures your screen may see it. <a href="https://github.com/xvautier/bymyself-ai/blob/v0.4.0/Sources/BYMYSELFCore/Vault.swift">Vault format</a> · <a href="https://github.com/xvautier/bymyself-ai/blob/v0.4.0/Sources/BYMYSELFCore/LocalTagger.swift">Local classifier</a></p>
+
+    <h2>Your experience and permission to share</h2>
+    <p>Your judgment has value, including the skills you develop on a contract. You can preserve a lesson in your own words and credit the people who contributed. Permission to read a company transcript, keep a personal copy, disclose it to someone else, and sell it are separate decisions. Before importing or exporting, check the terms that apply and the privacy of clients, colleagues and other people mentioned.</p>
+    <p>Through 0.4.0, Prepare to Share writes readable <code>listing.json</code> and <code>data.json</code>. Anyone with access to those files can read them. Review the listing as well as the records. Assisted masking can miss names, credentials, project details and recognizable combinations of facts. The app prepares a local draft. It does not post listings, arrange payments or send copies to recipients. <a href="https://github.com/xvautier/bymyself-ai/blob/v0.4.0/Sources/BYMYSELFCore/ShareDraft.swift">What leaves the vault in 0.4.0</a></p>
+
+    <h2>Removing your copies</h2>
+    <p>On macOS, use Show Vault Folder, quit the app, then remove the vault and any local share drafts you want to discard. In the browser and desktop editions, remove each saved vault or export from the destination you chose. Check your Trash, Downloads, sync services, version history and backups separately. Recipients control the copies you have already given them. Original source conversations remain with their respective tools.</p>
+
+    <h2>Checking a release</h2>
+    <p>Open the review for your platform to see its source revision, download checksum and verification notes. GitHub’s immutable release attestation ties the published files to a tag. A code signature identifies the publisher. These checks still require trust in the maintainer and build environment. We publish the checks actually run for each edition. <a href="/#updates">Release reviews</a> · <a href="https://github.com/xvautier/bymyself-ai/releases/tag/v0.4.0">0.4.0 evidence</a></p>
+    <p>If you find a privacy or security problem, include your platform, release and a synthetic example in a <a href="https://github.com/xvautier/bymyself-ai/security/advisories/new">private report to the maintainer</a>.</p>
+  </main>
+</body>
+</html>

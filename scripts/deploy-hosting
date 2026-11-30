@@ -30,6 +30,7 @@ SITE_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 STATIC = {
     "/index.html": REPO / "site/index.html",
+    "/trust.html": REPO / "site/trust.html",
     "/styles.css": REPO / "site/styles.css",
     "/icon.png": REPO / "site/icon.png",
     "/app.js": REPO / "site/app.js",
@@ -198,7 +199,7 @@ def verify(base_url, files, csp):
         ".txt": {"text/plain"}, ".sha256": {"text/plain"}, ".zip": {"application/zip", "application/octet-stream"},
     }
     for name, checksum in files.items():
-        path = {"/index.html": "/", "/health.txt": "/health"}.get(name, name)
+        path = {"/trust.html": "/trust", "/index.html": "/", "/health.txt": "/health"}.get(name, name)
         if name == "/404.html":
             continue
         status, headers, body = fetch(path)

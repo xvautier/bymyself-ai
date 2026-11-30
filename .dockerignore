@@ -3,6 +3,7 @@
 !Caddyfile.site
 !site/
 !site/index.html
+!site/trust.html
 !site/styles.css
 !site/icon.png
 !site/app.js

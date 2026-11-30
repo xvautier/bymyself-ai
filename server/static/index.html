@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>bymyself.ai · Server</title>
+  <link rel="icon" href="/icon.png">
+  <link rel="stylesheet" href="/styles.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to context</a>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <a href="/" class="brand" aria-label="bymyself.ai Server home"><span class="spark" aria-hidden="true"></span>bymyself<span class="brand-domain">.ai</span><span class="brand-edition">Server</span></a>
+      <div class="account">
+        <span id="session-name"></span>
+        <button type="button" id="people-button" class="quiet small" hidden>People</button>
+        <button type="button" id="login-button" class="quiet small" hidden>Sign in</button>
+        <button type="button" id="logout-button" class="quiet small" hidden>Sign out</button>
+      </div>
+    </div>
+  </header>
+  <div class="layout">
+    <aside class="sidebar" aria-labelledby="contexts-title">
+      <div class="side-heading"><h2 id="contexts-title">Contexts</h2><button id="create-context" class="small quiet" type="button" hidden>New context</button></div>
+      <nav id="context-list" aria-label="Accessible contexts"></nav>
+      <p id="sidebar-empty" class="muted" hidden>No accessible contexts.</p>
+    </aside>
+    <main id="main" tabindex="-1">
+      <p id="notice" class="notice" role="status" hidden></p>
+      <section id="welcome" aria-labelledby="welcome-title">
+        <div class="section-header"><h1 id="welcome-title">Opening Server…</h1><p id="welcome-message"></p></div>
+        <div class="controls">
+          <button type="button" id="welcome-action" class="primary" hidden></button>
+          <button type="button" id="retry" class="quiet" hidden>Try again</button>
+        </div>
+      </section>
+      <article id="workspace" hidden aria-labelledby="context-name">
+        <header class="context-header">
+          <div class="context-metadata"><span id="context-level"></span><span id="context-visibility"></span></div>
+          <h1 id="context-name" tabindex="-1"></h1>
+          <p id="context-description"></p>
+          <div class="context-actions">
+            <span id="context-role"></span>
+            <button type="button" id="copy-link" class="text-button">Copy link</button>
+            <a id="export" class="text-button" download>Export readable JSONL</a>
+          </div>
+        </header>
+        <nav id="section-nav" class="view-nav" aria-label="Context sections">
+          <button type="button" data-view="entries" aria-pressed="true">Entries</button>
+          <button type="button" data-view="sources" aria-pressed="false" hidden>Sources</button>
+          <button type="button" data-view="sharing" aria-pressed="false" hidden>Sharing</button>
+        </nav>
+        <section id="entries-panel" aria-labelledby="entries-title">
+          <div class="row-heading"><h2 id="entries-title">Entries</h2><button type="button" class="small quiet" id="refresh">Refresh</button></div>
+          <details id="entry-compose" class="disclosure" hidden>
+            <summary>Add an entry</summary>
+            <form id="entry-form">
+              <label>Title <small>(optional)</small><input name="title" maxlength="240"></label>
+              <label>Text<textarea name="text" required rows="4"></textarea></label>
+              <button class="primary">Save entry</button>
+            </form>
+          </details>
+          <p id="entries-empty" class="empty" hidden></p>
+          <ol id="entry-list" class="entry-list"></ol>
+          <button type="button" id="load-more" class="quiet" hidden>Load older entries</button>
+        </section>
+        <section id="sources-panel" aria-labelledby="sources-title" hidden>
+          <div class="row-heading"><h2 id="sources-title">Sources</h2></div>
+          <p class="intro">Register a source you own or have permission to use. Readers can see its name and origin with each entry. Use a safe label or a public URL without credentials.</p>
+          <form id="source-form" class="inline-form">
+            <label>Source name<input name="name" required maxlength="80" placeholder="Family calendar"></label>
+            <label>Source type<select name="kind"><option value="webhook">Webhook</option><option value="jsonl">JSONL file</option><option value="rss">RSS / Atom feed</option><option value="connector">Custom connector</option></select></label>
+            <label>Origin or authority<input name="origin" maxlength="500" required placeholder="Town clerk · public meeting minutes"></label>
+            <label class="check"><input name="authorized" type="checkbox" required> I’m authorized to collect this source for this context.</label>
+            <button class="primary">Register source</button>
+          </form>
+          <p id="sources-empty" class="empty" hidden>No sources registered.</p>
+          <ul id="source-list" class="item-list"></ul>
+        </section>
+        <section id="sharing-panel" aria-labelledby="sharing-title" hidden>
+          <h2 id="sharing-title">Sharing</h2>
+          <p class="intro" id="sharing-summary"></p>
+          <form id="level-form" class="inline-form">
+            <label>Context level<select name="level" id="context-level-choice"></select></label>
+            <button class="quiet">Save level</button>
+          </form>
+          <p class="hint">Changing level keeps named grants. Leaving Open ends public access. Choosing Open lets you publish separately.</p>
+          <h3>People with access</h3>
+          <form id="grant-form" class="inline-form">
+            <label>Person<select id="grant-person" name="user_id" required></select></label>
+            <label>Permission<select name="role"><option value="reader">Reader</option><option value="contributor">Contributor</option></select></label>
+            <button id="grant-button" class="primary">Save access</button>
+          </form>
+          <p class="hint">Readers can read and export. Contributors can also add entries. The server owner manages access and sources.</p>
+          <button type="button" class="text-button" id="manage-people">Manage server people</button>
+          <ul id="grant-list" class="item-list"></ul>
+          <div id="public-controls" class="public-controls" hidden>
+            <h3>Public access</h3><p id="public-summary"></p>
+            <button type="button" id="publish-button" class="quiet"></button>
+          </div>
+          <div class="remove-context"><button type="button" id="delete-context" class="text-button">Delete context…</button></div>
+        </section>
+      </article>
+    </main>
+  </div>
+
+  <dialog id="login-dialog" aria-labelledby="login-title">
+    <form id="login-form">
+      <h2 id="login-title">Sign in to Server</h2>
+      <p>Use the owner's token from server setup or the personal token your server owner gave you.</p>
+      <label>Access token<input name="token" type="password" autocomplete="off" required spellcheck="false" autofocus></label>
+      <p class="dialog-status" role="status"></p>
+      <div class="controls"><button class="primary">Sign in</button><button type="button" data-close class="quiet">Cancel</button></div>
+    </form>
+  </dialog>
+  <dialog id="create-dialog" aria-labelledby="create-title">
+    <form id="create-form">
+      <h2 id="create-title">New context</h2>
+      <label>Name<input name="name" maxlength="160" required autofocus></label>
+      <label>Level<select name="level">
+        <option value="personal">Personal</option><option value="family">Family</option><option value="community">Community</option>
+        <option value="city">City</option><option value="country">Country</option><option value="international">International</option><option value="open">Open</option>
+      </select></label>
+      <p class="hint">Every level starts private. Grant people access after creation. An open context can also be published.</p>
+      <label>Description <small>(optional)</small><textarea rows="2" name="description" maxlength="2000"></textarea></label>
+      <p class="dialog-status" role="status"></p>
+      <div class="controls"><button class="primary">Create context</button><button type="button" data-close class="quiet">Cancel</button></div>
+    </form>
+  </dialog>
+  <dialog id="people-dialog" aria-labelledby="people-title">
+    <h2 id="people-title">Server people</h2>
+    <p>Create a named sign-in, then grant that person access in each context you choose.</p>
+    <form id="person-form" class="inline-form">
+      <label>Person’s name<input name="name" maxlength="80" required autofocus></label><button class="primary">Create person</button>
+    </form>
+    <p class="dialog-status" role="status"></p><ul id="people-list" class="item-list"></ul>
+    <button type="button" data-close class="quiet">Close</button>
+  </dialog>
+  <dialog id="secret-dialog" aria-labelledby="secret-title">
+    <h2 id="secret-title"></h2><p id="secret-message"></p>
+    <label>Access token<input id="new-token" autocomplete="off" spellcheck="false" readonly></label>
+    <div class="controls"><button type="button" id="copy-token" class="quiet">Copy token</button><button type="button" data-close class="primary">Done</button></div>
+    <p class="dialog-status" role="status"></p>
+  </dialog>
+  <dialog id="delete-dialog" aria-labelledby="delete-title">
+    <form id="delete-form">
+      <h2 id="delete-title">Delete context?</h2>
+      <p>Deletion removes this context, its entries, source credentials, and access grants from this server. Other people keep any copies they exported. Backups may also contain copies.</p>
+      <label>Type the exact context name to confirm<strong id="delete-name"></strong><input name="confirm_name" required autocomplete="off" spellcheck="false" autofocus></label>
+      <p class="dialog-status" role="status"></p>
+      <div class="controls"><button class="danger">Delete context</button><button type="button" data-close class="quiet">Cancel</button></div>
+    </form>
+  </dialog>
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2><p id="confirm-message"></p>
+      <div class="controls"><button value="cancel" class="quiet" autofocus>Cancel</button><button value="confirm" class="danger" id="confirm-button"></button></div>
+    </form>
+  </dialog>
+  <noscript><p class="notice">Enable JavaScript in this browser to use the Server console.</p></noscript>
+</body>
+</html>

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Your context is your edge in the age of AI agents. Keep the conversations you choose in a private, searchable dataset. bymyself.ai is free, open source, and works offline.">
+  <meta name="description" content="Your context is your edge in the age of AI agents. Keep the conversations you choose in a private, searchable dataset. Use the offline desktop vault or run BYMYSELF Server to connect sources and share context.">
   <meta name="theme-color" content="#e4f0ea">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
@@ -26,6 +26,7 @@
   <main id="main">
     <div class="site-tabs shell" id="site-tabs" role="tablist" aria-label="Website sections">
       <a id="tab-download" role="tab" aria-selected="true" aria-controls="panel-download" href="#download">Download</a>
+      <a id="tab-server" role="tab" aria-selected="false" aria-controls="panel-server" href="#server">Server</a>
       <a id="tab-review" role="tab" aria-selected="false" aria-controls="panel-review" href="#review">Ask your AI</a>
       <a id="tab-principles" role="tab" aria-selected="false" aria-controls="panel-principles" href="#principles">How it works</a>
       <a id="tab-why" role="tab" aria-selected="false" aria-controls="panel-why" href="#why">Why?</a>
@@ -71,6 +72,40 @@
             </details>
           </div>
         </div>
+      </section>
+
+      <section class="site-panel shell" id="panel-server" role="tabpanel" aria-labelledby="tab-server" tabindex="0">
+        <article class="content-panel server-panel" id="server" aria-labelledby="server-title">
+          <div class="server-intro">
+            <div>
+              <h2 id="server-title">BYMYSELF Server</h2>
+              <p>Build context from sources you have permission to use. Run the server on your own computer, connect your streams, and choose who can read or contribute to each context.</p>
+              <a class="button" id="server-download" href="https://github.com/xvautier/bymyself-ai/releases/download/server-v0.1.0/bymyself-server.pyz">Download Server</a>
+              <p class="server-version">0.1.0 beta · Python 3.11+ · macOS and Linux</p>
+            </div>
+            <section class="server-start" aria-labelledby="server-start-title">
+              <h3 id="server-start-title">Run it locally</h3>
+              <p>In the download folder, run</p>
+              <pre><code>python3 bymyself-server.pyz --data-dir ~/.bymyself-server</code></pre>
+              <p>Open <code>http://127.0.0.1:8765</code> on that computer. Use the owner token from the data folder to sign in.</p>
+              <a href="https://github.com/xvautier/bymyself-ai/blob/server-v0.1.0/server/README.md">Setup and remote access</a>
+            </section>
+          </div>
+          <section class="server-section">
+            <h3>Connect a source</h3>
+            <p>Register a webhook for an application you control, follow a local JSON Lines file, or subscribe to a public HTTPS RSS or Atom feed. Each source writes to one context. Entries keep their source and receipt time.</p>
+          </section>
+          <section class="server-section">
+            <h3>Choose who can participate</h3>
+            <p>A context can be personal, family, community, city, country, international, or open. Every new context starts private. You grant access to named people, and you choose whether to publish an open context for anyone to read.</p>
+            <dl class="server-permissions">
+              <div><dt>Owner</dt><dd>Manages sources, people, permissions, and publication.</dd></div>
+              <div><dt>Contributor</dt><dd>Reads the context and adds entries.</dd></div>
+              <div><dt>Reader</dt><dd>Reads and exports the shared context.</dd></div>
+            </dl>
+          </section>
+          <p class="server-evidence"><a href="https://github.com/xvautier/bymyself-ai/releases/tag/server-v0.1.0">Release and checksum</a> · <a href="/trust#server">Server privacy</a></p>
+        </article>
       </section>
 
       <section class="site-panel shell" id="panel-review" role="tabpanel" aria-labelledby="tab-review" tabindex="0">

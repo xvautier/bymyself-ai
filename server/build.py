@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""Build the portable Python executable from an explicit, public file list."""
+import argparse
+import os
+from pathlib import Path
+import stat
+from zipfile import ZipFile, ZipInfo
+
+ROOT = Path(__file__).resolve().parent
+FILES = {
+    "__main__.py": ROOT / "__main__.py",
+    "app.py": ROOT / "app.py",
+    "store.py": ROOT / "store.py",
+    "connect.py": ROOT / "connect.py",
+    "static/index.html": ROOT / "static/index.html",
+    "static/app.js": ROOT / "static/app.js",
+    "static/styles.css": ROOT / "static/styles.css",
+    "static/icon.png": ROOT.parent / "site/icon.png",
+    "README.md": ROOT / "README.md",
+    "CONNECTORS.md": ROOT / "CONNECTORS.md",
+    "LICENSE": ROOT.parent / "LICENSE",
+}
+
+
+def build(output):
+    with output.open("xb") as stream:
+        try:
+            stream.write(b"#!/usr/bin/env python3\n")
+            with ZipFile(stream, "w") as archive:
+                for name, source in sorted(FILES.items()):
+                    info = ZipInfo(name)
+                    info.create_system = 3
+                    info.external_attr = (stat.S_IFREG | 0o644) << 16
+                    archive.writestr(info, source.read_bytes())
+            os.fchmod(stream.fileno(), 0o755)
+        except BaseException:
+            output.unlink()
+            raise
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True)
+    build(parser.parse_args().output)

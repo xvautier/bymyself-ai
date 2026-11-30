@@ -4,3 +4,4 @@
 /site/source/
 /.DS_Store
 *.xcuserstate
+/server/__pycache__/

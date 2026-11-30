@@ -4,6 +4,10 @@
 
 bymyself.ai is a free, MIT-licensed app for keeping the professional context you build with AI. The judgment you develop at work has value. Choose material you have permission to retain, import it from local AI tools or transcript files, and search or organize it on your computer. The app prepares local drafts only. It has no marketplace, posting or payment service.
 
+## Self-hosted Server edition
+
+Use BYMYSELF Server to collect authorized streams on a computer you control. Register a source for one context, ingest events, and grant people read or contribute access. The owner explicitly publishes open contexts. The desktop vault’s offline and encryption guarantees apply to its desktop editions. Server uses loopback HTTP, local SQLite storage, and an operator-configured HTTPS proxy for remote access. [Server setup](server/README.md) · [Connectors](server/CONNECTORS.md)
+
 ## Build and install the native macOS app
 
 Use macOS 14 or later, Xcode 16 or later, and Python 3. From the extracted source folder or your local checkout, run:

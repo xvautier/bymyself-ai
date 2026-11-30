@@ -15,9 +15,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: Windows
-            platform: windows
-            runner: windows-2025
           - label: Linux
             platform: linux
             runner: ubuntu-24.04
@@ -35,20 +32,12 @@ jobs:
           mkdir -p out
           python desktop/package.py --platform "$DESKTOP_PLATFORM" --output "$DESKTOP_ARCHIVE"
 
-      - name: Run the extracted Windows package
-        if: runner.os == 'Windows'
-        shell: pwsh
+      - name: Confirm the unreleased Windows package is withheld
+        shell: bash
         run: |
-          $stage = Join-Path $env:RUNNER_TEMP "bymyself-package"
-          Expand-Archive -LiteralPath $env:DESKTOP_ARCHIVE -DestinationPath $stage
-          $app = Join-Path $stage "bymyself.ai\bymyself.exe"
-          $env:BYMYSELF_SMOKE_LOG = Join-Path $PWD "out\smoke.json"
-          $stdout = Join-Path $stage "stdout.log"
-          $stderr = Join-Path $stage "stderr.log"
-          $process = Start-Process -FilePath $app -ArgumentList "--verify-local-inference" `
-            -PassThru -Wait -RedirectStandardOutput $stdout -RedirectStandardError $stderr
-          Get-Content $stdout, $stderr
-          if ($process.ExitCode -ne 0) { exit $process.ExitCode }
+          if python desktop/package.py --platform windows --output out/withheld.zip 2>out/windows-status.txt; then exit 1; fi
+          grep -F 'Windows packaging is paused' out/windows-status.txt
+          test ! -e out/withheld.zip
 
       - name: Run the extracted Linux package
         if: runner.os == 'Linux'
@@ -65,33 +54,39 @@ jobs:
             cat > "$stage/apparmor-profile" <<EOF
           abi <abi/4.0>,
           include <tunables/global>
-          profile bymyself-offline-ci "$app" flags=(unconfined) {
+          profile bymyself-offline-ci "${app}-runtime" flags=(unconfined) {
             userns,
           }
           EOF
             sudo apparmor_parser -r "$stage/apparmor-profile"
           fi
+          if xvfb-run -a "${app}-runtime" --verify-local-inference > "$stage/direct.log" 2>&1; then exit 1; fi
+          grep -F 'requires the offline launcher' "$stage/direct.log"
           export BYMYSELF_SMOKE_LOG="$PWD/out/smoke.json"
           xvfb-run -a "$app" --verify-local-inference
 
-      - name: Verify update notice, local history import, offline inference, and encrypted export
+      - name: Verify offline import, inference, and encrypted export
         shell: bash
         run: |
           python - <<'PY'
+          import hashlib
           import json
           import os
           from pathlib import Path
 
           result = json.loads(Path("out/smoke.json").read_text(encoding="utf-8"))
-          platform = {"windows": "win32", "linux": "linux"}[os.environ["DESKTOP_PLATFORM"]]
+          platform = os.environ["DESKTOP_PLATFORM"]
           if result.get("platform") != platform or result.get("arch") != "x64":
               raise SystemExit("Desktop smoke test ran on an unexpected platform or architecture")
-          for key in ("updateNoticeVerified", "automaticHistoriesVerified", "localInference", "inferenceOffByDefault", "networkBlocked",
-                      "encryptedExport", "donationVerified", "brandingVerified"):
+          for key in ("automaticHistoriesVerified", "localInference", "inferenceOffByDefault", "networkBlocked",
+                      "kernelSocketsBlocked", "encryptedExport", "brandingVerified"):
               if result.get(key) is not True:
                   raise SystemExit(f"Desktop smoke test did not verify {key}")
           if result.get("processedRecords") != 1 or result.get("inputTokens", 0) <= 0:
               raise SystemExit("Desktop smoke test did not classify the synthetic record")
+          with Path(os.environ["DESKTOP_ARCHIVE"]).open("rb") as artifact:
+              result["archiveSHA256"] = hashlib.file_digest(artifact, "sha256").hexdigest()
+          Path("out/smoke.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
           print(json.dumps(result, indent=2))
           PY
 

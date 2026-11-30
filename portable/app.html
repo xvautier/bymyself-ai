@@ -12,13 +12,27 @@
   <header>
     <div class="product"><p>{{APP_NAME}}</p><small id="version">Version {{VERSION}}</small></div>
     <div class="header-actions">
-      <button id="lock" type="button" hidden>Lock vault</button>{{DESKTOP_ACTIONS}}
+      <button id="lock" type="button" hidden>Lock vault</button>
     </div>
   </header>
   <main>
     <section id="gate" class="panel" aria-labelledby="gate-title">
       <h1 id="gate-title">Your personal dataset.</h1>
       <p>Open an encrypted bymyself.ai vault or create one from the transcripts you choose.</p>
+      <button type="button" id="share-reader-open" hidden>Open an encrypted share</button>
+      <dialog id="share-reader" class="share-dialog" aria-labelledby="share-reader-title">
+        <h2 id="share-reader-title">Open an encrypted share</h2>
+        <form id="share-reader-form" autocomplete="off">
+          <label for="share-reader-file">Encrypted share file</label>
+          <input id="share-reader-file" type="file" accept=".json,application/json" required>
+          <label for="share-reader-password">Recipient passphrase</label>
+          <input id="share-reader-password" type="password" required>
+          <button type="submit">Read share</button>
+          <button type="button" id="share-reader-close">Close</button>
+        </form>
+        <p id="share-reader-status" role="status"></p>
+        <pre id="share-reader-output"></pre>
+      </dialog>
       <p id="unsupported" class="problem" hidden>{{UNSUPPORTED_MESSAGE}}</p>
       <form id="authenticate" autocomplete="off" hidden>
         <label for="action">Vault</label>
@@ -199,12 +213,12 @@
         </header>
         <iframe id="inference-map-frame" title="Local graph and project evidence" sandbox="allow-scripts"></iframe>
       </dialog>
-      <dialog id="share-dialog" aria-labelledby="share-title">
+      <dialog id="share-dialog" class="share-dialog" aria-labelledby="share-title">
         <div class="share-heading">
           <h2 id="share-title">Prepare to share</h2>
           <button id="share-close" type="button">Close</button>
         </div>
-        <p>Prepare a public listing and keep the reviewed records for people you approve. This saves two readable JSON files on your device.</p>
+        <p>Review a local copy for someone you choose. The default export encrypts the listing and records together with a separate recipient passphrase. You decide how to deliver the file and passphrase.</p>
         <form id="share-form" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
           <div class="share-grid">
             <section aria-labelledby="share-listing-title">
@@ -244,16 +258,41 @@
           </div>
           <section class="share-context" aria-labelledby="share-context-title">
             <h3 id="share-context-title">Reviewed records</h3>
-            <p class="hint">Selected text starts with common identifiers replaced. Read it and edit any names or identifying details that remain.</p>
+            <p class="hint">Edit your excerpts here. The preview below masks common identifiers and recognized secrets. Names, unusual credentials, writing style and project details can still identify people or reveal confidential work.</p>
             <p id="share-empty" class="hint">Choose records above to review their text here.</p>
             <div id="share-editors"></div>
           </section>
           <div class="share-actions">
-            <label class="share-check"><input id="share-reviewed" type="checkbox"> I reviewed the listing and selected text for sharing.</label>
-            <div>
-              <button id="share-save-listing" type="button" class="primary" disabled>Save listing JSON</button>
-              <button id="share-save-data" type="button" disabled>Save reviewed data JSON</button>
+            <label class="share-check"><input id="share-aliases" type="checkbox"> De-identify with consistent aliases</label>
+            <div id="share-alias-options" hidden>
+              <label for="share-private-terms">Additional names or project terms, one per line</label>
+              <textarea id="share-private-terms" rows="3"></textarea>
+              <p class="hint">The private correspondence table links aliases to their originals. Keep the encrypted vault containing this table on your own device.</p>
             </div>
+            <button id="share-generate" type="button">Preview exact export</button>
+            <pre id="share-exact"></pre>
+            <div id="share-map-step" hidden>
+              <button id="share-save-map" type="button">Save my encrypted vault with the table</button>
+              <label for="share-map-copy">Choose that saved vault to verify your private copy</label>
+              <input id="share-map-copy" type="file" accept=".html,text/html">
+            </div>
+            <details id="share-saved-maps" hidden>
+              <summary>My saved correspondence tables</summary>
+              <pre id="share-map-history"></pre>
+            </details>
+            <label class="share-check"><input id="share-reviewed" type="checkbox" disabled> I reviewed this exact listing and text and have permission to share them for this purpose.</label>
+            <label for="share-password">Recipient passphrase</label>
+            <input id="share-password" type="password" autocomplete="new-password">
+            <label for="share-confirm">Confirm recipient passphrase</label>
+            <input id="share-confirm" type="password" autocomplete="new-password">
+            <button id="share-save-package" type="button" class="primary" disabled>Save encrypted share</button>
+            <details id="share-advanced">
+              <summary>Advanced plaintext export</summary>
+              <p>Anyone with access to these files can read them. Your save location, synced folders and backups may keep copies.</p>
+              <label class="share-check"><input id="share-plaintext" type="checkbox"> Save readable JSON outside my encrypted vault</label>
+              <button id="share-save-listing" type="button" disabled>Save plaintext listing.json</button>
+              <button id="share-save-data" type="button" disabled>Save plaintext data.json</button>
+            </details>
             <p id="share-status" role="status"></p>
           </div>
         </form>

@@ -7,6 +7,7 @@ public struct VaultContents: Codable, Sendable {
     public var sources: [ScanSource]
     public var records: [InteractionRecord]
     public var coverWhenInactive: Bool
+    // Preserve the legacy preference when opening and saving older vaults.
     public var donationHiddenUntil: Date?
     public var localInferenceEnabled: Bool?
     public var recordTags: [String: [String]]?
@@ -14,6 +15,8 @@ public struct VaultContents: Codable, Sendable {
     public var recordProjects: [String: [UUID]]?
     public var inferenceEvents: [LocalInferenceEvent]?
     public var projectEvidenceOverrides: [String: [String: Bool]]?
+    public var historyFingerprints: [String]?
+    public var shareCorrespondences: [ShareCorrespondence]?
     public var reviewedSourceSuggestions: [String]?
 
     public init(
@@ -40,14 +43,6 @@ public struct VaultContents: Codable, Sendable {
         self.inferenceEvents = inferenceEvents
         self.projectEvidenceOverrides = projectEvidenceOverrides
         self.reviewedSourceSuggestions = reviewedSourceSuggestions
-    }
-
-    public func isDonationReminderDue(at date: Date) -> Bool {
-        donationHiddenUntil.map { $0 <= date } ?? true
-    }
-
-    public mutating func postponeDonationReminder(from date: Date, calendar: Calendar = .current) {
-        donationHiddenUntil = calendar.date(byAdding: .month, value: 1, to: date)
     }
 }
 
@@ -127,28 +122,17 @@ public struct Vault {
         self.session?.revision = SHA256.hash(data: document)
     }
 
+    public func checkRecipientPassphrase(_ passphrase: String) throws {
+        guard let session else { throw VaultError.locked }
+        guard try Self.deriveKey(passphrase, salt: session.salt) != session.key else {
+            throw ShareDraftError.vaultPassphrase
+        }
+    }
+
     public mutating func lock() { session = nil }
 }
 
-private extension Vault {
-    static let indexName = "index.html"
-    static let marker = "<template id=\"vault-payload\">"
-    // This is part of the original authenticated encryption format shared with previously saved vaults.
-    static let context = Data("Coompose vault format 1".utf8)
-    static let rounds: UInt32 = 600_000
-
-    struct Session {
-        let salt: Data
-        let key: SymmetricKey
-        var revision: SHA256Digest
-    }
-
-    struct Envelope: Codable {
-        let version: Int
-        let salt: Data
-        let box: Data
-    }
-
+extension Vault {
     static func deriveKey(_ passphrase: String, salt: Data) throws -> SymmetricKey {
         let password = passphrase.utf8CString
         let length = 32
@@ -168,6 +152,26 @@ private extension Vault {
         }
         guard result == kCCSuccess else { throw VaultError.encryption }
         return SymmetricKey(data: key)
+    }
+}
+
+private extension Vault {
+    static let indexName = "index.html"
+    static let marker = "<template id=\"vault-payload\">"
+    // This is part of the original authenticated encryption format shared with previously saved vaults.
+    static let context = Data("Coompose vault format 1".utf8)
+    static let rounds: UInt32 = 600_000
+
+    struct Session {
+        let salt: Data
+        let key: SymmetricKey
+        var revision: SHA256Digest
+    }
+
+    struct Envelope: Codable {
+        let version: Int
+        let salt: Data
+        let box: Data
     }
 
     static func makeDocument(_ contents: VaultContents, salt: Data, key: SymmetricKey) throws -> Data {

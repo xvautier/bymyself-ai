@@ -91,34 +91,27 @@ import Testing
 
     let contents = try vault.unlock(passphrase: "Legacy fixture passphrase")
     #expect(!contents.coverWhenInactive)
-    #expect(contents.isDonationReminderDue(at: .now))
+    #expect(contents.donationHiddenUntil == nil)
     #expect(try String(contentsOf: vault.indexURL, encoding: .utf8) == oldDocument)
     try vault.save(contents)
     #expect(try String(contentsOf: vault.indexURL, encoding: .utf8).contains("bymyself.ai · Your Professional Dataset"))
     #expect(try !vault.unlock(passphrase: "Legacy fixture passphrase").coverWhenInactive)
 }
 
-@Test func donationReminderWaitsOneCalendarMonthAcrossVaultSessions() throws {
+@Test func unusedLegacyPreferenceRoundTripsAcrossVaultSessions() throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     let passphrase = "An example passphrase"
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
-    let openedAt = try #require(calendar.date(from: DateComponents(year: 2026, month: 1, day: 31, hour: 12)))
-    let nextReminder = try #require(calendar.date(from: DateComponents(year: 2026, month: 2, day: 28, hour: 12)))
-
+    let nextReminder = Date(timeIntervalSinceReferenceDate: 800_000_000)
     var vault = Vault(folder: folder)
     var contents = try vault.create(passphrase: passphrase)
-    #expect(contents.isDonationReminderDue(at: openedAt))
-    contents.postponeDonationReminder(from: openedAt, calendar: calendar)
+    contents.donationHiddenUntil = nextReminder
     try vault.save(contents)
     vault.lock()
 
     var reopened = Vault(folder: folder)
     let saved = try reopened.unlock(passphrase: passphrase)
     #expect(saved.donationHiddenUntil == nextReminder)
-    #expect(!saved.isDonationReminderDue(at: nextReminder.addingTimeInterval(-1)))
-    #expect(saved.isDonationReminderDue(at: nextReminder))
     #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["index.html"])
 }
 

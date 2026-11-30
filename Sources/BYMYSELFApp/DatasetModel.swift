@@ -220,9 +220,9 @@ final class DatasetModel: ObservableObject {
     }
 
     func importSuggestions(
-        _ kinds: [SourceKind], folders: [SuggestedContextFolder] = [], reviewed reviewIDs: [String] = []
+        _ providers: [ScanSource], folders: [SuggestedContextFolder] = [], reviewed reviewIDs: [String] = []
     ) {
-        guard let contents, !busy, !kinds.isEmpty || !folders.isEmpty else { return }
+        guard let contents, !busy, !providers.isEmpty || !folders.isEmpty else { return }
         let selectionGeneration = generation
         var authorizedFolders: [ScanSource] = []
         var authorizationNotices: [String] = []
@@ -257,11 +257,13 @@ final class DatasetModel: ObservableObject {
         let initialNotices = authorizationNotices
         run(cancellable: .suggestedImport) { generation in
             self.status = "Preparing selected sources…"
-            let candidates = try await self.discoverProviders(kinds)
+            let candidates = try await self.discoverProviders(providers.map(\.kind))
             var notices = initialNotices
-            let sources = kinds.flatMap { kind -> [ScanSource] in
-                guard let candidate = candidates.first(where: { $0.kind == kind }) else {
-                    notices.append("No readable local history was found for \(kind.title).")
+            let sources = providers.flatMap { reviewed -> [ScanSource] in
+                let kind = reviewed.kind
+                guard let candidate = candidates.first(where: { $0.kind == kind }),
+                      candidate.path == reviewed.path, candidate.additionalPaths == reviewed.additionalPaths else {
+                    notices.append("\(kind.title) locations changed. Choose Check Again to review the current folders.")
                     return []
                 }
                 if let source = self.automaticSource(candidate, in: contents) {
@@ -290,10 +292,12 @@ final class DatasetModel: ObservableObject {
         update("Source and its imported interactions removed from the vault.") { contents in
             contents.sources.removeAll { $0.id == source.id }
             ProjectEvidence.removeDecisions(forSource: source.id, in: &contents)
-            for record in contents.records where record.sourceID == source.id {
-                contents.recordTags?.removeValue(forKey: record.id)
-                contents.recordProjects?.removeValue(forKey: record.id)
+            let removedIDs = Set(contents.records.lazy.filter { $0.sourceID == source.id }.map(\.id))
+            for id in removedIDs {
+                contents.recordTags?.removeValue(forKey: id)
+                contents.recordProjects?.removeValue(forKey: id)
             }
+            contents.inferenceEvents?.removeAll { removedIDs.contains($0.recordID) }
             contents.records.removeAll { $0.sourceID == source.id }
         }
     }
@@ -551,7 +555,7 @@ final class DatasetModel: ObservableObject {
     func scan(_ source: ScanSource) {
         guard let contents, contents.sources.contains(where: { $0.id == source.id }) else { return }
         if source.isAutomatic {
-            importSuggestions([source.kind])
+            importSuggestions([source])
             return
         }
         run { generation in
@@ -754,24 +758,30 @@ final class DatasetModel: ObservableObject {
         return ([summary] + Array(detail) + omitted).joined(separator: " ")
     }
 
-    func openIndex() {
-        if !NSWorkspace.shared.open(indexURL) {
-            failure = "The default browser could not open the local index. Use Show Vault Folder to open index.html."
+    func saveShare(_ draft: ShareDraft, correspondence: ShareCorrespondence?, protection: ShareProtection,
+                   completion: @escaping @MainActor (ShareDraftExport) -> Void) {
+        guard var updated = contents, !busy else { return }
+        if let correspondence, updated.shareCorrespondences?.contains(where: { $0.id == correspondence.id }) != true {
+            updated.shareCorrespondences = (updated.shareCorrespondences ?? []) + [correspondence]
+        }
+        run { generation in
+            if case .encrypted(let passphrase) = protection {
+                try await self.storage.checkRecipientPassphrase(passphrase, generation: generation)
+            }
+            if correspondence != nil {
+                try await self.storage.save(updated, generation: generation)
+                guard self.generation == generation else { return }
+                self.contents = updated
+            }
+            let result = try await self.storage.export(draft, protection: protection, generation: generation)
+            guard self.generation == generation else { return }
+            completion(result)
         }
     }
 
-    func openDonationPage(_ url: URL) {
-        let now = Date()
-        guard var contents, !busy, contents.isDonationReminderDue(at: now) else { return }
-        contents.postponeDonationReminder(from: now)
-        let updated = contents
-        run { generation in
-            try await self.storage.save(updated, generation: generation)
-            guard self.generation == generation else { return }
-            self.contents = updated
-            if !NSWorkspace.shared.open(url) {
-                self.failure = "The default browser could not open the donation page."
-            }
+    func openIndex() {
+        if !NSWorkspace.shared.open(indexURL) {
+            failure = "The default browser could not open the local index. Use Show Vault Folder to open index.html."
         }
     }
 
@@ -879,6 +889,18 @@ private actor VaultSession {
             return try vault.create(passphrase: passphrase)
         }
         return try vault.unlock(passphrase: passphrase)
+    }
+
+    func checkRecipientPassphrase(_ passphrase: String, generation: Int) throws {
+        try Task.checkCancellation()
+        guard generation == self.generation else { throw CancellationError() }
+        try vault.checkRecipientPassphrase(passphrase)
+    }
+
+    func export(_ draft: ShareDraft, protection: ShareProtection, generation: Int) throws -> ShareDraftExport {
+        try Task.checkCancellation()
+        guard generation == self.generation else { throw CancellationError() }
+        return try draft.export(inVaultDirectory: vault.folder, protection: protection)
     }
 
     func save(_ contents: VaultContents, generation: Int) throws {

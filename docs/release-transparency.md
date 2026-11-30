@@ -2,7 +2,7 @@
 
 The public GitHub repository welcomes stars, issue reports, comments, and discussions. Readers can inspect and fork the source. `xvautier` alone commits changes and publishes official releases. See the [project maintenance policy](../CONTRIBUTING.md). [GitHub personal-repository permissions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/repository-access-and-collaboration/permission-levels-for-a-personal-account-repository)
 
-Installed versions of bymyself.ai that support update notices read the public release list at launch. **Update app** opens the official review for the newer version offered for the user's platform. The website lets users copy a prompt containing public GitHub links and decide whether to download and install the release. The website's copy button writes text to the clipboard. Users choose if and where to paste it.
+Visit the public website in your browser to review releases. The current app runs offline and provides no release checks or external links. Already installed macOS and Linux 0.4.0 builds still read the public release list at launch and offer **Update app** when a newer reviewed build is listed. The website lets users copy a prompt containing public GitHub links and decide whether to download and install the release. The website's copy button writes text to the clipboard. Users choose if and where to paste it.
 
 ## Set up the official repository
 
@@ -45,7 +45,7 @@ Before publishing the first official release, enable **Settings → General → 
 
 ## Prepare each release
 
-Use a clean source checkout at the full commit SHA used to build the artifacts. The previous release's SHA is the comparison baseline. For the first release, the exact source tree is the baseline for future reviews. Include the full history of past reviews so a platform can keep offering its most recent verified build while another platform ships a newer one.
+Use a clean source checkout at the full commit SHA used to build the artifacts. The previous release's SHA is the comparison baseline. For the first release, the exact source tree is the baseline for future reviews. Keep the full history of past reviews. Each active download must be verified for this exact release. A platform omitted from the new release becomes unavailable in the active download selector.
 
 Complete the build, signing, and platform acceptance checks before marking any download as available. On macOS, run the [signing and notarization checks](release-app.md). Record the checks actually performed and the platform and architecture they cover. Add a plain-language explanation for each change, why it was made, and what it changes for the user. Use synthetic test data in any public evidence.
 
@@ -115,25 +115,34 @@ release_args+=(--asset macos "$BYMYSELF_VERIFIED_MAC_ZIP"
   "/releases/$BYMYSELF_RELEASE_VERSION/$(basename "$BYMYSELF_VERIFIED_MAC_ZIP")")
 ```
 
-For a portable release, run the [portable browser acceptance checks](../portable/README.md) on each platform advertised. Build `BYMYSELF.ai.html` from the exact source checkout and place it at the root of `BYMYSELF.ai-portable.zip`. This example offers the same tested ZIP on Windows and Linux. You can also select `--portable macos` with a matching asset.
+For Linux, run the packaged x64 build through its offline launcher and verify the kernel denial, import, inference and encrypted save checks. The desktop workflow writes the ZIP SHA-256 to its successful smoke report. Download the tested archive and report together. The release checker rebuilds from the pinned runtime and compares every installed file and its mode. Optionally add `--linux-runtime /path/to/electron-runtime.zip` to use a local copy of the pinned Electron runtime.
 
 ```bash
-: "${BYMYSELF_VERIFIED_PORTABLE_ZIP:?Use the tested BYMYSELF.ai-portable.zip}"
-release_args+=(
-  --portable windows
-  --asset windows "$BYMYSELF_VERIFIED_PORTABLE_ZIP" "/releases/$BYMYSELF_RELEASE_VERSION/BYMYSELF.ai-portable.zip"
-  --portable linux
-  --asset linux "$BYMYSELF_VERIFIED_PORTABLE_ZIP" "/releases/$BYMYSELF_RELEASE_VERSION/BYMYSELF.ai-portable.zip"
-)
+: "${BYMYSELF_VERIFIED_LINUX_ZIP:?Use the Linux ZIP tested on Ubuntu}"
+: "${BYMYSELF_LINUX_SMOKE:?Use its verified smoke.json including archiveSHA256}"
+release_args+=(--desktop linux --linux-smoke "$BYMYSELF_LINUX_SMOKE"
+  --asset linux "$BYMYSELF_VERIFIED_LINUX_ZIP"
+  "https://github.com/$BYMYSELF_GITHUB_REPOSITORY/releases/download/v$BYMYSELF_RELEASE_VERSION/bymyself.ai-Linux-x64.zip")
 ```
 
-Include only platform and browser combinations that passed verification. To attach the standalone `BYMYSELF.ai.html` directly, use its exact official GitHub release asset URL and verify that GitHub delivers it as an attachment. Users run the downloaded file locally. The generator rebuilds the HTML from the pinned source checkout, checks its bytes, and tags each portable offer so the website can explain its browser-based protections.
+The Windows download is withheld pending verified OS-level network isolation. The portable offline reader remains buildable from source. Its host browser controls networking. Historical release notes remain accessible on GitHub.
 
 ```bash
 scripts/release-review "${release_args[@]}"
 ```
 
 Expect a release notes draft and a static manifest. Both include the optional release-specific review questions. The generated release notes include a prompt that readers can copy from GitHub. The generator checks local Git revisions, affected file paths, exact release URLs, the version sequence, and SHA-256 of the provided artifacts. Public links and platform signatures must be verified outside the generator. Stop if any source SHA, stated test, signature, download, or digest is in doubt.
+
+## Inventory and build evidence
+
+From the clean build checkout, run these commands for the targets actually being released. The inventory records every regular ZIP entry and its SHA-256. For Linux it also records the runtime component versions reported by the tested app. System libraries, firmware and every transitive dependency inside third-party binaries are outside this inventory.
+
+```bash
+scripts/release-inventory "$BYMYSELF_VERIFIED_MAC_ZIP" --revision "$BYMYSELF_RELEASE_SHA" > "$review_work/macos.cdx.json"
+scripts/release-inventory "$BYMYSELF_VERIFIED_LINUX_ZIP" --revision "$BYMYSELF_RELEASE_SHA" --linux-smoke "$BYMYSELF_LINUX_SMOKE" > "$review_work/linux.cdx.json"
+```
+
+Attach each inventory, the checksums and a build record to the draft release. Record the commit, compiler and platform, reproducibility checks, the build and acceptance commands actually used, the signing and notarization results where applicable, and outstanding platform or audit limitations. The immutable release attestation binds those files to the release. A maintainer-authored build record and matching file digests still require trust in the build host.
 
 ## Publish and verify
 
@@ -177,3 +186,5 @@ Open each exact public download and compare its SHA-256 to the reviewed value. A
 Copy the reviewed manifest to `site/releases.json` and publish the website. Open each platform release review and copy its prompt. Verify that each prompt points to the version and full commit SHA shown in the download row. Launch an older installed version that supports update notices and confirm **Update app** opens the exact new version for its platform. Relaunch offline and confirm the vault remains usable. When a new download fails verification, remove its offer from the site and republish the last verified manifest.
 
 Release notes and AI prompts refer to public material only. Include any limitations in the release explanation so users can make their own decision. Never ask anyone to upload a vault, a passphrase, local transcripts, or work conversations for release verification.
+
+After publication, run `gh release verify "$release_tag" --repo "$release_repo"` and `gh release verify-asset "$release_tag" PATH_TO_DOWNLOADED_FILE --repo "$release_repo"` for each published file. Stop promotion if a digest or attestation fails. [GitHub immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)

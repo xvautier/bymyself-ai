@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ykHYTxuTMEPdKdPix8TW3CnRoWiLjOi59UQvvv2GY/Y='; style-src 'sha256-9U1sZfQFomP//raxsiYh8yNNDmJkPHx13y0mdqdlcY8='; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-k85dYBincj35FZWeh0ziOCtzivUFGsfcqwkMRrb0wtE='; style-src 'sha256-9U1sZfQFomP//raxsiYh8yNNDmJkPHx13y0mdqdlcY8='; base-uri 'none'; form-action 'none'">
   <title>bymyself.ai · Your Professional Dataset</title>
   <style>
     :root { color-scheme: light dark; --ink: #19251f; --muted: #4d6255; --paper: #f5f7f0; --panel: #fff; --line: #d4ded1; --accent: #17563a; --selected: #e1f1e1; --negative: #9d2a26; }
@@ -315,7 +315,7 @@
       byId('previous').addEventListener('click', () => { page -= 1; renderPage(); });
       byId('next').addEventListener('click', () => { page += 1; renderPage(); });
       document.addEventListener('visibilitychange', () => {
-        if (document.hidden && contents?.coverWhenInactive !== false) lockDataset();
+        if (document.hidden) lockDataset();
       });
       addEventListener('pagehide', () => lockDataset());
     })();

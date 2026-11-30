@@ -2,7 +2,7 @@
 
 **You need a personal dataset.**
 
-bymyself.ai is a free, MIT-licensed app for keeping the professional context you build with AI. Import local conversations from supported AI tools or your own transcript files, then browse and search in the app or open the encrypted HTML index offline.
+bymyself.ai is a free, MIT-licensed app for keeping the professional context you build with AI. The judgment you develop at work has value. Choose material you have permission to retain, import it from local AI tools or transcript files, and search or organize it on your computer. The app prepares local drafts only. It has no marketplace, posting or payment service.
 
 ## Build and install the native macOS app
 
@@ -27,7 +27,7 @@ The universal archive includes Apple Silicon and Intel builds. See [public relea
 
 ## Desktop edition for Windows and Linux
 
-Review local AI histories and suggested context folders in the **Dataset** tab. Select the sources you want to import, then save the encrypted vault to keep them. [Desktop usage and verification](desktop/README.md)
+The Linux edition lets you review local AI histories and suggested context folders in the **Dataset** tab. Windows desktop packaging is paused while its OS network boundary is under development. Select the sources you want to import, then save the encrypted vault to keep them. [Desktop usage and verification](desktop/README.md)
 
 ## Portable edition for Windows, Linux, and macOS
 
@@ -63,9 +63,9 @@ Full Import can scan a broad selection, such as your home folder, subject to mac
 
 Choose **Prepare to Share** from your unlocked dataset. Draft a one-time bid, monthly access, or a question with context for AI agents to work on. Monthly access starts at USD 19 as an editable proposed price. You can allow future updates and review each revised export before saving it.
 
-Choose the records and inspect the text that would leave your vault. The draft removes source metadata and masks common identifiers. Review the listing and records for people, workplaces, and details someone might recognize before you approve the export.
+Choose the records you have permission to disclose. Review the exact listing and message text, including names, recognizable incidents and technical details. Assisted redaction covers common identifiers and some credentials. Custom terms let you mark a person, employer or project. The optional alias mode uses consistent pseudonyms within the draft and saves the correspondence table inside your encrypted owner vault. The recipient file contains only the approved listing and records. Professional experience can be valuable even when the underlying messages contain material you must keep confidential.
 
-`listing.json` contains the public-facing title, preview, and terms. `data.json` contains the reviewed text for recipients you approve. The Mac app writes both files to a private local draft folder. The portable app saves them through your browser. The files are plaintext exports you can review before uploading them elsewhere. A separate marketplace would handle posting, bids, payments, and agent answers.
+The default export, `share.bymyself.json`, is a data-only encrypted package. Give the recipient a separate, unique passphrase by a channel you choose. They can open the package with **Open Encrypted Share** in a trusted local copy of the app. In the browser edition, save and verify the updated owner vault to retain the private correspondence table. The advanced plaintext option produces readable `listing.json` and `data.json`. Anyone with those files, including a backup or sync service, can read them.
 
 ## Local inference and the data map
 
@@ -91,9 +91,9 @@ bymyself.ai stores its dataset and preferences in `index.html` inside its user-o
 
 If you used the app under its previous name, open bymyself.ai and use your existing passphrase. The macOS app keeps its existing vault location and encryption format.
 
-The signed macOS vault process uses the App Sandbox without incoming or outgoing network entitlements. It has read-only access to the standard conversation directories above and imports their contents when you run an import or refresh. It has no accounts, analytics, background imports, or cloud storage. The coffee button asks before opening the configured creator page in your browser. Continuing hides the button for one calendar month. The date is stored in your encrypted vault.
+The signed macOS vault process uses the App Sandbox without incoming or outgoing network entitlements. It has read-only access to the standard conversation directories above and imports their contents when you run an import or refresh. It has no accounts, analytics, background imports, or cloud storage.
 
-The installed apps check the public release list at launch over HTTPS. On macOS, a separate sandboxed helper makes the request. On Windows and Linux, the desktop process makes the request while the vault renderer stays offline. The request sends no vault content, source paths, or account identifiers. If a newer build is offered for your platform, **Update app** opens its official review page. Download and installation are manual.
+In 0.5.0 the app has no update request, donation handoff or online release link. Updates and donations are available on the public website. The native macOS build ships without a network helper. The Linux launcher applies a kernel socket filter before starting Electron. Windows desktop distribution is paused pending a verified OS network boundary. Opening an HTML vault uses your browser and its permissions. The published [privacy evidence](https://bymyself.ai/trust) and [threat model](docs/threat-model.md) explain the edition and version differences.
 
 **Shift–Command–P** covers private content before sharing your screen. The automatic cover is on by default and reacts to detected display mirroring or app focus loss while your vault is open. Some macOS capture tools can still capture an uncovered window. The HTML reader locks when the browser reports that its page is hidden. Review [Apple’s window-sharing limitation](https://developer.apple.com/documentation/appkit/nswindow/sharingtype-swift.enum/none).
 
@@ -101,4 +101,4 @@ The scanner skips known cloud storage locations and dataless files. System backu
 
 ## Website
 
-`site/` contains the landing page and opt-in release picker for [bymyself.ai](https://bymyself.ai/). Each release comes with a plain-language explanation, checksums, pinned GitHub source and comparison links, and a prompt you can copy into an AI assistant of your choice. The apps update only when you choose a new download yourself. [Release transparency](docs/release-transparency.md) · [Maintainer policy](CONTRIBUTING.md)
+`site/` contains the landing page and opt-in release picker for [bymyself.ai](https://bymyself.ai/). Each release comes with a plain-language explanation, checksums, pinned GitHub source and comparison links, and a prompt you can copy into an AI assistant of your choice. Visit the website yourself for updates. [Release transparency](docs/release-transparency.md) · [Maintainer policy](CONTRIBUTING.md)

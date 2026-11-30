@@ -1,13 +1,31 @@
 "use strict";
 
-const { app, BrowserWindow, dialog, ipcMain, Menu, session, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, session } = require("electron");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { aiHistories } = require("./ai-histories.cjs");
-const { checkForUpdate } = require("./updates.cjs");
+
+if (process.platform === "win32") {
+  dialog.showErrorBox("Windows build unavailable",
+    "This version needs an operating-system network boundary that has not yet been verified on Windows. The vault stays closed.");
+  process.exit(1);
+}
+
+if (process.platform !== "linux") {
+  process.stderr.write("This Electron vault requires the Linux kernel filter. Use the native app on macOS.\n");
+  process.exit(1);
+}
+const launcher = path.join(path.dirname(process.execPath), "bymyself");
+const filterCheck = require("node:child_process").spawnSync(launcher, ["--check-inherited-filter"], {
+  stdio: ["ignore", "ignore", "inherit"], timeout: 5000,
+});
+if (filterCheck.status !== 0) {
+  process.stderr.write("bymyself.ai requires the offline launcher. The vault stays closed.\n");
+  process.exit(1);
+}
 
 const verifying = process.argv.includes("--verify-local-inference");
 const verificationFolder = verifying ? fs.mkdtempSync(path.join(os.tmpdir(), "bymyself-smoke-")) : null;
@@ -15,17 +33,11 @@ const reportPath = verifying ? process.env.BYMYSELF_SMOKE_LOG : undefined;
 const page = path.join(__dirname, "app.html");
 const pageURL = pathToFileURL(page).href;
 const vaultFilename = "index.html";
-const exportFilenames = new Set([vaultFilename, "data.json", "listing.json"]);
+const exportFilenames = new Set([vaultFilename, "data.json", "listing.json", "share.bymyself.json"]);
 const fixtureText = "Synthetic desktop fixture. Implement the Swift compiler and review the Git repository unit tests.";
 const fixtureRollout = "rollout-local-inference-smoke.jsonl";
 // Keep the existing profile so upgrades retain local settings.
-const profile = verificationFolder ?? path.join(
-  (process.platform === "win32" && process.env.LOCALAPPDATA) || app.getPath("appData"),
-  "BYMYSELF.ai",
-);
-const donationURL = "https://ko-fi.com/xavierv";
-const donationReminder = path.join(profile, "donation-hidden-until");
-
+const profile = verificationFolder ?? path.join(app.getPath("appData"), "BYMYSELF.ai");
 app.enableSandbox();
 app.commandLine.appendSwitch("disable-background-networking");
 app.commandLine.appendSwitch("disable-component-update");
@@ -41,103 +53,9 @@ function localResource(url) {
   return url === pageURL || url === "about:blank" || url === "about:srcdoc" || url.startsWith("blob:");
 }
 
-function monthAfter(date) {
-  const next = new Date(date);
-  const day = next.getDate();
-  next.setDate(1);
-  next.setMonth(next.getMonth() + 1);
-  const lastDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
-  next.setDate(Math.min(day, lastDay));
-  return next.getTime();
-}
-
-function donationHiddenUntil() {
-  try {
-    const until = Number(fs.readFileSync(donationReminder, "utf8"));
-    return Number.isSafeInteger(until) && until > 0 ? until : 0;
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-    return 0;
-  }
-}
-
-function postponeDonation(date) {
-  const pending = path.join(profile, "donation-" + randomUUID() + ".tmp");
-  try {
-    fs.writeFileSync(pending, String(monthAfter(date)), { mode: 0o600, flag: "wx" });
-    fs.renameSync(pending, donationReminder);
-  } finally {
-    fs.rmSync(pending, { force: true });
-  }
-}
-
-async function requestDonation(window, confirm, open) {
-  if (donationHiddenUntil() > Date.now()) return;
-  const { response } = await confirm(window, {
-    type: "info",
-    title: "Open Ko-fi in your browser?",
-    message: "Open Ko-fi in your default browser?",
-    detail: "Ko-fi is an external website. Your vault stays in bymyself.ai. This button will hide for one month when you continue.",
-    buttons: ["Cancel", "Open Ko-fi"],
-    cancelId: 0,
-    defaultId: 0,
-    noLink: true,
-  });
-  if (response !== 1 ||
-      window.isDestroyed() || donationHiddenUntil() > Date.now()) return;
-  postponeDonation(new Date());
-  await open(donationURL);
-}
-
 function fromApp(event, window) {
   return event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame &&
     event.senderFrame?.url === pageURL;
-}
-
-function handleDonation(window) {
-  let prompting = false;
-  ipcMain.handle("bymyself:donation-hidden-until", event => {
-    if (!fromApp(event, window)) throw new Error("Invalid donation request.");
-    return donationHiddenUntil();
-  });
-  ipcMain.handle("bymyself:request-donation", async event => {
-    if (!fromApp(event, window)) throw new Error("Invalid donation request.");
-    if (prompting || verifying) return;
-    prompting = true;
-    try {
-      await requestDonation(window, (owner, warning) => dialog.showMessageBox(owner, warning),
-        url => shell.openExternal(url));
-    } catch {
-      if (!window.isDestroyed()) {
-        dialog.showErrorBox("Could not open Ko-fi", "bymyself.ai could not open the donation page in your browser.");
-      }
-    } finally {
-      prompting = false;
-    }
-  });
-}
-
-function handleUpdates(
-  window,
-  update = checkForUpdate(app.getVersion(), process.platform, process.arch),
-  open = url => shell.openExternal(url),
-) {
-  let opening = false;
-  ipcMain.handle("bymyself:update-available", async event => {
-    if (!fromApp(event, window)) throw new Error("Invalid update request.");
-    return (await update)?.version ?? null;
-  });
-  ipcMain.handle("bymyself:open-update", async event => {
-    if (!fromApp(event, window)) throw new Error("Invalid update request.");
-    const result = await update;
-    if (!result || opening || window.isDestroyed()) return;
-    opening = true;
-    try {
-      await open(result.reviewURL);
-    } finally {
-      opening = false;
-    }
-  });
 }
 
 function handleAIHistories(window) {
@@ -266,8 +184,17 @@ async function runPageVerification(passphrase, fixture, savedVault) {
   if (document.title !== "bymyself.ai" || document.querySelector(".product p")?.textContent !== "bymyself.ai") {
     throw new Error("The window and workspace must display the lowercase product name.");
   }
-  const networkBlocked = await fetch("https://bymyself.ai/health").then(() => false, () => true);
-  if (!networkBlocked) throw new Error("The local desktop page could reach the network.");
+  const networkBlocked = await new Promise(resolve => {
+    const timer = setTimeout(() => resolve(false), 3000);
+    document.addEventListener("securitypolicyviolation", event => {
+      if (event.effectiveDirective === "connect-src") {
+        clearTimeout(timer);
+        resolve(true);
+      }
+    }, { once: true });
+    fetch("http://127.0.0.1:49492/").catch(() => {});
+  });
+  if (!networkBlocked) throw new Error("The renderer did not report its connect-src restriction.");
 
   await waitFor(() => !byId("authenticate").hidden, "the local vault form");
   if (savedVault) {
@@ -395,90 +322,8 @@ async function verifyWindow(window, download, fixture) {
   return { ...result, encryptedExport: true, brandingVerified: true };
 }
 
-async function verifyDonation(window) {
-  function verifyButtonState(hidden) {
-    return window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
-      const start = Date.now();
-      function check() {
-        const button = document.getElementById("donation");
-        if (button && !button.disabled && button.hidden === ${hidden}) resolve();
-        else if (Date.now() - start >= 5000) reject(new Error("Unexpected donation button state."));
-        else setTimeout(check, 40);
-      }
-      check();
-    })`);
-  }
-  const januaryEnd = new Date(2026, 0, 31, 12);
-  if (monthAfter(januaryEnd) !== new Date(2026, 1, 28, 12).getTime()) {
-    throw new Error("Donation cooldown must use calendar months.");
-  }
-  await verifyButtonState(false);
-  const opened = [];
-  const open = async url => { opened.push(url); };
-  await requestDonation(window, async (owner, warning) => {
-    if (owner !== window || !warning.message.includes("default browser") ||
-        !warning.detail.includes("external website") || warning.buttons[warning.defaultId] !== "Cancel") {
-      throw new Error("Donation must warn about the browser before opening it.");
-    }
-    return { response: warning.cancelId };
-  }, open);
-  if (donationHiddenUntil() !== 0 || opened.length) {
-    throw new Error("Canceling donation must leave the button available.");
-  }
-  await requestDonation(window, async (_owner, warning) => ({ response: warning.buttons.indexOf("Open Ko-fi") }), open);
-  const until = donationHiddenUntil();
-  if (opened.length !== 1 || opened[0] !== "https://ko-fi.com/xavierv" ||
-      Math.abs(until - monthAfter(new Date())) > 5000) {
-    throw new Error("Confirmed donation must use the fixed Ko-fi URL and persist one calendar month.");
-  }
-  await requestDonation(window, async () => {
-    throw new Error("Donation cooldown must suppress the confirmation.");
-  }, open);
-  await window.loadFile(page);
-  await verifyButtonState(true);
-}
-
-async function verifyUpdateNotice(window, version, reviewURL, opened) {
-  const { webContents } = window;
-  const point = await webContents.executeJavaScript(`(async () => {
-    const notice = document.getElementById("update-notice");
-    const button = document.getElementById("update-app");
-    const deadline = Date.now() + 5000;
-    while (notice.hidden && Date.now() < deadline) {
-      await new Promise(resolve => setTimeout(resolve, 40));
-    }
-    if (notice.hidden || !document.getElementById("workspace").hidden ||
-        document.getElementById("update-version").textContent !== ${JSON.stringify("Version " + version + " is available.")} ||
-        button.textContent !== "Update app") {
-      throw new Error("The locked app must show the available version and its review action.");
-    }
-    button.click();
-    if (button.disabled) throw new Error("A programmatic click must not open the release review.");
-    const { left, top, width, height } = button.getBoundingClientRect();
-    return { x: left + width / 2, y: top + height / 2 };
-  })()`);
-  if (opened.length) throw new Error("The update notice opened a browser without a user click.");
-
-  const debuggerSession = webContents.debugger;
-  debuggerSession.attach("1.3");
-  try {
-    const click = { ...point, button: "left", clickCount: 1 };
-    await debuggerSession.sendCommand("Input.dispatchMouseEvent", { type: "mousePressed", ...click });
-    await debuggerSession.sendCommand("Input.dispatchMouseEvent", { type: "mouseReleased", ...click });
-  } finally {
-    debuggerSession.detach();
-  }
-  const deadline = Date.now() + 5000;
-  while (!opened.length && Date.now() < deadline) {
-    await new Promise(resolve => setTimeout(resolve, 40));
-  }
-  if (opened.length !== 1 || opened[0] !== reviewURL) {
-    throw new Error("Clicking Update app must open the exact official review for this platform.");
-  }
-}
-
 function writeReport(result) {
-  const payload = JSON.stringify({ platform: process.platform, arch: process.arch, ...result }) + "\n";
+  const payload = JSON.stringify({ platform: process.platform, arch: process.arch, runtimeVersions: process.versions, ...result }) + "\n";
   if (reportPath) fs.writeFileSync(path.resolve(reportPath), payload, { flag: "wx" });
   else process.stdout.write(payload);
 }
@@ -492,43 +337,18 @@ async function start() {
     let onSave;
     const download = new Promise(resolve => { onSave = resolve; });
     const window = createWindow(localSession, onSave);
-    handleDonation(window);
     handleAIHistories(window);
-    const version = "999.0.0";
-    const targetOS = process.platform === "darwin" ? "win32" : process.platform;
-    const architecture = process.platform === "darwin" ? "x64" : process.arch;
-    const platform = targetOS === "linux" ? "linux" : "windows";
-    const label = platform === "linux" ? "Linux" : "Windows";
-    const repository = "https://github.com/xvautier/bymyself-ai";
-    const manifest = { review: {
-      version, repository, releaseNotes: repository + "/releases/tag/v" + version,
-      toRevision: repository + "/tree/" + "b".repeat(40),
-    }, platforms: { [platform]: {
-      version, status: "available", distribution: "desktop", architecture, sha256: "a".repeat(64),
-      url: `/releases/${version}/bymyself.ai-${label}-${architecture}.zip`,
-    } } };
-    const update = checkForUpdate(app.getVersion(), targetOS, architecture, async url => {
-      if (url !== "https://bymyself.ai/releases.json") throw new Error("Unexpected public release manifest URL.");
-      return Response.json(manifest);
-    });
-    const openedUpdates = [];
-    handleUpdates(window, update, url => { openedUpdates.push(url); });
     await window.loadFile(page);
     if (app.getName() !== "bymyself.ai" || window.getTitle() !== "bymyself.ai") {
       throw new Error("The packaged app name and window title must use lowercase branding.");
     }
-    await verifyUpdateNotice(window, version, `https://bymyself.ai/#download-${platform}-${version}`, openedUpdates);
-    await verifyDonation(window);
     const result = await verifyWindow(window, download, fixture);
-    if (openedUpdates.length !== 1) throw new Error("The update notice opened a browser without a user click.");
-    writeReport({ ...result, donationVerified: true, updateNoticeVerified: true });
+    writeReport({ ...result, kernelSocketsBlocked: process.platform === "linux" });
     window.destroy();
     app.exit(0);
     return;
   }
   mainWindow = createWindow(localSession);
-  handleDonation(mainWindow);
-  handleUpdates(mainWindow);
   handleAIHistories(mainWindow);
   mainWindow.once("closed", () => { mainWindow = null; });
   await mainWindow.loadFile(page);

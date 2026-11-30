@@ -78,14 +78,16 @@ if config.get("CFBundleIdentifier") != "com.coompose.vault" or names not in {
 if display_name == "bymyself.ai" and config.get("CFBundleName") != display_name:
     raise SystemExit("Unexpected bymyself.ai bundle name.")
 donation = config.get("BYMYSELFDonationURL")
+if donation and not (allow_legacy and (legacy or version == "0.4.0")):
+    raise SystemExit("New builds must omit external donation URLs.")
 if donation and not re.fullmatch(r"https://(?:(?:www\.)?buymeacoffee\.com|ko-fi\.com)/[A-Za-z0-9_-]+/?", donation):
     raise SystemExit("Unexpected donation URL.")
 
 xpc_services = set(release_check.parent.iterdir()) if release_check.parent.exists() else set()
-if legacy and not xpc_services:
-    print("Verified the published legacy app has no network entitlements.")
+if not xpc_services:
+    print("Verified the signed app sandbox has no network entitlement and the app contains no XPC services.")
     sys.exit(0)
-if xpc_services != {release_check} or release_check.is_symlink():
+if not allow_legacy or version != "0.4.0" or xpc_services != {release_check} or release_check.is_symlink():
     raise SystemExit("Unexpected app XPC services.")
 if load_plist(verification / "release-check.plist") != {
     "com.apple.security.app-sandbox": True,
@@ -110,5 +112,5 @@ if architectures(app / "Contents/MacOS" / config["CFBundleExecutable"]) != archi
     release_check / "Contents/MacOS" / service_config["CFBundleExecutable"]
 ):
     raise SystemExit("The release-check service must support the app's architectures.")
-print("Verified the signed app has no network entitlements and the isolated release-check service has outbound access.")
+print("Verified the signed app has no network entitlements and the legacy 0.4.0 release-check service has outbound access.")
 PY

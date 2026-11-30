@@ -1,0 +1,25 @@
+name: Check the pinned desktop runtime
+on:
+  pull_request:
+    paths: ['desktop/package.py', '.github/workflows/runtime-advisories.yml']
+  schedule:
+    - cron: '17 13 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  advisories:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check GitHub-reviewed Electron advisories
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -nE 's/^ELECTRON_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' desktop/package.py)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh api -X GET --paginate advisories -f ecosystem=npm -f "affects=electron@$version" --jq '.[] | [.ghsa_id,.severity,.html_url] | @tsv' > advisories.tsv
+          cat advisories.tsv
+          test ! -s advisories.tsv

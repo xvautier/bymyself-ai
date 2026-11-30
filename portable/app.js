@@ -15,6 +15,7 @@
   const perPage = 30;
   const sharePerPage = 8;
   const shareDownloads = new Set();
+  let shareReaderAttempt = 0;
   let session = null;
   let lockedDraft = null;
   let busy = false;
@@ -656,15 +657,27 @@
     byId("confirm").value = "";
   }
 
-  function allowShareSave(allowed) {
-    byId("share-save-listing").disabled = !allowed;
-    byId("share-save-data").disabled = !allowed;
+  function refreshShareSave() {
+    const preview = sharingDraft?.preview;
+    const ready = Boolean(preview && (!preview.entries.length || preview.mapVerified));
+    byId("share-reviewed").disabled = !ready;
+    const approved = ready && byId("share-reviewed").checked && !sharingDraft.saving;
+    byId("share-save-package").disabled = !approved;
+    byId("share-password").disabled = byId("share-confirm").disabled = Boolean(sharingDraft?.saving);
+    for (const id of ["share-save-listing", "share-save-data"]) {
+      byId(id).disabled = !approved || !byId("share-plaintext").checked;
+    }
   }
 
   function invalidateShareReview() {
+    if (sharingDraft) sharingDraft.preview = null;
     byId("share-reviewed").checked = false;
+    byId("share-plaintext").checked = false;
+    byId("share-exact").textContent = "";
+    byId("share-map-step").hidden = true;
+    byId("share-map-copy").value = "";
     byId("share-status").textContent = "";
-    allowShareSave(false);
+    refreshShareSave();
   }
 
   function updateShareMode() {
@@ -677,6 +690,10 @@
   function clearSharingDraft() {
     if (!sharingDraft) return;
     sharingDraft = null;
+    byId("share-map-history").textContent = "";
+    byId("share-advanced").open = false;
+    byId("share-saved-maps").open = false;
+    byId("share-alias-options").hidden = true;
     byId("share-form").reset();
     byId("share-choices").replaceChildren();
     byId("share-editors").replaceChildren();
@@ -727,7 +744,7 @@
     if (record) {
       sharingDraft.records.set(id, {
         role: vaultCore.shareRole(record.role),
-        text: vaultCore.replaceLikelyIdentifiers(record.text),
+        text: record.text,
       });
     } else {
       sharingDraft.records.delete(id);
@@ -776,39 +793,155 @@
     updateShareMode();
     renderShareChoices();
     renderShareEditors();
+    renderCorrespondences();
     byId("share-dialog").showModal();
     byId("share-offer-title").focus();
   }
 
-  function saveSharingDraft(file) {
-    if (!session || !sharingDraft || !byId("share-dialog").open) return;
+  function shareStatus(message, error = false) {
     const feedback = byId("share-status");
+    feedback.textContent = message;
+    feedback.classList.toggle("problem", error);
+  }
+
+  function previewSharingDraft() {
+    if (!sharingDraft) return;
+    invalidateShareReview();
     try {
-      const draft = vaultCore.reviewedShareDraft({
-        mode: byId("share-mode").value,
-        title: byId("share-offer-title").value,
-        preview: byId("share-preview").value,
-        question: byId("share-question").value,
-        monthlyUSD: byId("share-price").value,
-        allowUpdates: byId("share-updates").checked,
-        reviewed: byId("share-reviewed").checked,
+      const payload = vaultCore.shareDraftPayload({
+        mode: byId("share-mode").value, title: byId("share-offer-title").value,
+        preview: byId("share-preview").value, question: byId("share-question").value,
+        monthlyUSD: byId("share-price").value, allowUpdates: byId("share-updates").checked,
         records: [...sharingDraft.records.values()],
       });
-      const blob = new Blob([JSON.stringify(draft[file], null, 2) + "\n"], { type: "application/json;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      shareDownloads.add(url);
-      setTimeout(() => {
-        if (shareDownloads.delete(url)) URL.revokeObjectURL(url);
-      }, 1000);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = file + ".json";
-      link.click();
-      feedback.textContent = "Your browser is saving " + link.download + " locally.";
-      feedback.classList.toggle("problem", false);
+      const preview = vaultCore.prepareShareText(payload, byId("share-aliases").checked,
+        byId("share-private-terms").value.split(/\r?\n/));
+      sharingDraft.preview = preview;
+      byId("share-exact").textContent = JSON.stringify(preview.payload, null, 2);
+      byId("share-map-step").hidden = !preview.entries.length;
+      refreshShareSave();
+    } catch (error) { shareStatus(error.message, true); }
+  }
+
+  function renderCorrespondences() {
+    const maps = session?.data.shareCorrespondences ?? [];
+    const section = byId("share-saved-maps");
+    section.hidden = !maps.length;
+    byId("share-map-history").textContent = section.open ? JSON.stringify(maps, null, 2) : "";
+  }
+
+  function downloadShareFile(filename, blob) {
+    const url = URL.createObjectURL(blob);
+    shareDownloads.add(url);
+    setTimeout(() => {
+      if (shareDownloads.delete(url)) URL.revokeObjectURL(url);
+    }, 1000);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+  }
+
+  async function saveCorrespondence() {
+    const preview = sharingDraft?.preview;
+    if (!preview?.entries.length || busy || sharingDraft.saving) return;
+    const draft = sharingDraft;
+    const owner = session;
+    draft.saving = true;
+    refreshShareSave();
+    try {
+      if (!preview.ownerCopy) {
+        const map = { id: crypto.randomUUID(), title: preview.payload.listing.title, entries: preview.entries };
+        const data = { ...owner.data, shareCorrespondences: [...(owner.data.shareCorrespondences ?? []), map] };
+        const encrypted = await vaultCore.sealVault(data, owner.key, owner.salt, reader);
+        if (session !== owner || sharingDraft?.preview !== preview) return;
+        preview.ownerCopy = encrypted;
+        session = { ...owner, data, encrypted };
+        renderCorrespondences();
+      }
+      downloadShareFile("index.html", new Blob([preview.ownerCopy], {type: "text/html;charset=utf-8"}));
+      shareStatus("Keep this encrypted vault private. Choose the saved file above to verify your table.");
     } catch (error) {
-      feedback.textContent = error.message;
-      feedback.classList.toggle("problem", true);
+      if (sharingDraft?.preview === preview) shareStatus(error.message, true);
+    } finally {
+      draft.saving = false;
+      if (sharingDraft === draft) refreshShareSave();
+    }
+  }
+
+  async function verifyCorrespondence() {
+    const preview = sharingDraft?.preview;
+    const file = byId("share-map-copy").files[0];
+    if (!preview) return;
+    preview.mapVerified = false;
+    refreshShareSave();
+    try {
+      const match = preview.ownerCopy && file && file.size <= vaultCore.maxDocument &&
+        await file.text() === preview.ownerCopy;
+      if (sharingDraft?.preview !== preview || byId("share-map-copy").files[0] !== file) return;
+      if (!match) throw new Error("Choose the encrypted index.html saved for this share.");
+      preview.mapVerified = true;
+      refreshShareSave();
+      shareStatus("Your saved vault contains this correspondence table.");
+    } catch (error) {
+      if (sharingDraft?.preview === preview) shareStatus(error.message, true);
+    }
+  }
+
+  async function saveSharingDraft(file) {
+    const draft = sharingDraft, preview = draft?.preview;
+    if (!session || !preview || draft.saving || !byId("share-dialog").open ||
+        !byId("share-reviewed").checked || (preview.entries.length && !preview.mapVerified) ||
+        (file !== "package" && !byId("share-plaintext").checked)) return;
+    const owner = session;
+    draft.saving = true;
+    refreshShareSave();
+    try {
+      let payload, filename;
+      if (file === "package") {
+        const password = byId("share-password").value;
+        if (password !== byId("share-confirm").value) throw new Error("The recipient passphrases do not match.");
+        payload = await vaultCore.sealShare(preview.payload, password, owner);
+        filename = "share.bymyself.json";
+      } else {
+        payload = preview.payload[file];
+        filename = file + ".json";
+      }
+      if (session !== owner || sharingDraft?.preview !== preview || !byId("share-reviewed").checked) return;
+      downloadShareFile(filename, new Blob([JSON.stringify(payload, null, 2) + "\n"], { type: "application/json;charset=utf-8" }));
+      byId("share-password").value = byId("share-confirm").value = "";
+      shareStatus("Check your chosen save location or Downloads for " + filename + ".");
+    } catch (error) {
+      if (sharingDraft?.preview === preview) shareStatus(error.message, true);
+    } finally {
+      draft.saving = false;
+      if (sharingDraft === draft) refreshShareSave();
+    }
+  }
+
+  function clearShareReader() {
+    shareReaderAttempt += 1;
+    byId("share-reader-form").reset();
+    byId("share-reader-output").textContent = "";
+    byId("share-reader-status").textContent = "";
+  }
+
+  async function readEncryptedShare(event) {
+    event.preventDefault();
+    const attempt = ++shareReaderAttempt;
+    const file = byId("share-reader-file").files[0];
+    const passphrase = byId("share-reader-password").value;
+    byId("share-reader-password").value = "";
+    byId("share-reader-output").textContent = "";
+    try {
+      if (!file || file.size > vaultCore.maxDocument) throw new Error("Choose a supported encrypted share file.");
+      byId("share-reader-status").textContent = "Opening share…";
+      const payload = await vaultCore.openShare(await file.text(), passphrase);
+      if (attempt !== shareReaderAttempt || !byId("share-reader").open) return;
+      byId("share-reader-output").textContent = JSON.stringify(payload, null, 2);
+      byId("share-reader-status").textContent = "Opened locally. Close this window to clear the text.";
+    } catch (error) {
+      if (attempt === shareReaderAttempt) byId("share-reader-status").textContent = error.message;
     }
   }
 
@@ -972,8 +1105,8 @@
     }
   }
 
-  async function* detectedTranscripts(kinds, fingerprints) {
-    const token = await aiHistories.start({ kinds, fingerprints });
+  async function* detectedTranscripts(kinds, approvedPaths, fingerprints) {
+    const token = await aiHistories.start({ kinds, approvedPaths, fingerprints });
     try {
       let file;
       while ((file = await aiHistories.next(token)) !== null) {
@@ -990,7 +1123,7 @@
     if (!session || busy || !aiHistories) return;
     const kinds = sourceInputs.filter(input => input.checked && !input.disabled).map(input => input.value);
     if (kinds.length) {
-      const files = detectedTranscripts(kinds, session.data.historyFingerprints ?? []);
+      const files = detectedTranscripts(kinds, availableHistories, session.data.historyFingerprints ?? []);
       const approvedSources = kinds.map(kind => {
         const [path, ...additionalPaths] = availableHistories[kind];
         const folderName = { desktop: "Desktop", documents: "Documents" }[kind];
@@ -1281,6 +1414,34 @@
     cancelLocalInference();
     clearInferenceMap();
   });
+  byId("share-reader-open").hidden = false;
+  byId("share-reader-open").addEventListener("click", () => byId("share-reader").showModal());
+  byId("share-reader-close").addEventListener("click", () => byId("share-reader").close());
+  byId("share-reader").addEventListener("close", clearShareReader);
+  byId("share-reader-form").addEventListener("submit", readEncryptedShare);
+  byId("share-reader-file").addEventListener("change", () => {
+    shareReaderAttempt += 1;
+    byId("share-reader-output").textContent = "";
+    byId("share-reader-status").textContent = "";
+    byId("share-reader-password").value = "";
+  });
+  function closeShareReader() {
+    if (byId("share-reader").open) {
+      clearShareReader();
+      byId("share-reader").close();
+    }
+  }
+  byId("share-aliases").addEventListener("change", () => {
+    byId("share-alias-options").hidden = !byId("share-aliases").checked;
+    invalidateShareReview();
+  });
+  byId("share-private-terms").addEventListener("input", invalidateShareReview);
+  byId("share-generate").addEventListener("click", previewSharingDraft);
+  byId("share-save-map").addEventListener("click", saveCorrespondence);
+  byId("share-map-copy").addEventListener("change", verifyCorrespondence);
+  byId("share-saved-maps").addEventListener("toggle", renderCorrespondences);
+  byId("share-save-package").addEventListener("click", () => saveSharingDraft("package"));
+  byId("share-plaintext").addEventListener("change", refreshShareSave);
   byId("prepare-share").addEventListener("click", openSharingDraft);
   byId("share-close").addEventListener("click", () => byId("share-dialog").close());
   byId("share-dialog").addEventListener("close", () => {
@@ -1292,7 +1453,7 @@
     byId(id).addEventListener("input", invalidateShareReview);
   }
   byId("share-updates").addEventListener("change", invalidateShareReview);
-  byId("share-reviewed").addEventListener("change", () => allowShareSave(byId("share-reviewed").checked));
+  byId("share-reviewed").addEventListener("change", refreshShareSave);
   byId("share-search").addEventListener("input", () => {
     if (!sharingDraft) return;
     sharingDraft.page = 0;
@@ -1326,9 +1487,11 @@
     navigateSpatial(target[event.key], true);
   });
   document.addEventListener("visibilitychange", () => {
+    if (document.hidden) closeShareReader();
     if (document.hidden && (session || busy)) lock("Vault locked while this window was hidden.");
   });
   window.addEventListener("pagehide", () => {
+    closeShareReader();
     lock(undefined, false);
     lockedDraft = null;
     byId("action").querySelector('[value="resume"]').hidden = true;

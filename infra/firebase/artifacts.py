@@ -124,6 +124,13 @@ RELEASE_040_PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
 PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
     "site/trust.html",
     "SECURITY.md",
+    ".github/dependabot.yml",
+    ".github/workflows/runtime-advisories.yml",
+    "docs/threat-model.md",
+    "scripts/release-inventory",
+    "docs/releases/0.5.0.json",
+    "Sources/BYMYSELFApp/ShareReaderView.swift",
+    "Sources/BYMYSELFCore/ShareTextFilter.swift",
     "Sources/BYMYSELFCore/LocalSourceDiscovery.swift",
     "desktop/linux-offline.py",
     "Sources/BYMYSELFApp/OfflineBoundary.swift",
@@ -131,7 +138,6 @@ PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
     "desktop/ai-histories.test.cjs",
     "docs/releases/0.4.0.json",
 }
-
 
 
 def checked_file(path, repo=None):

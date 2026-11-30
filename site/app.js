@@ -84,6 +84,10 @@
     return "#download-" + platform + "-" + version;
   }
 
+  function versionReviewLink(version) {
+    return "#review-" + version;
+  }
+
   function setPrimaryDownload(download) {
     primaryDownload.textContent = "Download for " + names[download.platform];
     primaryDownload.href = downloadReviewLink(download.platform, download.review.version);
@@ -360,7 +364,13 @@
       setLinkDestination(tag, review.repository.href.replace(/\/$/, "") + "/releases/tag/v" + review.version);
       tag.textContent = "v" + review.version;
       tag.setAttribute("aria-label", "v" + review.version + " on GitHub");
-      item.append(tag, releaseDetails(review, tag.href));
+
+      const askAI = document.createElement("a");
+      askAI.className = "button release-review-link";
+      askAI.href = versionReviewLink(review.version);
+      askAI.textContent = "Ask your AI";
+      askAI.setAttribute("aria-label", "Ask your AI about v" + review.version);
+      item.append(tag, askAI, releaseDetails(review, tag.href));
       return item;
     }));
     updateHistory.hidden = ordered.length === 0;
@@ -425,7 +435,7 @@
 
   declineButton?.addEventListener("click", () => {
     if (!selection) return;
-    history.replaceState(history.state, "", "#review-" + selection.review.version);
+    history.replaceState(history.state, "", versionReviewLink(selection.review.version));
     routeSite();
     copyStatus.textContent = "You can keep using your current version offline.";
   });

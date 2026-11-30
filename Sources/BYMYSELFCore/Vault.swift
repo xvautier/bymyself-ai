@@ -79,8 +79,8 @@ public struct Vault {
         try FileManager.default.createDirectory(
             at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
         )
-        let salt = SymmetricKey(size: .bits128).withUnsafeBytes { Data($0) }
-        let key = try Self.deriveKey(passphrase, salt: salt)
+        let salt = Self.randomSalt()
+        let key = try VaultKeyDerivation.argon2id(passphrase, salt: salt)
         let contents = VaultContents()
         let document = try Self.makeDocument(contents, salt: salt, key: key)
         try withDirectory { directory in
@@ -96,18 +96,33 @@ public struct Vault {
         lock()
         let document = try withDirectory { try Self.read(in: $0) }
         let envelope = try Self.readEnvelope(from: document)
-        let key = try Self.deriveKey(passphrase, salt: envelope.salt)
+        let key: SymmetricKey
+        switch envelope.version {
+        case .legacy:
+            key = try Self.deriveLegacyKey(passphrase, salt: envelope.salt)
+        case .argon2id:
+            key = try VaultKeyDerivation.argon2id(passphrase, salt: envelope.salt)
+        }
         let plaintext: Data
         do {
             let box = try AES.GCM.SealedBox(combined: envelope.box)
-            plaintext = try AES.GCM.open(box, using: key, authenticating: Self.context)
+            plaintext = try AES.GCM.open(box, using: key, authenticating: envelope.version.context)
         } catch {
             throw VaultError.authentication
         }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .millisecondsSince1970
         let contents = try decoder.decode(VaultContents.self, from: plaintext)
-        session = Session(salt: envelope.salt, key: key, revision: SHA256.hash(data: document))
+        let revision = SHA256.hash(data: document)
+        switch envelope.version {
+        case .legacy:
+            // Unlocking leaves the original on disk. The next save upgrades it under the same write lock.
+            let salt = Self.randomSalt()
+            let upgradedKey = try VaultKeyDerivation.argon2id(passphrase, salt: salt)
+            session = Session(salt: salt, key: upgradedKey, revision: revision)
+        case .argon2id:
+            session = Session(salt: envelope.salt, key: key, revision: revision)
+        }
         return contents
     }
 
@@ -130,9 +145,19 @@ public struct Vault {
 private extension Vault {
     static let indexName = "index.html"
     static let marker = "<template id=\"vault-payload\">"
-    // This is part of the original authenticated encryption format shared with previously saved vaults.
-    static let context = Data("Coompose vault format 1".utf8)
-    static let rounds: UInt32 = 600_000
+    static let legacyRounds: UInt32 = 600_000
+
+    enum EncryptionVersion: Int, Codable {
+        case legacy = 1
+        case argon2id = 2
+
+        var context: Data {
+            switch self {
+            case .legacy: Data("Coompose vault format 1".utf8)
+            case .argon2id: Data("bymyself.ai vault format 2 | AES-256-GCM | Argon2id v=19,m=65536,t=3,p=4".utf8)
+            }
+        }
+    }
 
     struct Session {
         let salt: Data
@@ -141,12 +166,16 @@ private extension Vault {
     }
 
     struct Envelope: Codable {
-        let version: Int
+        let version: EncryptionVersion
         let salt: Data
         let box: Data
     }
 
-    static func deriveKey(_ passphrase: String, salt: Data) throws -> SymmetricKey {
+    static func randomSalt() -> Data {
+        SymmetricKey(size: .bits128).withUnsafeBytes { Data($0) }
+    }
+
+    static func deriveLegacyKey(_ passphrase: String, salt: Data) throws -> SymmetricKey {
         let password = passphrase.utf8CString
         let length = 32
         var key = Data(count: length)
@@ -157,7 +186,7 @@ private extension Vault {
                     CCKeyDerivationPBKDF(
                         CCPBKDFAlgorithm(kCCPBKDF2), passwordBytes.baseAddress, passwordBytes.count - 1,
                         saltBytes.bindMemory(to: UInt8.self).baseAddress, saltBytes.count,
-                        CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256), rounds,
+                        CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256), legacyRounds,
                         keyBytes.bindMemory(to: UInt8.self).baseAddress, length
                     )
                 }
@@ -171,13 +200,11 @@ private extension Vault {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .millisecondsSince1970
         let plaintext = try encoder.encode(contents)
-        let sealed = try AES.GCM.seal(plaintext, using: key, authenticating: context)
+        let version = EncryptionVersion.argon2id
+        let sealed = try AES.GCM.seal(plaintext, using: key, authenticating: version.context)
         guard let box = sealed.combined else { throw VaultError.encryption }
-        let envelope = try encoder.encode(Envelope(version: 1, salt: salt, box: box))
-        guard let templateURL = CoreResources.url(forResource: "Vault", withExtension: "html") else {
-            throw VaultError.format
-        }
-        let template = try String(contentsOf: templateURL, encoding: .utf8)
+        let envelope = try encoder.encode(Envelope(version: version, salt: salt, box: box))
+        let template = try VaultReader.template()
         guard let slot = template.range(of: marker + "</template>") else { throw VaultError.format }
         return Data(template.replacingCharacters(in: slot, with: marker + String(decoding: envelope, as: UTF8.self) + "</template>").utf8)
     }
@@ -186,7 +213,7 @@ private extension Vault {
         guard let start = document.range(of: Data(marker.utf8)),
               let end = document.range(of: Data("</template>".utf8), in: start.upperBound..<document.endIndex),
               let envelope = try? JSONDecoder().decode(Envelope.self, from: document[start.upperBound..<end.lowerBound]),
-              envelope.version == 1, envelope.salt.count == 16, envelope.box.count >= 28 else {
+              envelope.salt.count == 16, envelope.box.count >= 28 else {
             throw VaultError.format
         }
         return envelope
@@ -256,7 +283,7 @@ private extension Vault {
     }
 }
 
-private enum VaultError: LocalizedError {
+enum VaultError: LocalizedError {
     case shortPassphrase, exists, locked, format, authentication, encryption, permissions, changed
 
     var errorDescription: String? {

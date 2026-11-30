@@ -16,6 +16,28 @@ def token(data):
     return base64.b64encode(hashlib.sha256(data.encode("utf-8")).digest()).decode("ascii")
 
 
+def vault_loader(resources):
+    loader = (resources / "VaultKDF.js").read_text(encoding="utf-8")
+    binary_slot = "{{ARGON2_WASM}}"
+    if loader.count(binary_slot) != 1 or "</script" in loader.lower():
+        raise ValueError("The vault key derivation loader is invalid.")
+    module = base64.b64encode((resources / "VaultKDF.wasm").read_bytes()).decode("ascii")
+    return loader.replace(binary_slot, module)
+
+
+def reader_document(resources, loader):
+    reader = (resources / "Vault.html").read_text(encoding="utf-8")
+    loader_slot = "/* {{VAULT_KDF}} */"
+    hash_slot = "{{VAULT_SCRIPT_HASH}}"
+    if reader.count(loader_slot) != 1 or reader.count(hash_slot) != 1:
+        raise ValueError("The offline vault reader template is invalid.")
+    reader = reader.replace(loader_slot, loader)
+    scripts = re.findall(r"<script>(.*?)</script>", reader, re.DOTALL)
+    if len(scripts) != 1:
+        raise ValueError("The offline vault reader must have one inline script.")
+    return reader.replace(hash_slot, token(scripts[0]))
+
+
 def build(version=None, desktop=False):
     if version is None:
         with (ROOT.parent / "packaging/Info.plist").open("rb") as metadata:
@@ -23,7 +45,8 @@ def build(version=None, desktop=False):
     if not isinstance(version, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2}", version):
         raise ValueError("The app version must contain three numeric parts.")
     resources = ROOT.parent / "Sources/BYMYSELFCore/Resources"
-    reader = (resources / "Vault.html").read_bytes()
+    loader = vault_loader(resources)
+    reader = reader_document(resources, loader)
     map_document = (resources / "InferenceMap.html").read_text(encoding="utf-8")
     map_assets = {}
     for tag in ("script", "style"):
@@ -38,8 +61,8 @@ def build(version=None, desktop=False):
     app = (ROOT / "app.js").read_text(encoding="utf-8")
     css = (ROOT / "app.css").read_text(encoding="utf-8")
     shell = (ROOT / "app.html").read_text(encoding="utf-8")
-    script = "\n" + core + "\n" + inference + "\n" + app.replace(
-        "{{READER}}", base64.b64encode(reader).decode("ascii")
+    script = "\n" + loader + "\n" + core + "\n" + inference + "\n" + app.replace(
+        "{{READER}}", base64.b64encode(reader.encode("utf-8")).decode("ascii")
     )
     style = "\n" + css
     if "</script" in script.lower() or "</style" in style.lower():

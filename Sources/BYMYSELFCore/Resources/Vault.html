@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ykHYTxuTMEPdKdPix8TW3CnRoWiLjOi59UQvvv2GY/Y='; style-src 'sha256-9U1sZfQFomP//raxsiYh8yNNDmJkPHx13y0mdqdlcY8='; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'sha256-{{VAULT_SCRIPT_HASH}}' 'wasm-unsafe-eval'; style-src 'sha256-9U1sZfQFomP//raxsiYh8yNNDmJkPHx13y0mdqdlcY8='; base-uri 'none'; form-action 'none'">
   <title>bymyself.ai · Your Professional Dataset</title>
   <style>
     :root { color-scheme: light dark; --ink: #19251f; --muted: #4d6255; --paper: #f5f7f0; --panel: #fff; --line: #d4ded1; --accent: #17563a; --selected: #e1f1e1; --negative: #9d2a26; }
@@ -123,6 +123,7 @@
 
   <template id="vault-payload"></template>
   <script>
+    /* {{VAULT_KDF}} */
     (() => {
       'use strict';
 
@@ -257,18 +258,34 @@
         return Uint8Array.from(atob(value), byte => byte.charCodeAt(0));
       }
 
+      async function vaultKey(password, salt, version) {
+        if (version === 1) {
+          const keyMaterial = await crypto.subtle.importKey('raw', password, 'PBKDF2', false, ['deriveKey']);
+          return crypto.subtle.deriveKey(
+            { name: 'PBKDF2', salt, iterations: 600000, hash: 'SHA-256' },
+            keyMaterial, { name: 'AES-GCM', length: 256 }, false, ['decrypt']
+          );
+        }
+        const rawKey = await vaultArgon2id(password, salt);
+        try {
+          return await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['decrypt']);
+        } finally {
+          rawKey.fill(0);
+        }
+      }
+
       async function decrypt(password) {
         const envelope = JSON.parse(byId('vault-payload').content.textContent);
+        const { version } = envelope;
+        if (version !== 1 && version !== 2) throw new Error('Invalid dataset');
         const salt = fromBase64(envelope.salt);
         const box = fromBase64(envelope.box);
-        if (envelope.version !== 1 || salt.length !== 16 || box.length < 28) throw new Error('Invalid dataset');
-        const keyMaterial = await crypto.subtle.importKey('raw', password, 'PBKDF2', false, ['deriveKey']);
-        const key = await crypto.subtle.deriveKey(
-          { name: 'PBKDF2', salt, iterations: 600000, hash: 'SHA-256' },
-          keyMaterial, { name: 'AES-GCM', length: 256 }, false, ['decrypt']
-        );
+        if (salt.length !== 16 || box.length < 28) throw new Error('Invalid dataset');
+        const key = await vaultKey(password, salt, version);
+        const context = version === 1 ? 'Coompose vault format 1' :
+          'bymyself.ai vault format 2 | AES-256-GCM | Argon2id v=19,m=65536,t=3,p=4';
         const plaintext = new Uint8Array(await crypto.subtle.decrypt({
-          name: 'AES-GCM', iv: box.subarray(0, 12), additionalData: encoder.encode('Coompose vault format 1')
+          name: 'AES-GCM', iv: box.subarray(0, 12), additionalData: encoder.encode(context)
         }, key, box.subarray(12)));
         try {
           return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plaintext));

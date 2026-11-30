@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -ne 2 ]]; then
+    printf 'Usage: %s /path/to/wasi-sdk/bin/clang output.wasm\n' "$0" >&2
+    exit 2
+fi
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+source="$root/Sources/CVaultArgon2"
+"$1" --target=wasm32-unknown-unknown -std=c99 -O3 -Wall -Wextra \
+    -ffreestanding -fno-builtin -ffunction-sections -fdata-sections -nostdlib \
+    "$source/Monocypher/monocypher.c" "$source/argon2id.c" \
+    -Wl,--no-entry -Wl,--gc-sections -Wl,--strip-all -Wl,--export=__heap_base \
+    -Wl,--export=bymyself_argon2id -Wl,--export-memory -o "$2"
+chmod 644 -- "$2"

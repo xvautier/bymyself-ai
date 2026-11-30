@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'sha256-{{SCRIPT_HASH}}' 'sha256-{{MAP_SCRIPT_HASH}}'; style-src 'sha256-{{STYLE_HASH}}' 'sha256-{{MAP_STYLE_HASH}}'; frame-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'sha256-{{SCRIPT_HASH}}' 'sha256-{{MAP_SCRIPT_HASH}}' 'wasm-unsafe-eval'; style-src 'sha256-{{STYLE_HASH}}' 'sha256-{{MAP_STYLE_HASH}}'; frame-src 'self'; base-uri 'none'; form-action 'none'">
   <title>{{APP_NAME}}</title>
   <style>{{STYLE}}</style>
 </head>

@@ -45,6 +45,7 @@
   const selectedChecksum = document.getElementById("selected-checksum");
   const optIn = document.getElementById("download-opt-in");
   const releaseButton = document.getElementById("approved-download");
+  const downloadStatus = document.getElementById("download-status");
   const declineButton = document.getElementById("decline-download");
   const primaryDownload = document.getElementById("primary-download");
   const osChoices = document.getElementById("os-choices");
@@ -89,7 +90,7 @@
   }
 
   function setPrimaryDownload(download) {
-    primaryDownload.textContent = "Download for " + names[download.platform];
+    primaryDownload.textContent = "Review & download for " + names[download.platform];
     primaryDownload.href = downloadReviewLink(download.platform, download.review.version);
     primaryDownload.hidden = false;
     osChoiceLabel.textContent = "Choose another OS";
@@ -184,6 +185,13 @@
     }
   }
 
+  function setApprovedDownload(download) {
+    setLinkDestination(releaseButton, download?.url);
+    releaseButton.toggleAttribute("download", Boolean(download) && releaseButton.origin === location.origin);
+    releaseButton.setAttribute("aria-disabled", String(!download));
+    downloadStatus.textContent = "";
+  }
+
   function buildPrompt(review) {
     const evidence = [
       "Project repository " + review.repository.href,
@@ -249,9 +257,7 @@
     }
     if (declineButton) declineButton.hidden = !download;
     optIn.checked = false;
-    setLinkDestination(releaseButton, null);
-    releaseButton.removeAttribute("download");
-    releaseButton.hidden = true;
+    setApprovedDownload(null);
     if (download) {
       selectedDownload.textContent = names[download.platform] + " · " + productName + " " + review.version;
       if (download.distribution === "portable") {
@@ -422,14 +428,12 @@
   }
 
   optIn.addEventListener("change", () => {
-    if (optIn.checked && selection) {
-      setLinkDestination(releaseButton, selection.url);
-      releaseButton.toggleAttribute("download", releaseButton.origin === location.origin);
-      releaseButton.hidden = false;
-    } else {
-      setLinkDestination(releaseButton, null);
-      releaseButton.removeAttribute("download");
-      releaseButton.hidden = true;
+    setApprovedDownload(optIn.checked ? selection : null);
+  });
+
+  releaseButton.addEventListener("click", () => {
+    if (releaseButton.hasAttribute("href")) {
+      downloadStatus.textContent = "Download requested. Check your browser’s downloads.";
     }
   });
 

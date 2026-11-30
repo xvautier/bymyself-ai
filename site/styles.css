@@ -377,6 +377,15 @@ summary {
   background: var(--blue);
 }
 
+#approved-download[aria-disabled="true"] {
+  border-color: var(--rule);
+  background: var(--panel);
+  box-shadow: none;
+  color: var(--muted);
+  transform: none;
+  cursor: default;
+}
+
 .source-link, .platform-action {
   font-weight: 700;
 }
@@ -516,6 +525,15 @@ summary {
 .download-consent p {
   margin: 0 0 .35rem;
   overflow-wrap: anywhere;
+}
+
+.download-consent .download-status {
+  margin: .55rem 0 0;
+  color: var(--muted);
+}
+
+.download-status:empty {
+  display: none;
 }
 
 .download-selection {

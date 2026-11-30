@@ -87,9 +87,10 @@
                 <span>I choose to download this version.</span>
               </label>
               <div class="consent-actions">
-                <a class="button copy-button" id="approved-download" hidden>Download</a>
+                <a class="button copy-button" id="approved-download" role="link" aria-disabled="true">Download</a>
                 <button class="button consent-decline" id="decline-download" type="button">Keep my version</button>
               </div>
+              <p class="download-status" id="download-status" role="status"></p>
             </div>
             <div class="review-actions">
               <button class="button copy-button" id="copy-prompt" type="button" hidden>Copy this prompt to your AI for ELI5</button>

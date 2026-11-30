@@ -18,6 +18,10 @@
     <h1>Privacy and security</h1>
     <p>A vault keeps your chosen conversations on your computer. Opening it, exporting from it, and handing someone a copy give different people access. Here is what each step allows.</p>
 
+    <h2 id="server">Self-hosted Server edition</h2>
+    <p>BYMYSELF Server accepts data from sources its owner registers. Its local web console listens on loopback. To accept remote webhooks or share a context across computers, the operator sets up an HTTPS reverse proxy. RSS and Atom connectors contact the public feeds the operator configures. The BYMYSELF website does not receive your server’s data.</p>
+    <p>New contexts are private. The owner grants read or contribute access to named people. An open context becomes readable without an account only when its owner publishes it. Revoking access stops future reads through the server. People can keep copies they already exported. The server stores entries in SQLite on the host, where the system administrator and backup tools can read them. Use host disk encryption and protect the data folder, backups and credentials. The offline desktop vault uses its own encrypted format. <a href="/#server">Server download and setup</a></p>
+
     <h2 id="editions">Offline desktop beta · v0.5.0</h2>
     <p>The macOS and Ubuntu apps import, search, run inference and prepare shares locally. Neither app checks for updates at startup, opens an external link, connects to an Internet service or listens on an IP port. Visit the website yourself for releases or donations. <a href="https://github.com/xvautier/bymyself-ai/releases/tag/v0.5.0">0.5.0 release evidence</a> · <a href="https://github.com/xvautier/bymyself-ai/blob/caa089ca055afd23c3837736a4a392a1c2002d13/docs/threat-model.md">Threat model</a></p>
     <ul>

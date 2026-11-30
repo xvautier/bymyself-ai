@@ -26,7 +26,7 @@ ARCHIVES = {*MAC_BUNDLES, SOURCE_ZIP, "bymyself.ai-source.zip", PORTABLE_ZIP}
 RELEASE_FILENAMES = "|".join(re.escape(name) for name in sorted(ARCHIVES))
 RELEASE_ROUTE = re.compile(rf"/releases/{VERSION}/(?:{RELEASE_FILENAMES})(?:\.sha256)?")
 
-PUBLIC_SOURCE = {
+PRE_UPDATE_PUBLIC_SOURCE = {
     ".dockerignore",
     ".github/workflows/desktop.yml",
     ".gitignore",
@@ -107,6 +107,20 @@ PUBLIC_SOURCE = {
     "site/app.js",
     "site/releases.json",
 }
+PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
+    "Sources/BYMYSELFApp/AppUpdateModel.swift",
+    "Sources/BYMYSELFCore/LocalSourceDiscovery.swift",
+    "Sources/BYMYSELFReleaseCheck/ReleaseCheckService.swift",
+    "Sources/ReleaseUpdates/ReleaseUpdates.swift",
+    "Tests/BYMYSELFCoreTests/ReleaseUpdateTests.swift",
+    "desktop/ai-histories.cjs",
+    "desktop/ai-histories.test.cjs",
+    "desktop/updates.cjs",
+    "desktop/updates.test.cjs",
+    "docs/releases/0.4.0.json",
+    "packaging/ReleaseCheck-Info.plist",
+    "packaging/ReleaseCheck.entitlements",
+}
 
 
 def checked_file(path, repo=None):
@@ -139,10 +153,12 @@ def archive_entries(blob):
         return entries
 
 
-def verify_source(blob):
+def verify_source(blob, *, allow_legacy=False):
     entries = archive_entries(blob)
     files = {entry.filename for entry in entries if not entry.is_dir()}
     permitted = {f"{SOURCE_ROOT}/{name}" for name in PUBLIC_SOURCE}
+    if allow_legacy and files == {f"{SOURCE_ROOT}/{name}" for name in PRE_UPDATE_PUBLIC_SOURCE}:
+        permitted = files
     folders = {entry.filename.rstrip("/") for entry in entries if entry.is_dir()}
     parents = {str(parent) for name in permitted for parent in PurePosixPath(name).parents}
     if files != permitted or not folders <= parents:
@@ -190,7 +206,7 @@ def verify_app(blob, version, repo, filename):
         with (app / "Contents/Info.plist").open("rb") as info:
             if plistlib.load(info).get("CFBundleShortVersionString") != version:
                 raise ValueError("App bundle version does not match its release folder.")
-        subprocess.run([str(repo / "scripts/verify-app"), str(app)], check=True)
+        subprocess.run([str(repo / "scripts/verify-app"), "--allow-legacy", str(app)], check=True)
         subprocess.run(["xcrun", "stapler", "validate", str(app)], check=True)
         subprocess.run(["spctl", "--assess", "--type", "execute", str(app)], check=True)
 

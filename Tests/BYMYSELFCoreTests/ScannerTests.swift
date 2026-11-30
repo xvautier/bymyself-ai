@@ -163,6 +163,133 @@ import Testing
     #expect(oldSource.id == source.id)
 }
 
+@Test func automaticallyDiscoveredCodexArchivesKeepRecordIdentity() throws {
+    let fixture = try ScanFixture()
+    let active = try fixture.write(
+        ".codex/sessions/2026/11/29/rollout-example.jsonl",
+        #"{"type":"event_msg","payload":{"type":"user_message","message":"Found active Codex chat"}}"#
+    )
+    let archived = try fixture.write(
+        ".codex/archived_sessions/rollout-other.jsonl",
+        #"{"type":"event_msg","payload":{"type":"agent_message","message":"Found archived Codex chat"}}"#
+    )
+    try fixture.write(".codex/rollout-private.jsonl", #"{"type":"event_msg","payload":{"type":"user_message","message":"Private"}}"#)
+
+    let sources = try LocalScanner.discover(.codex, home: fixture.root, environment: [:])
+    let source = try #require(sources.first)
+    #expect(sources.count == 1)
+    #expect(source.isAutomatic && source.bookmark == nil)
+    #expect(source.path.hasSuffix("/.codex/sessions"))
+    #expect(source.additionalPaths.count == 1)
+    #expect(source.additionalPaths.first?.hasSuffix("/.codex/archived_sessions") == true)
+    let first = try LocalScanner.scan(source)
+    #expect(Set(first.records.map(\.text)) == ["Found active Codex chat", "Found archived Codex chat"])
+
+    try FileManager.default.moveItem(
+        at: active, to: archived.deletingLastPathComponent().appending(path: active.lastPathComponent)
+    )
+    let moved = try LocalScanner.scan(source)
+    #expect(Set(moved.records.map(\.id)) == Set(first.records.map(\.id)))
+    #expect(moved.records.allSatisfy { $0.relativePath.hasPrefix("archived_sessions/") })
+}
+
+@Test func automaticDiscoveryUsesConfiguredRootsAndIgnoresSymlinks() throws {
+    let fixture = try ScanFixture()
+    #expect(try LocalScanner.discover(.claudeCode, home: fixture.root, environment: [:]).isEmpty)
+    let claudeHome = fixture.root.appending(path: "custom-claude")
+    try fixture.write(
+        "custom-claude/projects/project/session.jsonl", #"{"type":"user","message":{"content":"Claude chat"}}"#
+    )
+    try fixture.write(
+        "custom-claude/projects/project/session/subagents/agent.jsonl",
+        #"{"type":"assistant","message":{"content":"Internal Claude agent"}}"#
+    )
+    try FileManager.default.createSymbolicLink(
+        at: fixture.root.appending(path: ".claude"), withDestinationURL: claudeHome
+    )
+    #expect(try LocalScanner.discover(.claudeCode, home: fixture.root, environment: [:]).isEmpty)
+    let result = try LocalScanner.discover(
+        .claudeCode, home: fixture.root, environment: ["CLAUDE_CONFIG_DIR": claudeHome.path]
+    )
+    let claude = try #require(result.first)
+    #expect(try LocalScanner.scan(claude).records.map(\.text) == ["Claude chat"])
+
+    try fixture.write(
+        ".gemini/antigravity-ide/brain/session/.system_generated/logs/transcript.jsonl",
+        #"{"type":"USER_INPUT","source":"USER_EXPLICIT","content":"Antigravity chat"}"#
+    )
+    let antigravity = try #require(LocalScanner.discover(.antigravity, home: fixture.root, environment: [:]).first)
+    #expect(try LocalScanner.scan(antigravity).records.map(\.text) == ["Antigravity chat"])
+}
+
+@Test func automaticGeminiImportsTheCurrentConversationWithoutToolData() throws {
+    let fixture = try ScanFixture()
+    try fixture.write(".gemini/tmp/project/chats/session-migrated.json", """
+        {"sessionId":"session","projectHash":"project","messages":[{"id":"stale","type":"user","content":"Stale legacy copy"}]}
+        """)
+    try fixture.write(".gemini/tmp/project/chats/session-migrated.jsonl", """
+        {"sessionId":"session","projectHash":"project"}
+        {"id":"prompt","type":"user","content":[{"text":"<session_context>Private context</session_context>"},{"text":"Gemini prompt"}]}
+        {"id":"revised","type":"gemini","content":{"text":"Draft answer"}}
+        {"id":"rewound","type":"user","content":"Discarded branch"}
+        {"id":"subsequent","type":"gemini","content":"Discarded response"}
+        {"$rewindTo":"rewound"}
+        {"$patch":{"id":"revised","content":[{"text":"Revised answer"},{"thought":true,"text":"Private reasoning"}]}}
+        {"id":"tool","type":"user","content":[{"functionResponse":{"response":{"result":"Private tool data"}}}]}
+        {"id":"user-display","type":"user","content":"Expanded attachment content","displayContent":"Display prompt"}
+        """)
+    try fixture.write(".gemini/tmp/project/chats/session-legacy.json", """
+        {"sessionId":"legacy","projectHash":"project","messages":[{"id":"legacy","type":"gemini","content":"Legacy Gemini answer"}]}
+        """)
+    try fixture.write(".gemini/tmp/project/tool-outputs/session-ignored.json", """
+        {"messages":[{"type":"user","content":"Private tool output"}]}
+        """)
+    let gemini = try #require(LocalScanner.discover(.geminiCLI, home: fixture.root, environment: [:]).first)
+    let result = try LocalScanner.scan(gemini)
+    #expect(Set(result.records.map(\.text)) == ["Gemini prompt", "Revised answer", "Display prompt", "Legacy Gemini answer"])
+    #expect(result.warnings.isEmpty)
+}
+
+@Test func automaticCopilotReadsOnlyRootChatMessagesFromEventFiles() throws {
+    let fixture = try ScanFixture()
+    try fixture.write(".copilot/session-state/session/events.jsonl", """
+        {"type":"user.message","id":"user","data":{"content":"Copilot prompt","attachments":["Local attachment"]}}
+        {"type":"assistant.message_delta","data":{"deltaContent":"Streaming duplicate"}}
+        {"type":"assistant.message","id":"assistant","timestamp":"2026-11-29T20:00:00Z","data":{"content":"Copilot answer"}}
+        {"type":"assistant.message","agentId":"agent","data":{"content":"Internal subagent answer"}}
+        {"type":"tool.execution_complete","data":{"content":"Internal tool output"}}
+        """)
+    try fixture.write(".copilot/session-state/session/attachments/events.jsonl", """
+        {"type":"user.message","data":{"content":"Unrelated attachment file"}}
+        """)
+    let copilot = try #require(LocalScanner.discover(.githubCopilotCLI, home: fixture.root, environment: [:]).first)
+    let result = try LocalScanner.scan(copilot)
+    #expect(result.records.map(\.text) == ["Copilot prompt", "Copilot answer"])
+    #expect(result.records.last?.timestamp != nil)
+    let encoded = try JSONEncoder().encode(copilot)
+    let stored = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+    #expect(stored["kind"] as? String == "genericFolder")
+    #expect(stored["transcriptKind"] as? String == "githubCopilotCLI")
+    #expect(try JSONDecoder().decode(ScanSource.self, from: encoded) == copilot)
+}
+
+@Test func contextFolderSuggestionsRequireExistingLocalDirectories() throws {
+    let fixture = try ScanFixture()
+    let file = try fixture.write("Documents/example.txt", "Private context")
+    try FileManager.default.createSymbolicLink(
+        at: fixture.root.appending(path: "Desktop"), withDestinationURL: file.deletingLastPathComponent()
+    )
+    try fixture.write("Downloads/download.txt", "Unrelated file")
+    let local = try LocalScanner.suggestedContextFolders(home: fixture.root)
+    #expect(local.map(\.id) == ["documents"])
+    #expect(local.map(\.title) == ["Documents"])
+    #expect(local.first?.url.path.hasSuffix("/Documents") == true)
+
+    let cloudHome = fixture.root.appending(path: "Library/CloudStorage/Provider")
+    try fixture.write("Library/CloudStorage/Provider/Documents/example.txt", "Cloud context")
+    #expect(try LocalScanner.suggestedContextFolders(home: cloudHome).isEmpty)
+}
+
 private final class ScanFixture {
     let root: URL
 

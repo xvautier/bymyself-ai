@@ -14,6 +14,7 @@ public struct VaultContents: Codable, Sendable {
     public var recordProjects: [String: [UUID]]?
     public var inferenceEvents: [LocalInferenceEvent]?
     public var projectEvidenceOverrides: [String: [String: Bool]]?
+    public var reviewedSourceSuggestions: [String]?
 
     public init(
         sources: [ScanSource] = [],
@@ -25,7 +26,8 @@ public struct VaultContents: Codable, Sendable {
         projects: [LocalProject]? = nil,
         recordProjects: [String: [UUID]]? = nil,
         inferenceEvents: [LocalInferenceEvent]? = nil,
-        projectEvidenceOverrides: [String: [String: Bool]]? = nil
+        projectEvidenceOverrides: [String: [String: Bool]]? = nil,
+        reviewedSourceSuggestions: [String]? = nil
     ) {
         self.sources = sources
         self.records = records
@@ -37,6 +39,7 @@ public struct VaultContents: Codable, Sendable {
         self.recordProjects = recordProjects
         self.inferenceEvents = inferenceEvents
         self.projectEvidenceOverrides = projectEvidenceOverrides
+        self.reviewedSourceSuggestions = reviewedSourceSuggestions
     }
 
     public func isDonationReminderDue(at date: Date) -> Bool {

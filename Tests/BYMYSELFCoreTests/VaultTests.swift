@@ -18,6 +18,7 @@ import Testing
     contents.sources = [source]
     contents.records = [record]
     contents.coverWhenInactive = false
+    contents.reviewedSourceSuggestions = ["provider:codex", "context:documents"]
     try vault.save(contents)
 
     let fileManager = FileManager.default
@@ -43,6 +44,7 @@ import Testing
     #expect(unlocked.sources == [source])
     #expect(unlocked.records == [record])
     #expect(!unlocked.coverWhenInactive)
+    #expect(unlocked.reviewedSourceSuggestions == contents.reviewedSourceSuggestions)
     restored.lock()
     #expect(throws: (any Error).self) { try restored.save(unlocked) }
 

@@ -13,23 +13,36 @@ struct LocalInferenceProgress {
     var phase: Phase = .tagging
 }
 
+struct SourceSuggestions: Equatable {
+    let providers: [ScanSource]
+    let folders: [SuggestedContextFolder]
+
+    var reviewIDs: [String] {
+        providers.map { "provider/" + $0.kind.rawValue } + folders.map { "folder/" + $0.id }
+    }
+}
+
 @MainActor
 final class DatasetModel: ObservableObject {
     @Published private(set) var contents: VaultContents?
     @Published private(set) var vaultExists: Bool
     @Published private(set) var busy = false
-    @Published private(set) var canStopFullImport = false
+    @Published private(set) var canStopImport = false
     @Published private(set) var localInferenceProgress: LocalInferenceProgress?
     @Published private(set) var localInferenceWorkingTags: [String: [String]]?
     @Published private(set) var localInferenceWorkingProjects: [String: [UUID]]?
     @Published private(set) var localInferenceWorkingHistory: [LocalInferenceEvent]?
     @Published private(set) var status: String?
     @Published private(set) var failure: String?
+    @Published private(set) var sourceSuggestions: SourceSuggestions?
+    @Published private(set) var sourceDiscoveryFailure: String?
     private let storage: VaultSession
     private var operation: Task<Void, Never>?
     private var pendingLock: Task<Void, Never>?
     private var localInferenceResume: CheckedContinuation<Void, Never>?
     private var generation = 0
+    private var checkingSourceSuggestions = false
+    private var presentedStartupSuggestions = false
     let indexURL: URL
 
     init() {
@@ -65,7 +78,7 @@ final class DatasetModel: ObservableObject {
         releaseLocalInferencePause()
         operation = nil
         contents = nil
-        canStopFullImport = false
+        canStopImport = false
         localInferenceProgress = nil
         localInferenceWorkingTags = nil
         localInferenceWorkingProjects = nil
@@ -91,7 +104,7 @@ final class DatasetModel: ObservableObject {
         let selectionGeneration = generation
         let folders = chooseFolders(
             title: "Choose a folder for \(kind.title)",
-            message: "bymyself.ai will read this folder only when you scan it.",
+            message: kind.folderHint,
             prompt: "Allow read access",
             multiple: false
         )
@@ -103,6 +116,13 @@ final class DatasetModel: ObservableObject {
             source = try authorizedSource(folder, kind: kind)
         } catch {
             failure = error.localizedDescription
+            return
+        }
+        if contents.sources.contains(where: {
+            $0.isAutomatic && $0.kind == kind && ($0.path == source.path || $0.additionalPaths.contains(source.path))
+        }) {
+            failure = nil
+            status = "\(kind.title) already includes this folder."
             return
         }
         if let index = contents.sources.firstIndex(where: { $0.path == source.path && $0.kind == kind }) {
@@ -131,6 +151,12 @@ final class DatasetModel: ObservableObject {
         for folder in folders {
             do {
                 let source = try authorizedSource(folder, kind: .fullImport)
+                if let connected = contents.sources.first(where: {
+                    $0.isAutomatic && ($0.path == source.path || $0.additionalPaths.contains(source.path))
+                }) {
+                    problems.append("This folder is already connected through \(connected.name).")
+                    continue
+                }
                 if paths.insert(source.path).inserted {
                     authorized.append(source)
                 }
@@ -143,16 +169,120 @@ final class DatasetModel: ObservableObject {
         }
         guard !candidates.isEmpty else {
             status = nil
-            failure = summaryWithNotes("Full Import could not access the selected folders.", notes: problems)
+            failure = summaryWithNotes("No folders were scanned.", notes: problems)
             return
         }
-        startFullImport(candidates, in: contents, authorizationProblems: problems)
+        let sources = candidates.map { candidate in
+            let existing = contents.sources.first { $0.path == candidate.path && $0.kind == .fullImport }
+                ?? contents.sources.first { $0.path == candidate.path && !$0.isAutomatic }
+            return ScanSource(id: existing?.id ?? candidate.id, name: candidate.name, path: candidate.path,
+                              bookmark: candidate.bookmark, kind: .fullImport)
+        }
+        let authorizationProblems = problems
+        run(cancellable: .fullImport) { generation in
+            try await self.importSources(
+                sources, in: contents, generation: generation, notices: authorizationProblems,
+                emptyMessage: "Full Import could not scan the selected folders."
+            )
+        }
     }
 
-    func stopFullImport() {
-        guard canStopFullImport else { return }
-        canStopFullImport = false
-        status = "Stopping Full Import…"
+    func discoverStartupSources() async {
+        guard !checkingSourceSuggestions else { return }
+        checkingSourceSuggestions = true
+        defer { checkingSourceSuggestions = false }
+        sourceDiscoveryFailure = nil
+        do {
+            let providers = try await discoverProviders(SourceKind.automaticProviders)
+            let folders = try LocalScanner.suggestedContextFolders()
+            try Task.checkCancellation()
+            sourceSuggestions = SourceSuggestions(providers: providers, folders: folders)
+        } catch is CancellationError {
+            return
+        } catch {
+            sourceDiscoveryFailure = error.localizedDescription
+        }
+    }
+
+    func shouldOfferStartupSources(in contents: VaultContents) -> Bool {
+        guard !presentedStartupSuggestions, let sourceSuggestions else { return false }
+        let reviewed = Set(contents.reviewedSourceSuggestions ?? [])
+        guard sourceSuggestions.reviewIDs.contains(where: { !reviewed.contains($0) }) else { return false }
+        presentedStartupSuggestions = true
+        return true
+    }
+
+    func recordReviewedSources(_ reviewIDs: [String]) {
+        guard let contents else { return }
+        let reviewed = Set(contents.reviewedSourceSuggestions ?? []).union(reviewIDs).sorted()
+        guard reviewed != (contents.reviewedSourceSuggestions ?? []) else { return }
+        update(nil) { $0.reviewedSourceSuggestions = reviewed }
+    }
+
+    func importSuggestions(
+        _ kinds: [SourceKind], folders: [SuggestedContextFolder] = [], reviewed reviewIDs: [String] = []
+    ) {
+        guard let contents, !busy, !kinds.isEmpty || !folders.isEmpty else { return }
+        let selectionGeneration = generation
+        var authorizedFolders: [ScanSource] = []
+        var authorizationNotices: [String] = []
+        for folder in folders {
+            let selected = chooseFolders(
+                title: "Allow access to \(folder.title)",
+                message: "Confirm read access so bymyself.ai can import supported transcripts and text files.",
+                prompt: "Allow Read Access", multiple: false, at: folder.url
+            )
+            guard generation == selectionGeneration, !busy else { return }
+            guard let location = selected.first else {
+                authorizationNotices.append("\(folder.title) was skipped.")
+                continue
+            }
+            do {
+                let candidate = try authorizedSource(location, kind: .fullImport)
+                guard candidate.path == folder.url.path else {
+                    authorizationNotices.append("\(folder.title) was skipped because a different folder was selected.")
+                    continue
+                }
+                let existing = contents.sources.first { $0.path == candidate.path && $0.kind == .fullImport }
+                    ?? contents.sources.first { $0.path == candidate.path && !$0.isAutomatic }
+                authorizedFolders.append(ScanSource(
+                    id: existing?.id ?? candidate.id, name: folder.title, path: candidate.path,
+                    bookmark: candidate.bookmark, kind: .fullImport
+                ))
+            } catch {
+                authorizationNotices.append("\(folder.title) could not be opened. \(error.localizedDescription)")
+            }
+        }
+        let contextSources = authorizedFolders
+        let initialNotices = authorizationNotices
+        run(cancellable: .suggestedImport) { generation in
+            self.status = "Preparing selected sources…"
+            let candidates = try await self.discoverProviders(kinds)
+            var notices = initialNotices
+            let sources = kinds.flatMap { kind -> [ScanSource] in
+                guard let candidate = candidates.first(where: { $0.kind == kind }) else {
+                    notices.append("No readable local history was found for \(kind.title).")
+                    return []
+                }
+                if let source = self.automaticSource(candidate, in: contents) {
+                    return [source]
+                }
+                return contents.sources.filter {
+                    !$0.isAutomatic && $0.kind == kind
+                        && ($0.path == candidate.path || candidate.additionalPaths.contains($0.path))
+                }
+            }
+            try await self.importSources(
+                sources + contextSources, in: contents, generation: generation, notices: notices,
+                emptyMessage: "No local sources were scanned.", reviewed: reviewIDs
+            )
+        }
+    }
+
+    func stopImport() {
+        guard canStopImport else { return }
+        canStopImport = false
+        status = "Stopping import…"
         operation?.cancel()
     }
 
@@ -420,6 +550,10 @@ final class DatasetModel: ObservableObject {
 
     func scan(_ source: ScanSource) {
         guard let contents, contents.sources.contains(where: { $0.id == source.id }) else { return }
+        if source.isAutomatic {
+            importSuggestions([source.kind])
+            return
+        }
         run { generation in
             self.status = "Scanning \(source.name)…"
             let result = try await self.scanLocally(source)
@@ -435,7 +569,9 @@ final class DatasetModel: ObservableObject {
         }
     }
 
-    private func chooseFolders(title: String, message: String, prompt: String, multiple: Bool) -> [URL] {
+    private func chooseFolders(
+        title: String, message: String, prompt: String, multiple: Bool, at location: URL? = nil
+    ) -> [URL] {
         let panel = NSOpenPanel()
         panel.title = title
         panel.message = message
@@ -447,6 +583,7 @@ final class DatasetModel: ObservableObject {
         panel.canResolveUbiquitousConflicts = false
         panel.resolvesAliases = false
         panel.showsHiddenFiles = true
+        panel.directoryURL = location
         return panel.runModal() == .OK ? panel.urls : []
     }
 
@@ -464,63 +601,93 @@ final class DatasetModel: ObservableObject {
         path == folder || path.hasPrefix(folder.hasSuffix("/") ? folder : folder + "/")
     }
 
-    private func startFullImport(
-        _ candidates: [ScanSource], in contents: VaultContents, authorizationProblems: [String]
-    ) {
-        run(cancellable: .fullImport) { generation in
-            var updated = contents
-            var imported: [InteractionRecord] = []
-            var problems = authorizationProblems
-            var warnings: [String] = []
-            var completed = 0
-            for (index, candidate) in candidates.enumerated() {
+    private func discoverProviders(_ kinds: [SourceKind]) async throws -> [ScanSource] {
+        let worker = Task.detached(priority: .utility) {
+            try kinds.flatMap { kind in
                 try Task.checkCancellation()
-                self.status = "Scanning folder \(index + 1) of \(candidates.count): \(candidate.name)…"
-                let existing = updated.sources.first(where: { $0.path == candidate.path && $0.kind == .fullImport })
-                    ?? updated.sources.first(where: { $0.path == candidate.path })
-                let source = ScanSource(
-                    id: existing?.id ?? candidate.id, name: candidate.name, path: candidate.path,
-                    bookmark: candidate.bookmark, kind: .fullImport
-                )
-                do {
-                    let result = try await self.scanLocally(source)
-                    imported.append(contentsOf: result.records)
-                    warnings.append(contentsOf: result.warnings)
-                    if let index = updated.sources.firstIndex(where: { $0.id == source.id }) {
-                        updated.sources[index] = source
-                    } else {
-                        updated.sources.append(source)
-                    }
-                    completed += 1
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch {
-                    problems.append("\(source.name): \(error.localizedDescription)")
-                }
+                return try LocalScanner.discover(kind)
             }
-            try Task.checkCancellation()
-            guard completed > 0 else {
-                self.status = nil
-                self.failure = self.summaryWithNotes("Full Import could not scan the selected folders.", notes: problems)
-                return
-            }
-
-            let changes = try self.merge(imported, into: &updated)
-            try Task.checkCancellation()
-            self.canStopFullImport = false
-            self.status = "Saving Full Import…"
-            try await self.storage.save(updated, generation: generation)
-            guard self.generation == generation else { return }
-            self.contents = updated
-            let total = candidates.count + authorizationProblems.count
-            let counts = "Imported \(changes.added) new interactions. Updated \(changes.refreshed)."
-            let summary = "Scanned \(completed) of \(total) \(total == 1 ? "folder" : "folders"). \(counts)"
-            self.status = self.summaryWithNotes(summary, notes: problems + warnings)
+        }
+        return try await withTaskCancellationHandler {
+            try await worker.value
+        } onCancel: {
+            worker.cancel()
         }
     }
 
+    private func automaticSource(_ candidate: ScanSource, in contents: VaultContents) -> ScanSource? {
+        let paths = [candidate.path] + candidate.additionalPaths
+        let sameKind = contents.sources.filter { $0.kind == candidate.kind }
+        let manual = sameKind.filter { !$0.isAutomatic && paths.contains($0.path) }
+        let existing = sameKind.first(where: \.isAutomatic)
+            ?? manual.first(where: { $0.kind != .antigravity })
+        let manuallyConnected = Set(manual.filter { $0.id != existing?.id }.map(\.path))
+        let newPaths = paths.filter { !manuallyConnected.contains($0) }
+        guard let first = newPaths.first else { return nil }
+        return ScanSource(
+            id: existing?.id ?? candidate.id, name: candidate.name, path: first, kind: candidate.kind,
+            isAutomatic: true, additionalPaths: Array(newPaths.dropFirst())
+        )
+    }
+
+    private func importSources(
+        _ sources: [ScanSource], in contents: VaultContents, generation: Int, notices: [String],
+        emptyMessage: String, reviewed reviewIDs: [String] = []
+    ) async throws {
+        var updated = contents
+        var imported: [InteractionRecord] = []
+        var problems = notices
+        var warnings: [String] = []
+        var completed = 0
+        for (index, source) in sources.enumerated() {
+            try Task.checkCancellation()
+            status = sources.count == 1 ? "Scanning \(source.name)…"
+                : "Scanning \(index + 1) of \(sources.count) • \(source.name)…"
+            do {
+                let result = try await scanLocally(source)
+                imported.append(contentsOf: result.records)
+                warnings.append(contentsOf: result.warnings)
+                if let index = updated.sources.firstIndex(where: { $0.id == source.id }) {
+                    updated.sources[index] = source
+                } else {
+                    updated.sources.append(source)
+                }
+                completed += 1
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                problems.append("\(source.name) could not be scanned. \(error.localizedDescription)")
+            }
+        }
+        try Task.checkCancellation()
+        guard completed > 0 else {
+            status = nil
+            failure = summaryWithNotes(emptyMessage, notes: problems)
+            return
+        }
+
+        let changes = try merge(imported, into: &updated)
+        try Task.checkCancellation()
+        canStopImport = false
+        if !reviewIDs.isEmpty {
+            updated.reviewedSourceSuggestions = Set(contents.reviewedSourceSuggestions ?? []).union(reviewIDs).sorted()
+        }
+        if updated.sources != contents.sources || changes.added + changes.refreshed > 0
+            || updated.reviewedSourceSuggestions != contents.reviewedSourceSuggestions {
+            status = "Saving import…"
+            try await storage.save(updated, generation: generation)
+            guard self.generation == generation else { return }
+            self.contents = updated
+        }
+        let total = sources.count + notices.count
+        let counts = "Imported \(changes.added) new interactions. Updated \(changes.refreshed)."
+        let summary = "Scanned \(completed) of \(total) \(total == 1 ? "source" : "sources"). \(counts)"
+        status = summaryWithNotes(summary, notes: problems + warnings)
+    }
+
     private func scanLocally(_ source: ScanSource) async throws -> ScanResult {
-        let excludedFolder = source.kind == .fullImport ? indexURL.deletingLastPathComponent() : nil
+        let excludedFolder = source.kind == .fullImport || source.isAutomatic
+            ? indexURL.deletingLastPathComponent() : nil
         let worker = Task.detached(priority: .userInitiated) {
             try LocalScanner.scan(source, excludingFolder: excludedFolder)
         }
@@ -539,10 +706,28 @@ final class DatasetModel: ObservableObject {
         var positions = Dictionary(
             contents.records.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first }
         )
+        // Keep conversation-level project decisions when an active log moves to its archive.
+        var previousPaths: [UUID: [String: String]] = [:]
+        for record in records {
+            guard let position = positions[record.id] else { continue }
+            let previous = contents.records[position]
+            if previous.sourceID == record.sourceID, previous.relativePath != record.relativePath {
+                previousPaths[record.sourceID, default: [:]][record.relativePath] = previous.relativePath
+            }
+        }
         var added = 0
         var refreshed = 0
-        for record in records {
+        for scanned in records {
             try Task.checkCancellation()
+            let record: InteractionRecord
+            if let previousPath = previousPaths[scanned.sourceID]?[scanned.relativePath] {
+                record = InteractionRecord(
+                    id: scanned.id, sourceID: scanned.sourceID, sourceName: scanned.sourceName,
+                    relativePath: previousPath, role: scanned.role, text: scanned.text, timestamp: scanned.timestamp
+                )
+            } else {
+                record = scanned
+            }
             if let position = positions[record.id] {
                 if contents.records[position] != record {
                     if contents.records[position].text != record.text {
@@ -607,11 +792,12 @@ final class DatasetModel: ObservableObject {
     }
 
     private enum CancellableOperation {
-        case fullImport, localInference
+        case fullImport, suggestedImport, localInference
 
         var message: String {
             switch self {
             case .fullImport: "Full Import stopped before saving."
+            case .suggestedImport: "Local source import stopped before saving."
             case .localInference: "Local tagging stopped before saving."
             }
         }
@@ -621,14 +807,14 @@ final class DatasetModel: ObservableObject {
         guard !busy else { return }
         let generation = generation
         busy = true
-        canStopFullImport = cancellable == .fullImport
+        canStopImport = cancellable == .fullImport || cancellable == .suggestedImport
         status = nil
         failure = nil
         operation = Task {
             defer {
                 if self.generation == generation {
                     self.busy = false
-                    self.canStopFullImport = false
+                    self.canStopImport = false
                     self.localInferenceProgress = nil
                     self.localInferenceWorkingTags = nil
                     self.localInferenceWorkingProjects = nil

@@ -1,0 +1,55 @@
+{
+  "summary": [
+    "At launch, the installed app looks for local AI histories and suggests Documents and Desktop when available. Review the paths and choose what to import.",
+    "The installed app shows an Update app notice when a newer reviewed release is listed for your platform. The notice opens the official review and download page."
+  ],
+  "changes": [
+    {
+      "title": "Find local sources at launch",
+      "reason": "Finding the files created by different AI tools used to take manual work.",
+      "effect": "The app can find local histories from Codex, Claude Code, Gemini CLI, GitHub Copilot CLI, and Antigravity. Paths appear after you open or create a vault. Sources start unchecked, and import reads the conversations and supported text files you select.",
+      "paths": [
+        "Sources/BYMYSELFApp/DatasetModel.swift",
+        "Sources/BYMYSELFApp/LibraryView.swift",
+        "Sources/BYMYSELFCore/LocalSourceDiscovery.swift",
+        "Sources/BYMYSELFCore/Scanner.swift",
+        "desktop/ai-histories.cjs",
+        "desktop/preload.cjs",
+        "portable/app.js"
+      ]
+    },
+    {
+      "title": "Show an in-app update notice",
+      "reason": "You can see when a newer release is available while you are using the app.",
+      "effect": "At launch, the app checks the public release list. If it finds a newer reviewed build for your operating system, Update app opens that version's review in your browser. You choose when to download and install it.",
+      "paths": [
+        "Sources/BYMYSELFApp/AppUpdateModel.swift",
+        "Sources/BYMYSELFApp/BYMYSELFApp.swift",
+        "Sources/BYMYSELFReleaseCheck/ReleaseCheckService.swift",
+        "Sources/ReleaseUpdates/ReleaseUpdates.swift",
+        "desktop/main.cjs",
+        "desktop/preload.cjs",
+        "desktop/updates.cjs",
+        "portable/build.py"
+      ]
+    }
+  ],
+  "reviewQuestions": [
+    "Trace what startup discovery reads before the user selects sources. Check which locations each platform offers and how the app limits the subsequent import to selected sources.",
+    "Trace the public manifest request, platform and version checks, and browser handoff. Check the Mac helper entitlements and the Electron renderer network boundary.",
+    "Check the packaged smoke results for the extracted Windows x64 and Ubuntu x64 ZIPs, the macOS signing and notarization results, and the published SHA-256 for each exact download."
+  ],
+  "effects": {
+    "network": "The update check requests the public release manifest at bymyself.ai over HTTPS at launch. It sends no vault contents, source paths, or account identifiers. The macOS helper makes the request outside the vault process. On Windows and Linux, the main desktop process makes the request while the renderer stays offline.",
+    "permissions": "The signed macOS app has read-only sandbox access to standard supported AI transcript locations. macOS asks for read access when you choose a suggested context folder. The separate update helper has an outbound network entitlement and access to its own sandbox container. Desktop source discovery uses the current user's folder permissions.",
+    "localData": "Discovery shows local paths for review. Import stores selected content in a version 1 encrypted vault using AES-256-GCM and PBKDF2-SHA-256. Continue opening existing vaults with their current passphrases.",
+    "dependencies": "The macOS helper uses the system networking and interprocess communication frameworks. Windows and Linux continue to bundle the pinned Electron runtime and local classifier."
+  },
+  "installation": {
+    "requirements": "Choose the reviewed archive for macOS 14 or later on Apple Silicon or Intel, Windows 11 x64, or Ubuntu 24.04 x64. Compare its published SHA-256 before extracting it. Users of releases before 0.4.0 can find this release on the website.",
+    "rollback": "Keep a copy of your previous app and a backup of your encrypted vault before replacing it. Restore both if you return to the earlier app."
+  },
+  "verification": [
+    "The 0.4.0 release candidate passed 38 Swift tests and 16 Node tests on Apple Silicon, including local source discovery, release selection, and compatibility with version 1 vaults."
+  ]
+}

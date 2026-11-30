@@ -42,6 +42,11 @@ test("encrypts the native v1 vault layout and rejects wrong passwords and tamper
     id: "7a404a88-0579-478d-a897-04cbb8023d43",
     name: "Full Import", path: "/local/example", kind: "genericFolder", fullImport: true, bookmark: "ZmFrZQ==",
   });
+  data.sources.push({
+    id: "11bbc072-76a3-45b8-b21f-011fdeabdb33", name: "Gemini CLI", path: "/local/.gemini/tmp",
+    kind: "genericFolder", transcriptKind: "geminiCLI", isAutomatic: true, additionalPaths: ["/other/.gemini/tmp"],
+  });
+  data.historyFingerprints = ["a".repeat(64)];
   data.records.push({ id: "fixture", sourceID, sourceName: "Fixture", relativePath: "sample.txt", role: "transcript",
     text: '<img src="https://example.invalid/private">', timestamp: 1700000000125 });
   const document = await core.sealVault(data, key, salt, reader);
@@ -230,6 +235,40 @@ test("Full Import detects supported local records and keeps manual import identi
     messages: [], invalid: 1,
   });
   assert.throws(() => core.parseFile("unsupported", "fullImport", ".png"), /file extension/);
+});
+
+test("imports Gemini session snapshots and applies JSONL updates before selecting visible messages", () => {
+  const header = { sessionId: "test", projectHash: "fixture" };
+  const user = { id: "user", type: "user", content: [{ text: "<session_context>private" }, { text: "Question" }] };
+  const model = { id: "answer", type: "gemini", content: "Initial answer" };
+  const snapshot = core.parseFile(JSON.stringify({ ...header, messages: [user, model] }), "fullImport", ".json");
+  assert.deepEqual(Array.from(snapshot.messages, row => [row.sourceKind, row.text]), [
+    ["geminiCLI", "Question"], ["geminiCLI", "Initial answer"],
+  ]);
+  const contents = lines(header, { $set: { messages: [user, model] } },
+    { id: "removed", type: "user", content: "Rewound turn" },
+    { $rewindTo: "removed" },
+    { $patch: { updates: [{ id: "answer", content: [
+      { thought: true, text: "Hidden thought" }, { functionResponse: { name: "internal" } }, { text: "Final answer" },
+    ] }] } });
+  const current = core.parseFile(contents, "fullImport", ".jsonl");
+  assert.deepEqual(Array.from(current.messages, row => [row.role, row.text]), [
+    ["user", "Question"], ["assistant", "Final answer"],
+  ]);
+});
+
+test("imports Copilot CLI root conversation messages without tool and subagent data", () => {
+  const event = (id, type, content, metadata = {}) => ({ id, type, data: { content }, ...metadata });
+  const result = core.parseFile(lines(
+    event("1", "user.message", "Question"),
+    event("2", "assistant.message_delta", "Streaming fragment"),
+    event("3", "assistant.message", "Subagent reply", { agentId: "subagent" }),
+    event("4", "assistant.message", "Transient reply", { ephemeral: true }),
+    event("5", "assistant.message", "Answer"),
+  ), "fullImport", ".jsonl");
+  assert.deepEqual(Array.from(result.messages, row => [row.sourceKind, row.text]), [
+    ["githubCopilotCLI", "Question"], ["githubCopilotCLI", "Answer"],
+  ]);
 });
 
 test("share drafts separate public terms from the reviewed text and require consent", () => {

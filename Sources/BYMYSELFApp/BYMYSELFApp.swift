@@ -41,6 +41,7 @@ private struct DatasetWindow: View {
     private enum Tab { case dataset, projects, localInference, inferenceLog }
 
     @ObservedObject var model: DatasetModel
+    @StateObject private var appUpdate = AppUpdateModel()
     @State private var manuallyCovered = false
     @State private var active = NSApp.isActive
     @State private var mirrored = displayIsMirrored()
@@ -48,6 +49,7 @@ private struct DatasetWindow: View {
     @State private var donationCheckedAt = Date()
     @State private var selectedTab: Tab = .dataset
     @State private var showingInferenceMap = false
+    @State private var updateLinkFailed = false
     @State private var inferenceFullScreen = InferenceFullScreenController()
     private static let donationURL: URL? = {
         let pattern = #"^https://((www\.)?buymeacoffee\.com|ko-fi\.com)/[A-Za-z0-9_-]+/?$"#
@@ -76,6 +78,11 @@ private struct DatasetWindow: View {
         .background {
             WindowProtection(onWindowAttached: inferenceFullScreen.attach)
                 .frame(width: 0, height: 0)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let notice = appUpdate.notice, !manuallyCovered, !automaticallyCovered, !showingInferenceMap {
+                updateBanner(notice)
+            }
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
@@ -118,8 +125,17 @@ private struct DatasetWindow: View {
         } message: { url in
             Text("This opens \(url.host ?? "the donation page") over HTTPS in your default browser. The donation button will be hidden for one month.")
         }
+        .alert("Could not open the update page", isPresented: $updateLinkFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Open bymyself.ai in your browser to review the latest release.")
+        }
         .task(id: model.contents?.donationHiddenUntil) {
             await refreshDonationReminder()
+        }
+        .task {
+            appUpdate.checkAtLaunch()
+            await model.discoverStartupSources()
         }
         .onAppear {
             active = NSApp.isActive
@@ -156,6 +172,25 @@ private struct DatasetWindow: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
             model.lock()
         }
+    }
+
+    private func updateBanner(_ notice: AppUpdateModel.Notice) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Label("Version \(notice.version) is available", systemImage: "arrow.down.circle")
+                    .font(.callout.weight(.medium))
+                Spacer()
+                Button("Update app") {
+                    updateLinkFailed = !NSWorkspace.shared.open(notice.reviewURL)
+                }
+                .buttonStyle(.bordered)
+                .help("Review this release on bymyself.ai")
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+            Divider()
+        }
+        .background(.bar)
     }
 
     private func workspace(_ contents: VaultContents) -> some View {

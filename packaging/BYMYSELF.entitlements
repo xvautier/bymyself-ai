@@ -8,5 +8,16 @@
     <true/>
     <key>com.apple.security.files.bookmarks.app-scope</key>
     <true/>
+    <key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>
+    <array>
+        <string>/.claude/projects/</string>
+        <string>/.codex/archived_sessions/</string>
+        <string>/.codex/sessions/</string>
+        <string>/.copilot/session-state/</string>
+        <string>/.gemini/antigravity-cli/brain/</string>
+        <string>/.gemini/antigravity-ide/brain/</string>
+        <string>/.gemini/antigravity/brain/</string>
+        <string>/.gemini/tmp/</string>
+    </array>
 </dict>
 </plist>

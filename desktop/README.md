@@ -9,7 +9,9 @@ Download your platform’s ZIP from the [bymyself.ai release page](https://bymys
 
 On some Ubuntu 24.04 setups, AppArmor restricts the user namespaces Chromium needs. If you see a sandbox or namespace error at launch, ask your system administrator for an AppArmor profile scoped to the executable’s absolute path with the `userns` permission. Keep the Chromium sandbox enabled. [Ubuntu 24.04 release notes](https://documentation.ubuntu.com/release-notes/24.04/#unprivileged-user-namespace-restrictions)
 
-Both ZIPs include Electron and the local classifier. Create a vault or open an existing encrypted `index.html`. Import the transcript files you choose. Local inference works offline from the first run and starts off in a fresh vault. Choose **Enable Local Inference** in the **Local Inference** tab to tag records on your device.
+Both ZIPs include Electron and the local classifier. At launch, the app looks for local histories from Codex, Claude Code, Gemini CLI, GitHub Copilot CLI, and Antigravity and suggests available local Documents and Desktop folders. Open or create a vault to review the paths under **Dataset**. Select the sources you want and choose **Import selected sources** to read the conversations and supported text files. Use **Check again** to update the list. You can also import individual files from the same panel or repeat the import to bring in new records.
+
+Local inference works offline from the first run and starts off in a fresh vault. Choose **Enable Local Inference** in the **Local Inference** tab to tag records on your device.
 
 Use **Save encrypted vault** to write changes to an encrypted `index.html` in a private folder. Reopen that file with your passphrase to continue later. Keep a backup before moving between editions. Use [the portable browser guide](../portable/README.md) for the shared import, search, project, evidence, and local export workflows.
 
@@ -19,7 +21,7 @@ The desktop app uses a sandboxed Chromium renderer and blocks its network reques
 
 **Donate** in the top-right corner asks before opening the project’s Ko-fi page in your default browser. Continuing hides the button for one calendar month for your local desktop profile, including after you restart the app. Canceling keeps it available.
 
-The release site lets you review the exact build and decide when to download it. Updates are installed manually.
+At launch, the app checks the public release manifest once over HTTPS. The request carries neither vault contents nor local file paths. When a newer desktop build for your platform is available, **Update app** opens the official release review in your browser. You choose when to download and install it.
 
 ## Build from source
 

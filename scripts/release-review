@@ -159,8 +159,10 @@ def verify_desktop(source_tree, artifact, platform, version):
         "icon.png": "site/icon.png",
         "LICENSE": "LICENSE",
     }
-    if (source_tree / "desktop/preload.cjs").is_file():
-        app_files["preload.cjs"] = "desktop/preload.cjs"
+    for name in ("preload.cjs", "ai-histories.cjs", "updates.cjs"):
+        source = f"desktop/{name}"
+        if (source_tree / source).is_file():
+            app_files[name] = source
     with ZipFile(artifact) as archive, TemporaryDirectory(prefix="bymyself-desktop-review-") as directory:
         entries = archive.infolist()
         names = {entry.filename.casefold() for entry in entries}

@@ -26,7 +26,21 @@ ARCHIVES = {*MAC_BUNDLES, SOURCE_ZIP, "bymyself.ai-source.zip", PORTABLE_ZIP}
 RELEASE_FILENAMES = "|".join(re.escape(name) for name in sorted(ARCHIVES))
 RELEASE_ROUTE = re.compile(rf"/releases/{VERSION}/(?:{RELEASE_FILENAMES})(?:\.sha256)?")
 
-PUBLIC_SOURCE = {
+VAULT_KDF_SOURCE = {
+    "Sources/BYMYSELFCore/Resources/VaultKDF.js",
+    "Sources/BYMYSELFCore/Resources/VaultKDF.wasm",
+    "Sources/BYMYSELFCore/VaultKeyDerivation.swift",
+    "Sources/BYMYSELFCore/VaultReader.swift",
+    "Sources/CVaultArgon2/Monocypher/LICENCE.md",
+    "Sources/CVaultArgon2/Monocypher/monocypher.c",
+    "Sources/CVaultArgon2/Monocypher/monocypher.h",
+    "Sources/CVaultArgon2/README.md",
+    "Sources/CVaultArgon2/argon2id.c",
+    "Sources/CVaultArgon2/include/bymyself_argon2.h",
+    "scripts/build-vault-kdf",
+}
+
+LEGACY_PUBLIC_SOURCE = {
     ".dockerignore",
     ".github/workflows/desktop.yml",
     ".gitignore",
@@ -45,8 +59,6 @@ PUBLIC_SOURCE = {
     "Sources/BYMYSELFApp/ProjectViews.swift",
     "Sources/BYMYSELFApp/ShareDraftView.swift",
     "Sources/BYMYSELFCore/Resources/Vault.html",
-    "Sources/BYMYSELFCore/Resources/VaultKDF.js",
-    "Sources/BYMYSELFCore/Resources/VaultKDF.wasm",
     "Sources/BYMYSELFCore/Resources/InferenceMap.html",
     "Sources/BYMYSELFCore/Resources/LocalTagger.json",
     "Sources/BYMYSELFCore/InferenceMapDocument.swift",
@@ -55,14 +67,6 @@ PUBLIC_SOURCE = {
     "Sources/BYMYSELFCore/Scanner.swift",
     "Sources/BYMYSELFCore/ShareDraft.swift",
     "Sources/BYMYSELFCore/Vault.swift",
-    "Sources/BYMYSELFCore/VaultKeyDerivation.swift",
-    "Sources/BYMYSELFCore/VaultReader.swift",
-    "Sources/CVaultArgon2/Monocypher/LICENCE.md",
-    "Sources/CVaultArgon2/Monocypher/monocypher.c",
-    "Sources/CVaultArgon2/Monocypher/monocypher.h",
-    "Sources/CVaultArgon2/README.md",
-    "Sources/CVaultArgon2/argon2id.c",
-    "Sources/CVaultArgon2/include/bymyself_argon2.h",
     "Tests/BYMYSELFCoreTests/InferenceMapTests.swift",
     "Tests/BYMYSELFCoreTests/ScannerTests.swift",
     "Tests/BYMYSELFCoreTests/LocalTaggerTests.swift",
@@ -97,7 +101,6 @@ PUBLIC_SOURCE = {
     "packaging/BYMYSELF.icns",
     "packaging/Info.plist",
     "scripts/build-app",
-    "scripts/build-vault-kdf",
     "scripts/deploy-domain.sh",
     "scripts/deploy-hosting",
     "scripts/deploy-site.sh",
@@ -118,6 +121,7 @@ PUBLIC_SOURCE = {
     "site/app.js",
     "site/releases.json",
 }
+PUBLIC_SOURCE = LEGACY_PUBLIC_SOURCE | VAULT_KDF_SOURCE
 
 
 def checked_file(path, repo=None):
@@ -150,10 +154,12 @@ def archive_entries(blob):
         return entries
 
 
-def verify_source(blob):
+def verify_source(blob, *, allow_legacy=False):
     entries = archive_entries(blob)
     files = {entry.filename for entry in entries if not entry.is_dir()}
     permitted = {f"{SOURCE_ROOT}/{name}" for name in PUBLIC_SOURCE}
+    if allow_legacy and files == {f"{SOURCE_ROOT}/{name}" for name in LEGACY_PUBLIC_SOURCE}:
+        permitted = files
     folders = {entry.filename.rstrip("/") for entry in entries if entry.is_dir()}
     parents = {str(parent) for name in permitted for parent in PurePosixPath(name).parents}
     if files != permitted or not folders <= parents:
@@ -248,7 +254,7 @@ def release_assets(directory, repo):
             elif name == PORTABLE_ZIP:
                 verify_portable(blob)
             else:
-                verify_source(blob)
+                verify_source(blob, allow_legacy=True)
             files[f"/releases/{version}/{name}"] = blob
             files[f"/releases/{version}/{name}.sha256"] = f"{hashlib.sha256(blob).hexdigest()}  {name}\n".encode("ascii")
     if not files:

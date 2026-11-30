@@ -55,10 +55,16 @@ const vaultCore = (() => {
     }
   }
 
+  function validShareMaps(maps) {
+    return maps == null || (Array.isArray(maps) && maps.every(map =>
+      guid.test(map?.id) && typeof map.title === "string" && Array.isArray(map.entries) &&
+      map.entries.every(entry => typeof entry?.alias === "string" && typeof entry.original === "string")));
+  }
+
   function validate(dataset) {
     const sources = dataset?.sources;
     const records = dataset?.records;
-    if (!Array.isArray(sources) || !Array.isArray(records) || typeof dataset.coverWhenInactive !== "boolean" ||
+    if (!validShareMaps(dataset?.shareCorrespondences) || !Array.isArray(sources) || !Array.isArray(records) || typeof dataset.coverWhenInactive !== "boolean" ||
       sources.length > limits.records || records.length > limits.records ||
       !sources.every(source => source && typeof source.id === "string" && guid.test(source.id) &&
         typeof source.name === "string" && typeof source.path === "string" && Object.hasOwn(kinds, source.kind) &&
@@ -136,15 +142,121 @@ const vaultCore = (() => {
     }
   }
 
-  function replaceLikelyIdentifiers(value) {
-    return value
-      .replace(/\b(?:https?:\/\/|www\.)[^\s<>"']+/gi, "[link]")
-      .replace(/\b[\w.!#$%&'*+/=?^_{|}~-]+@[\w-]+(?:\.[\w-]+)+\b/g, "[email]")
-      .replace(/(?:\b[A-Z]:[\\/]|\\\\|~\/|\/(?:Users|home|private|var|tmp|Volumes)\/)[^\s<>"']+/gi, "[path]")
-      .replace(/[+(]?\d[\d ().-]{6,}\d/g, match => {
-        const digits = match.match(/\d/g).length;
-        return digits >= 7 && digits <= 15 ? "[phone]" : match;
-      });
+  const shareSchema = "bymyself-share-encrypted-v1";
+  const shareContext = encode.encode(shareSchema);
+  const identifierPatterns = [
+    ["secret", /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|$)/],
+    ["secret", /\b(?:api[_-]?key|access[_-]?token|password|(?:client[_-]?)?secret)["']?\s*[:=]\s*["']?[^\s"',;}]+/],
+    ["secret", /\b(?:bearer\s+[\w.+/=-]+|(?:gh[pousr]_|github_pat_|sk-|xox[baprs]-)[a-z0-9_-]{8,}|AKIA[A-Z0-9]{16})\b/],
+    ["link", /\b(?:(?:https?|ftp|file):\/\/|www\.)[^\s<>"']+/],
+    ["email", /\b[\w.!#$%&'*+/=?^_`{|}~-]+@[\w-]+(?:\.[\w-]+)+\b/],
+    ["path", /(?:\b[A-Z]:[\\/]|\\\\|~\/|\/(?:Users|home|private|var|tmp|Volumes|Applications|opt|etc|mnt|workspace)\/)[^\s<>"']+/],
+    ["ip", /(?<![\w])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![\w])/],
+    ["phone", /[+(]?\d[\d ().-]{6,}\d/],
+  ];
+
+  function prepareShareText(draft, useAliases = false, customTerms = []) {
+    if (jsonSize(draft) > maxDocument * 2 / 3) throw new Error("This share exceeds the portable size limit.");
+    const terms = [...new Set(customTerms.map(value => value.trim()).filter(Boolean))];
+    if (terms.length > 128 || terms.some(term => term.length > 256)) {
+      throw new Error("Use up to 128 private terms of at most 256 characters each.");
+    }
+    const patterns = [...identifierPatterns];
+    if (useAliases && terms.length) {
+      const escaped = terms.sort((a, b) => b.length - a.length).map(term => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+      patterns.push(["term", new RegExp(escaped.join("|"))]);
+    }
+    const reserved = new Set();
+    for (const text of [draft.listing.title, draft.listing.preview, draft.listing.question ?? "", ...draft.data.records.map(record => record.text)]) {
+      for (const match of text.matchAll(/\[(?:email|link|path|phone|ip|term) \d+\]/gi)) reserved.add(match[0].toLowerCase());
+    }
+    const entries = new Map();
+    let sequence = 0;
+    const transform = value => {
+      const hits = [];
+      for (const [category, pattern] of patterns) {
+        for (const match of value.matchAll(new RegExp(pattern, "gi"))) {
+          if (category === "phone" && match[0].replace(/\D/g, "").length > 15) continue;
+          if (hits.length >= 100000) throw new Error("Review a smaller excerpt or fewer private terms at a time.");
+          hits.push({start: match.index, end: match.index + match[0].length, category});
+        }
+      }
+      hits.sort((a, b) => a.start - b.start || b.end - a.end);
+      const merged = [];
+      for (const hit of hits) {
+        const previous = merged.at(-1);
+        if (previous && previous.end > hit.start) {
+          previous.end = Math.max(previous.end, hit.end);
+          if (hit.category === "secret") previous.category = "secret";
+        } else merged.push(hit);
+      }
+      const parts = [];
+      let offset = 0;
+      for (const {start, end, category} of merged) {
+        parts.push(value.slice(offset, start));
+        if (!useAliases || category === "secret") parts.push("[" + category + "]");
+        else {
+          const original = value.slice(start, end);
+          if (!entries.has(original)) {
+            let alias;
+            do { alias = "[" + category + " " + (++sequence) + "]"; } while (reserved.has(alias));
+            entries.set(original, {alias, original});
+          }
+          parts.push(entries.get(original).alias);
+        }
+        offset = end;
+      }
+      parts.push(value.slice(offset));
+      return parts.join("");
+    };
+    const listing = { ...draft.listing, title: transform(draft.listing.title), preview: transform(draft.listing.preview) };
+    if (Object.hasOwn(listing, "question")) listing.question = transform(listing.question);
+    const data = { ...draft.data, records: draft.data.records.map(({role, text}) => ({ role, text: transform(text) })) };
+    return { payload: { listing, data }, entries: [...entries.values()] };
+  }
+
+  async function sealShare(payload, passphrase, owner) {
+    if (Array.from(passphrase).length < 12) throw new Error("Use a recipient passphrase of at least 12 characters.");
+    // An empty authenticated challenge checks for vault-passphrase reuse without retaining the original passphrase.
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const challenge = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: shareContext }, owner.key, new Uint8Array());
+    const candidate = await keyFor(passphrase, owner.salt);
+    const reused = await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: shareContext }, candidate, challenge)
+      .then(() => true, error => { if (error.name !== "OperationError") throw error; return false; });
+    if (reused) throw new Error("Choose a recipient passphrase different from your vault passphrase.");
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const nonce = crypto.getRandomValues(new Uint8Array(12));
+    const key = await keyFor(passphrase, salt);
+    const bytes = encode.encode(JSON.stringify(payload));
+    try {
+      if (bytes.length > maxDocument * 2 / 3) throw new Error("This share exceeds the portable size limit.");
+      const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: shareContext }, key, bytes);
+      const box = new Uint8Array(nonce.length + encrypted.byteLength);
+      box.set(nonce);
+      box.set(new Uint8Array(encrypted), nonce.length);
+      return { schema: shareSchema, salt: base64(salt), box: base64(box) };
+    } finally { bytes.fill(0); }
+  }
+
+  async function openShare(document, passphrase) {
+    if (document.length > maxDocument) throw new Error("This share exceeds the portable size limit.");
+    const envelope = JSON.parse(document);
+    if (envelope?.schema !== shareSchema) throw new Error("Choose an encrypted bymyself.ai share.");
+    const salt = fromBase64(envelope.salt), box = fromBase64(envelope.box);
+    if (salt.length !== 16 || box.length < 28 || box.length > maxDocument * 2 / 3 + 28) throw new Error("Invalid encrypted share.");
+    const key = await keyFor(passphrase, salt);
+    let bytes;
+    try {
+      bytes = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: box.subarray(0, 12),
+        additionalData: shareContext }, key, box.subarray(12)));
+      const payload = JSON.parse(decode.decode(bytes));
+      if (payload?.listing?.schema !== "bymyself-share-v1" || payload.listing.dataRelease !== "sellerApproval" ||
+          payload.data?.schema !== "bymyself-share-v1" ||
+          !Array.isArray(payload.data.records)) throw new Error();
+      return shareDraftPayload({ ...payload.listing, records: payload.data.records });
+    } catch {
+      throw new Error("The recipient passphrase is incorrect or the share is damaged.");
+    } finally { bytes?.fill(0); }
   }
 
   function normalizeMonthlyUSD(value) {
@@ -160,8 +272,7 @@ const vaultCore = (() => {
     return ["user", "assistant", "transcript"].includes(role) ? role : "transcript";
   }
 
-  function reviewedShareDraft({ mode, title, preview, question, monthlyUSD, allowUpdates, reviewed, records }) {
-    if (reviewed !== true) throw new Error("Review the listing and selected text before saving.");
+  function shareDraftPayload({ mode, title, preview, question, monthlyUSD, allowUpdates, records }) {
     if (!["bid", "subscription", "question"].includes(mode)) throw new Error("Choose a sharing option.");
     if (!clean(title) || !clean(preview)) throw new Error("Enter a title and a public preview.");
     if (mode !== "question" && !records.length) throw new Error("Choose at least one record for this offer.");
@@ -377,6 +488,6 @@ const vaultCore = (() => {
 
   return {
     blank, fromBase64, decode, jsonSize, kinds, limits, maxDocument, newVault, openVault, parseFile, recordID, sealVault,
-    replaceLikelyIdentifiers, reviewedShareDraft, shareRole, supportedExtensions,
+    prepareShareText, sealShare, openShare, shareDraftPayload, shareRole, supportedExtensions,
   };
 })();

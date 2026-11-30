@@ -271,32 +271,71 @@ test("imports Copilot CLI root conversation messages without tool and subagent d
   ]);
 });
 
-test("share drafts separate public terms from the reviewed text and require consent", () => {
-  assert.equal(core.replaceLikelyIdentifiers(
-    "Write me@example.org about https://example.org/account, /Users/private/notes or (415) 555-0142.",
-  ), "Write [email] about [link] [path] or [phone].");
+test("share drafts separate public listing terms from reviewed records", () => {
   const draft = {
     mode: "subscription", title: "Selected archive", preview: "This archive tracks a project.",
     monthlyUSD: "019.5", allowUpdates: true, reviewed: true,
     records: [{ role: "assistant", text: "Reviewed summary", id: "private", relativePath: "private" }],
   };
-  const result = normalized(core.reviewedShareDraft(draft));
+  const result = normalized(core.shareDraftPayload(draft));
   assert.deepEqual(result, {
     listing: { schema: "bymyself-share-v1", mode: "subscription", title: draft.title, preview: draft.preview,
       allowUpdates: true, dataRelease: "sellerApproval", monthlyUSD: "19.50" },
     data: { schema: "bymyself-share-v1", records: [{ role: "assistant", text: "Reviewed summary" }] },
   });
-  assert.throws(() => core.reviewedShareDraft({ ...draft, reviewed: false }), /Review/);
-  assert.throws(() => core.reviewedShareDraft({ ...draft, monthlyUSD: "0.00" }), /above zero/);
-  assert.throws(() => core.reviewedShareDraft({ ...draft, mode: "bid", records: [] }), /at least one record/);
-  assert.throws(() => core.reviewedShareDraft({ ...draft, mode: "question" }), /Enter the question/);
-  const question = normalized(core.reviewedShareDraft({
+  assert.throws(() => core.shareDraftPayload({ ...draft, monthlyUSD: "0.00" }), /above zero/);
+  assert.throws(() => core.shareDraftPayload({ ...draft, mode: "bid", records: [] }), /at least one record/);
+  assert.throws(() => core.shareDraftPayload({ ...draft, mode: "question" }), /Enter the question/);
+  const question = normalized(core.shareDraftPayload({
     ...draft, mode: "question", question: "How can this be improved?", records: [], allowUpdates: false,
   }));
   assert.equal(question.listing.question, "How can this be improved?");
   assert.equal(question.listing.allowUpdates, false);
   assert.ok(!Object.hasOwn(question.listing, "monthlyUSD"));
   assert.deepEqual(question.data.records, []);
+});
+
+test("aliases cover listing, question and records while passwords stay masked", async () => {
+  const email = "user@example.org";
+  const term = "Project+[Lunar]";
+  const draft = core.shareDraftPayload({ mode: "question", title: term, preview: email, question: "About " + term,
+    records: [{role: "user", text: email + " " + term + " [term 1] password=synthetic https://example.org/a /Users/fixture/path (415) 555-0142 https://service.invalid?api_key=never-store-me 192.0.2.25"}] });
+  const masked = core.prepareShareText(draft);
+  assert.equal(masked.payload.listing.preview, "[email]");
+  assert.deepEqual(normalized(masked.entries), []);
+  const {payload, entries} = core.prepareShareText(draft, true, [term]);
+  assert.ok(!JSON.stringify(payload).includes("synthetic"));
+  assert.ok(!JSON.stringify(entries).includes("synthetic"));
+  assert.ok(!JSON.stringify(entries).includes("never-store-me"));
+  assert.ok(!JSON.stringify(payload).includes("never-store-me"));
+  for (const original of [email, term, "192.0.2.25", "https://example.org/a", "/Users/fixture/path", "(415) 555-0142"]) {
+    assert.ok(!JSON.stringify(payload).includes(original));
+    const entry = entries.find(entry => entry.original === original);
+    assert.ok(entry && entry.alias !== "[term 1]");
+    assert.ok(payload.data.records[0].text.includes(entry.alias));
+  }
+  assert.equal(payload.listing.question, "About " + payload.listing.title);
+  const owner = await core.newVault(passphrase);
+  const recipient = "a distinct recipient passphrase";
+  await assert.rejects(core.sealShare(payload, passphrase, owner), /different/);
+  await assert.rejects(core.sealShare(payload, "short", owner), /at least 12/);
+  const envelope = await core.sealShare(payload, recipient, owner);
+  assert.deepEqual(Object.keys(envelope).sort(), ["box", "salt", "schema"]);
+  assert.deepEqual(normalized(await core.openShare(JSON.stringify(envelope), recipient)), normalized(payload));
+  await assert.rejects(core.openShare(JSON.stringify(envelope), passphrase), /incorrect/);
+  const box = Buffer.from(envelope.box, "base64");
+  box[box.length - 1] ^= 1;
+  await assert.rejects(core.openShare(JSON.stringify({...envelope, box: box.toString("base64")}), recipient), /damaged/);
+  await assert.rejects(core.openShare(JSON.stringify({...envelope, schema:"other"}), recipient), /Choose an encrypted/);
+  const maps = [{ id: sourceID, title: payload.listing.title, entries }];
+  owner.data.shareCorrespondences = maps;
+  owner.data.futureOwnerField = {retain: "private owner data"};
+  const saved = await core.sealVault(owner.data, owner.key, owner.salt, reader);
+  assert.ok(!saved.includes(email));
+  const reopened = (await core.openVault(saved, passphrase)).data;
+  assert.deepEqual(normalized(reopened.shareCorrespondences), normalized(maps));
+  assert.equal(reopened.futureOwnerField.retain, "private owner data");
+  assert.ok(!JSON.stringify(payload).includes("futureOwnerField"));
 });
 
 test("map browsing and share drafts clear decrypted content when the vault locks", async () => {
@@ -375,8 +414,12 @@ test("map browsing and share drafts clear decrypted content when the vault locks
       ...core,
       decode: new TextDecoder(),
       fromBase64: () => new Uint8Array(),
-      newVault: async () => ({ data: { records } }),
-      sealVault: async () => "encrypted vault",
+      newVault: async password => {
+        const vault = await core.newVault(password);
+        vault.data.records = records;
+        return vault;
+      },
+      sealVault: (data, key, salt) => core.sealVault(data, key, salt, reader),
     },
   });
   element("action").value = "create";
@@ -520,17 +563,23 @@ test("map browsing and share drafts clear decrypted content when the vault locks
   assert.equal(editor.value, "Private text 2");
   element("share-offer-title").value = "A reviewed archive";
   element("share-preview").value = "This is the listing";
+  element("share-generate").dispatch("click");
   element("share-reviewed").checked = true;
   element("share-reviewed").dispatch("change");
-  assert.equal(element("share-save-data").disabled, false);
+  assert.equal(element("share-save-data").disabled, true);
+  assert.equal(element("share-save-package").disabled, false);
   editor.value = "The final reviewed excerpt";
   editor.dispatch("input");
   assert.equal(element("share-reviewed").checked, false);
   assert.equal(element("share-save-data").disabled, true);
   element("share-save-data").dispatch("click");
   assert.equal(downloads.length, 0);
+  element("share-generate").dispatch("click");
+  assert.ok(element("share-exact").textContent.includes(editor.value));
   element("share-reviewed").checked = true;
   element("share-reviewed").dispatch("change");
+  element("share-plaintext").checked = true;
+  element("share-plaintext").dispatch("change");
   element("share-save-listing").dispatch("click");
   element("share-save-data").dispatch("click");
   assert.deepEqual(downloads.map(item => item.name), ["listing.json", "data.json"]);
@@ -541,6 +590,29 @@ test("map browsing and share drafts clear decrypted content when the vault locks
   assert.deepEqual(JSON.parse(await downloads[1].blob.text()), {
     schema: "bymyself-share-v1", records: [{ role: "assistant", text: "The final reviewed excerpt" }],
   });
+  element("share-aliases").checked = true;
+  element("share-aliases").dispatch("change");
+  element("share-private-terms").value = "excerpt";
+  element("share-generate").dispatch("click");
+  const reviewedPayload = JSON.parse(element("share-exact").textContent);
+  assert.ok(!JSON.stringify(reviewedPayload).includes("excerpt"));
+  assert.equal(element("share-reviewed").disabled, true);
+  await element("share-save-map").dispatch("click");
+  const ownerCopy = downloads.at(-1);
+  assert.equal(ownerCopy.name, "index.html");
+  element("share-map-copy").files = [new Blob(["unrelated vault"])];
+  await element("share-map-copy").dispatch("change");
+  assert.equal(element("share-reviewed").disabled, true);
+  element("share-map-copy").files = [ownerCopy.blob];
+  await element("share-map-copy").dispatch("change");
+  assert.equal(element("share-reviewed").disabled, false);
+  const recipient = "recipient-only passphrase";
+  element("share-password").value = element("share-confirm").value = recipient;
+  element("share-reviewed").checked = true;
+  element("share-reviewed").dispatch("change");
+  await element("share-save-package").dispatch("click");
+  const recipientFile = downloads.at(-1);
+  assert.equal(recipientFile.name, "share.bymyself.json");
   element("lock").dispatch("click");
   assert.equal(element("inference-dialog").open, false);
   const lockedCount = posted.length;
@@ -560,6 +632,27 @@ test("map browsing and share drafts clear decrypted content when the vault locks
   assert.equal(element("spatial-position").textContent, "");
   assert.equal(element("list-mode").attributes["aria-pressed"], "true");
   assert.equal(element("workspace").hidden, true);
+  element("share-reader-open").dispatch("click");
+  element("share-reader-file").files = [recipientFile.blob];
+  element("share-reader-password").value = recipient;
+  await element("share-reader-form").dispatch("submit");
+  assert.deepEqual(JSON.parse(element("share-reader-output").textContent), reviewedPayload);
+  element("share-reader-file").dispatch("change");
+  assert.equal(element("share-reader-output").textContent, "");
+  element("share-reader-close").dispatch("click");
+  assert.equal(element("share-reader-output").textContent, "");
+
+  element("action").value = "open";
+  element("vault-file").files = [ownerCopy.blob];
+  element("passphrase").value = passphrase;
+  await element("authenticate").dispatch("submit");
+  element("prepare-share").dispatch("click");
+  element("share-saved-maps").open = true;
+  element("share-saved-maps").dispatch("toggle");
+  assert.equal(JSON.parse(element("share-map-history").textContent)[0].entries[0].original, "excerpt");
+  element("lock").dispatch("click");
+  assert.equal(element("share-map-history").textContent, "");
+
 });
 
 test("builds a reproducible, closed single-file app with verified CSP hashes", () => {

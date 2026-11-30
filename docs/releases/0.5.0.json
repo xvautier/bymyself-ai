@@ -1,0 +1,37 @@
+{
+  "summary": [
+    "The installed app has no startup update request, release helper, donation link or browser handoff to a website. Use the public website yourself to review releases.",
+    "Share a local encrypted package with its own passphrase. Optional consistent aliases keep their correspondence table inside your encrypted owner vault. Review the exact listing and records before export."
+  ],
+  "changes": [
+    {
+      "title": "Keep the installed vault offline",
+      "reason": "Earlier macOS and Linux versions requested the public release list on launch.",
+      "effect": "The macOS sandbox omits network client and server permissions. The Linux launcher restricts socket creation in the app and its child processes. The Windows package is withheld until its operating-system controls pass target testing.",
+      "paths": ["packaging/Info.plist", "desktop/main.cjs", "desktop/linux-offline.py", "Sources/BYMYSELFApp/OfflineBoundary.swift"]
+    },
+    {
+      "title": "Protect recipient copies and keep aliases private",
+      "reason": "A readable export can be copied or synced. Colleagues and clients may be identifiable from the listing as well as the selected messages.",
+      "effect": "Review assisted masking or choose per-draft aliases. Save the private table in your own encrypted vault. A recipient opens the data-only share using a separate passphrase. Plaintext export requires an explicit warning and confirmation.",
+      "paths": ["Sources/BYMYSELFCore/ShareDraft.swift", "Sources/BYMYSELFCore/ShareTextFilter.swift", "Sources/BYMYSELFApp/ShareDraftView.swift", "portable/core.js", "portable/app.js"]
+    }
+  ],
+  "reviewQuestions": [
+    "Inspect the signed app and Linux launcher. Which Internet socket operations did the packaged OS probes actually deny? What remains available to local IPC and to a separate browser?",
+    "Trace privacy-sensitive values through preview, encrypted recipient package, private correspondence table, lock, and advanced plaintext export. Check the exact source against the distributed ZIP checksums."
+  ],
+  "effects": {
+    "network": "Updates and donations are website-only. The packaged app requests no external URL. The browser edition relies on its host browser for network isolation.",
+    "permissions": "macOS retains read-only source access and removes the network-enabled helper. Linux requires Python 3 and libseccomp for its offline launcher. The desktop launch checks run before opening a vault.",
+    "localData": "The vault keeps the existing AES-GCM and PBKDF2 format and may contain owner-only correspondence tables. Recipients receive a separate encrypted data-only file or an explicitly approved plaintext export.",
+    "dependencies": "The macOS app uses system frameworks. The Linux build pins the Electron runtime and uses the host operating system's libseccomp. No remote inference service or model download is used."
+  },
+  "installation": {
+    "requirements": "Use only the editions listed with an artifact and platform verification result in this release. macOS needs macOS 14 or later. Ubuntu x64 needs a working Chromium sandbox, Python 3 and libseccomp.",
+    "rollback": "Keep an encrypted pre-upgrade copy. Before downgrading, back up the current encrypted owner vault separately too. Older apps can omit new correspondence tables when saving, and older downloads have different network behavior. Remove the newer app only after verifying the older copy opens the intended backup."
+  },
+  "verification": [
+    "Consult the release's attached build evidence and checksums for the exact archives, tested operating systems, architectures and remaining limitations."
+  ]
+}

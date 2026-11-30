@@ -53,7 +53,7 @@ test("discovers opted-in provider roots and skips files outside their conversati
     assert.throws(() => histories.start({ kinds: [home] }), /supported AI source/);
     const kinds = Object.keys(detected).filter(kind => !["desktop", "documents"].includes(kind));
     const first = [];
-    for await (const entry of histories.start({ kinds })) first.push(entry);
+    for await (const entry of histories.start({ kinds, approvedPaths: detected })) first.push(entry);
     assert.deepEqual(first.pop(), { unchanged: 0, limit: null });
     assert.deepEqual(first.map(({ text }) => text).sort(), [
       "Antigravity", "Claude", "Copilot", "active Codex", "archived Codex", "current Gemini",
@@ -62,8 +62,17 @@ test("discovers opted-in provider roots and skips files outside their conversati
     assert.ok(first.some(({ relativePath }) => relativePath === "archived_sessions/rollout-old.jsonl"));
     assert.ok(first.some(({ relativePath }) => relativePath === "antigravity/thread/.system_generated/logs/transcript.jsonl"));
 
+    // A provider's newly created archive is eligible only after its path has been reviewed.
+    const approvedPaths = { codex: [detected.codex[0]] };
+    const limited = [];
+    for await (const entry of histories.start({ kinds: ["codex"], approvedPaths })) {
+      if (entry.text) limited.push(entry.text);
+    }
+    assert.deepEqual(limited, ["active Codex"]);
+    assert.throws(() => histories.start({ kinds: ["codex"] }), /Review the selected source folders/);
+
     const folders = [];
-    for await (const entry of histories.start({ kinds: ["documents", "desktop"] })) folders.push(entry);
+    for await (const entry of histories.start({ kinds: ["documents", "desktop"], approvedPaths: detected })) folders.push(entry);
     assert.equal(folders.length, 2);
     assert.equal(folders[0].kind, "fullImport");
     assert.equal(folders[0].folderName, "Documents");
@@ -73,7 +82,7 @@ test("discovers opted-in provider roots and skips files outside their conversati
     await write(".copilot/session-state/session/events.jsonl", "updated Copilot");
     const fingerprints = first.map(file => file.fingerprint);
     const refreshed = [];
-    for await (const entry of histories.start({ kinds, fingerprints })) refreshed.push(entry);
+    for await (const entry of histories.start({ kinds, approvedPaths: detected, fingerprints })) refreshed.push(entry);
     assert.equal(refreshed[0].text, "updated Copilot");
     assert.deepEqual(refreshed.slice(1), [{ unchanged: 5, limit: null }]);
   } finally {

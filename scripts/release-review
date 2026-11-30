@@ -5,8 +5,6 @@ import argparse
 import hashlib
 import json
 import re
-import shutil
-import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -24,18 +22,6 @@ COMMIT = re.compile(r"[0-9a-f]{40}")
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 ASSET_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 PUBLIC_ORIGIN = "https://bymyself.ai"
-PORTABLE_HTML = "BYMYSELF.ai.html"
-PORTABLE_FILES = {PORTABLE_HTML, "BYMYSELF.ai-portable.zip"}
-DESKTOP_FILES = {
-    "windows": {
-        "bymyself.ai-Windows-x64.zip": ("bymyself.ai/", "bymyself.exe"),
-        "BYMYSELF.ai-Windows-x64.zip": ("BYMYSELF.ai/", "BYMYSELF.exe"),
-    },
-    "linux": {
-        "bymyself.ai-Linux-x64.zip": ("bymyself.ai/", "bymyself"),
-        "BYMYSELF.ai-Linux-x64.zip": ("BYMYSELF.ai/", "BYMYSELF"),
-    },
-}
 AREAS = {
     "network": "Network and external services",
     "permissions": "Access and permissions",
@@ -112,128 +98,59 @@ def notes_from(path, paths):
     return summary, effects, installation, verification, changes, questions
 
 
-def verify_portable(source_tree, artifact):
-    with TemporaryDirectory(prefix="bymyself-portable-review-") as directory:
-        built = Path(directory) / PORTABLE_HTML
-        subprocess.run(
-            [sys.executable, str(source_tree.resolve() / "portable/build.py"), "--output", str(built)],
-            check=True, text=True, capture_output=True,
-        )
-        expected = built.read_bytes()
-    if artifact.suffix == ".html":
-        reviewed = artifact.read_bytes()
-    else:
-        with ZipFile(artifact) as archive:
-            names = archive.namelist()
-            allowed = {PORTABLE_HTML, "LICENSE", "README.md", "README.txt", f"{PORTABLE_HTML}.sha256"}
-            if len(set(names)) != len(names) or set(names) - allowed or PORTABLE_HTML not in names:
-                raise ValueError(f"Portable ZIP must place the reviewed {PORTABLE_HTML} at its root.")
-            if any(stat.S_IFMT(entry.external_attr >> 16) not in {0, stat.S_IFREG}
-                   for entry in archive.infolist()):
-                raise ValueError("Portable ZIP must contain only regular files.")
-            if archive.getinfo(PORTABLE_HTML).file_size != len(expected):
-                raise ValueError("The portable HTML differs from the pinned build.")
-            reviewed = archive.read(PORTABLE_HTML)
-    if reviewed != expected:
-        raise ValueError("The portable HTML differs from the pinned build.")
+def verify_linux(source_tree, artifact, smoke_path, runtime):
+    if artifact.name != "bymyself.ai-Linux-x64.zip":
+        raise ValueError("Use the reviewed bymyself.ai-Linux-x64.zip for Linux.")
+    if not smoke_path:
+        raise ValueError("Provide --linux-smoke with the packaged Linux test result.")
+    report = json.loads(smoke_path.read_text(encoding="utf-8"))
+    with artifact.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    if report.get("archiveSHA256") != digest or report.get("platform") != "linux" or report.get("arch") != "x64":
+        raise ValueError("The Linux smoke report must identify this exact x64 Linux ZIP.")
+    for key in ("automaticHistoriesVerified", "localInference", "inferenceOffByDefault", "networkBlocked",
+                "kernelSocketsBlocked", "encryptedExport", "brandingVerified"):
+        if report.get(key) is not True:
+            raise ValueError(f"The Linux packaged check did not verify {key}.")
+
+    # Compare the entire extracted payload to a separate build. Compression metadata
+    # can differ between zlib versions even when all installed bytes match.
+    with TemporaryDirectory(prefix="bymyself-linux-review-") as directory:
+        reference = Path(directory) / artifact.name
+        command = [sys.executable, str(source_tree.resolve() / "desktop/package.py"),
+                   "--platform", "linux", "--output", str(reference)]
+        if runtime:
+            command.extend(["--runtime-zip", str(runtime.resolve())])
+        subprocess.run(command, check=True, text=True, capture_output=True)
+        with ZipFile(artifact) as offered, ZipFile(reference) as rebuilt:
+            names = offered.namelist()
+            if sorted(names) != sorted(rebuilt.namelist()) or len(names) != len(set(names)):
+                raise ValueError("Linux ZIP contents differ from the pinned build.")
+            for name in names:
+                actual, expected = offered.getinfo(name), rebuilt.getinfo(name)
+                if (actual.file_size, actual.external_attr >> 16) != (expected.file_size, expected.external_attr >> 16):
+                    raise ValueError(f"Linux ZIP size or permissions differ for {name}.")
+                with offered.open(actual) as left, rebuilt.open(expected) as right:
+                    if hashlib.file_digest(left, "sha256").digest() != hashlib.file_digest(right, "sha256").digest():
+                        raise ValueError(f"Linux ZIP bytes differ for {name}.")
 
 
-def build_desktop_html(source_tree, destination, version):
-    subprocess.run(
-        [sys.executable, str(source_tree.resolve() / "portable/build.py"),
-         "--desktop", "--version", version, "--output", str(destination)],
-        check=True, text=True, capture_output=True,
-    )
-    return destination.read_bytes()
-
-
-def verify_desktop(source_tree, artifact, platform, version):
-    layouts = DESKTOP_FILES[platform]
-    if artifact.name not in layouts:
-        raise ValueError(f"Expected one of the reviewed desktop archives: {', '.join(layouts)}.")
-    app_root, launcher = layouts[artifact.name]
-    runtime_files = {"LICENSE", "LICENSES.chromium.html", "README.md", launcher}
-    app_files = {
-        "main.cjs": "desktop/main.cjs",
-        "package.json": "desktop/package.json",
-        "icon.png": "site/icon.png",
-        "LICENSE": "LICENSE",
-    }
-    for name in ("preload.cjs", "ai-histories.cjs", "updates.cjs"):
-        source = f"desktop/{name}"
-        if (source_tree / source).is_file():
-            app_files[name] = source
-    with ZipFile(artifact) as archive, TemporaryDirectory(prefix="bymyself-desktop-review-") as directory:
-        entries = archive.infolist()
-        names = {entry.filename.casefold() for entry in entries}
-        if len(names) != len(entries) or any(
-            not entry.filename.startswith(app_root)
-            or "\\" in entry.filename
-            or any(part in {"", ".", ".."} for part in entry.filename.rstrip("/").split("/"))
-            or stat.S_IFMT(entry.external_attr >> 16) not in {0, stat.S_IFREG, stat.S_IFDIR}
-            for entry in entries
-        ):
-            raise ValueError("Desktop ZIP has unsafe paths or repeated entries.")
-        required = {app_root + name for name in runtime_files}
-        app_entries = {app_root + "resources/app/" + name for name in (*app_files, "app.html")}
-        required.update(app_entries)
-        archived_app = {entry.filename for entry in entries if not entry.is_dir()
-                        and entry.filename.startswith(app_root + "resources/app/")}
-        if (not required <= set(archive.namelist()) or archived_app != app_entries
-                or app_root + "resources/default_app.asar" in archive.namelist()):
-            raise ValueError("Desktop ZIP does not contain the expected application and runtime notices.")
-        for name, source in app_files.items():
-            packaged = archive.read(app_root + "resources/app/" + name)
-            reviewed = (source_tree / source).read_bytes()
-            if platform == "windows" and name != "icon.png":
-                # Git can check out text with CRLF on Windows. Compare its content.
-                packaged = packaged.replace(b"\r\n", b"\n")
-                reviewed = reviewed.replace(b"\r\n", b"\n")
-            if packaged != reviewed:
-                raise ValueError(f"Desktop ZIP {name} differs from the reviewed source.")
-        metadata = json.loads(archive.read(app_root + "resources/app/package.json"))
-        packaged_html = archive.read(app_root + "resources/app/app.html")
-        workspace = Path(directory)
-        expected_html = build_desktop_html(source_tree, workspace / "app.html", version)
-        if platform == "windows" and packaged_html != expected_html:
-            # Reproduce a Windows Git checkout for resources embedded as raw bytes.
-            # The finished page and its CSP hashes must still match byte for byte.
-            windows_source = workspace / "windows-source"
-            resources = Path("Sources/BYMYSELFCore/Resources")
-            shutil.copytree(source_tree / "portable", windows_source / "portable")
-            shutil.copytree(source_tree / resources, windows_source / resources)
-            for name in ("Vault.html", "LocalTagger.json"):
-                path = windows_source / resources / name
-                path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
-            expected_html = build_desktop_html(windows_source, workspace / "windows.html", version)
-        if metadata["version"] != version or packaged_html != expected_html:
-            raise ValueError("Desktop ZIP version or bundled HTML differs from the reviewed build.")
-        binary = archive.getinfo(app_root + launcher)
-        with archive.open(binary) as stream:
-            magic = stream.read(20)
-        if platform == "windows" and not magic.startswith(b"MZ"):
-            raise ValueError("The Windows archive does not contain its executable.")
-        if platform == "linux" and (
-            magic[:5] != b"\x7fELF\x02" or magic[18:20] != b"\x3e\0"
-            or not (binary.external_attr >> 16) & 0o111
-        ):
-            raise ValueError("The Linux archive does not contain an executable x64 launcher.")
-
-
-def downloads_from(assets, portable, desktop, source_tree, version, github):
+def downloads_from(assets, portable, desktop, source_tree, version, github, linux_smoke=None, linux_runtime=None):
+    if portable:
+        raise ValueError("The portable reader runs in a user-controlled browser and cannot be offered as an OS-isolated app.")
     downloads = {}
     seen_checksums = {}
     for platform, filename, url in assets:
         if platform not in PLATFORMS or platform in downloads:
             raise ValueError("Supply at most one build each for macos, windows, and linux.")
+        if platform == "windows":
+            raise ValueError("Windows downloads are withheld until packaged OS-level network isolation is verified.")
+        if platform == "linux" and platform not in desktop:
+            raise ValueError("Supply --desktop linux and --linux-smoke for a verified Linux archive.")
         local = Path(filename)
         if not local.is_file() or local.is_symlink() or not local.stat().st_size:
             raise ValueError(f"Missing regular release artifact: {local}")
-        is_portable = platform in portable
-        valid_format = local.name in PORTABLE_FILES if is_portable else (
-            local.name not in PORTABLE_FILES and local.name.endswith(PLATFORMS[platform][1])
-        )
-        if not ASSET_NAME.fullmatch(local.name) or not valid_format:
+        if not ASSET_NAME.fullmatch(local.name) or not local.name.endswith(PLATFORMS[platform][1]):
             raise ValueError(f"Unexpected artifact filename or format for {platform}: {local.name}")
         site_path = f"/releases/{version}/{local.name}"
         github_asset = f"{github}/releases/download/v{version}/{local.name}"
@@ -242,10 +159,11 @@ def downloads_from(assets, portable, desktop, source_tree, version, github):
             expected.update((site_path, f"{PUBLIC_ORIGIN}{site_path}"))
         if url not in expected:
             raise ValueError(f"The download URL must point to the exact version and artifact: {local.name}")
-        if is_portable:
-            verify_portable(source_tree, local)
-        if platform in desktop:
-            verify_desktop(source_tree, local, platform, version)
+        if platform == "linux":
+            metadata = json.loads((source_tree / "desktop/package.json").read_text(encoding="utf-8"))
+            if metadata.get("version") != version:
+                raise ValueError("The Linux package version must match the release version.")
+            verify_linux(source_tree, local, linux_smoke, linux_runtime)
         checksum = hashlib.sha256()
         with local.open("rb") as archive:
             for block in iter(lambda: archive.read(1024 * 1024), b""):
@@ -256,10 +174,10 @@ def downloads_from(assets, portable, desktop, source_tree, version, github):
         if seen_checksums.setdefault(url, digest) != digest:
             raise ValueError(f"One download URL points to different artifact bytes: {url}")
         downloads[platform] = {"status": "available", "url": url, "version": version, "sha256": digest}
-        if is_portable:
-            downloads[platform]["distribution"] = "portable"
         if platform in desktop:
             downloads[platform].update(distribution="desktop", architecture="x64")
+    if "linux" not in downloads and (linux_smoke or linux_runtime):
+        raise ValueError("Linux verification inputs require a Linux artifact.")
     if (portable | desktop) - downloads.keys():
         raise ValueError("Every --portable or --desktop platform must have a matching --asset.")
     return downloads
@@ -269,7 +187,7 @@ def updated_manifest(original, version, base, head, github, summary, downloads, 
     previous = original.get("review") or {}
     previous_version = previous.get("version")
     history = dict(original.get("reviews", {}))
-    platforms = dict(original["platforms"])
+    platforms = {platform: {"status": "unavailable"} for platform in PLATFORMS}
     if previous_version:
         if version_parts(previous_version) >= version_parts(version):
             raise ValueError("Publish each version once and use an increasing version number.")
@@ -336,19 +254,11 @@ def markdown(version, review, downloads, summary, effects, installation, verific
     lines += ["", "## Downloads and SHA-256", ""]
     if not downloads:
         lines.append("This draft is for source review. Download links require verified release builds.")
-    if any(asset.get("distribution") == "portable" for asset in downloads.values()):
-        lines += [
-            f"For a portable download, extract the ZIP if needed and open `{PORTABLE_HTML}` locally.",
-            "Your browser and operating system control folder access, screen recording, and local file handling.",
-            "",
-        ]
     for platform, asset in downloads.items():
         url = asset["url"]
         if url.startswith("/"):
             url = f"{PUBLIC_ORIGIN}{url}"
         label = PLATFORMS[platform][0]
-        if asset.get("distribution") == "portable":
-            label += " portable browser app"
         if asset.get("distribution") == "desktop":
             label += " x64 desktop app"
         lines.append(f"- [{label}]({url}) with SHA-256 `{asset['sha256']}`")
@@ -368,9 +278,11 @@ def main():
     parser.add_argument("--notes-output", required=True, type=Path)
     parser.add_argument("--asset", default=[], action="append", nargs=3, metavar=("PLATFORM", "FILE", "URL"))
     parser.add_argument("--portable", action="append", default=[], choices=tuple(PLATFORMS),
-                        help="Mark the matching platform asset as a local browser app.")
-    parser.add_argument("--desktop", action="append", default=[], choices=tuple(DESKTOP_FILES),
-                        help="Verify and mark a bundled Windows or Linux x64 desktop ZIP.")
+                        help="Legacy option. Browser editions cannot be offered as OS-isolated desktop builds.")
+    parser.add_argument("--desktop", action="append", default=[], choices=("windows", "linux"),
+                        help="Verify the Linux x64 desktop ZIP. Windows distributions are paused.")
+    parser.add_argument("--linux-smoke", type=Path, help="Packaged Linux smoke report containing archiveSHA256.")
+    parser.add_argument("--linux-runtime", type=Path, help="Cache of the pinned Electron Linux x64 runtime ZIP for offline rebuilding.")
     parser.add_argument("--review-only", action="store_true",
                         help="Draft copyable source review material before a binary is ready. Do not promote this manifest.")
     args = parser.parse_args()
@@ -393,7 +305,8 @@ def main():
     github = f"https://github.com/{args.repository}"
     paths = source_paths(args.source_tree, args.base, args.head)
     summary, effects, installation, verification, changes, questions = notes_from(args.notes, paths)
-    downloads = downloads_from(args.asset, set(args.portable), set(args.desktop), args.source_tree, args.version, github)
+    downloads = downloads_from(args.asset, set(args.portable), set(args.desktop), args.source_tree, args.version, github,
+                               args.linux_smoke, args.linux_runtime)
     manifest, review = updated_manifest(
         json.loads(args.manifest.read_text(encoding="utf-8")),
         args.version, args.base, args.head, github, summary, downloads, questions,

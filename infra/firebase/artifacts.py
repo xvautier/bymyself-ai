@@ -107,7 +107,7 @@ PRE_UPDATE_PUBLIC_SOURCE = {
     "site/app.js",
     "site/releases.json",
 }
-V040_PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
+RELEASE_040_PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
     "Sources/BYMYSELFApp/AppUpdateModel.swift",
     "Sources/BYMYSELFCore/LocalSourceDiscovery.swift",
     "Sources/BYMYSELFReleaseCheck/ReleaseCheckService.swift",
@@ -121,8 +121,23 @@ V040_PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
     "packaging/ReleaseCheck-Info.plist",
     "packaging/ReleaseCheck.entitlements",
 }
-
-PUBLIC_SOURCE = V040_PUBLIC_SOURCE | {"site/trust.html", "SECURITY.md"}
+PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
+    "site/trust.html",
+    "SECURITY.md",
+    ".github/dependabot.yml",
+    ".github/workflows/runtime-advisories.yml",
+    "docs/threat-model.md",
+    "scripts/release-inventory",
+    "docs/releases/0.5.0.json",
+    "Sources/BYMYSELFApp/ShareReaderView.swift",
+    "Sources/BYMYSELFCore/ShareTextFilter.swift",
+    "Sources/BYMYSELFCore/LocalSourceDiscovery.swift",
+    "desktop/linux-offline.py",
+    "Sources/BYMYSELFApp/OfflineBoundary.swift",
+    "desktop/ai-histories.cjs",
+    "desktop/ai-histories.test.cjs",
+    "docs/releases/0.4.0.json",
+}
 
 
 def checked_file(path, repo=None):
@@ -159,9 +174,12 @@ def verify_source(blob, *, allow_legacy=False):
     entries = archive_entries(blob)
     files = {entry.filename for entry in entries if not entry.is_dir()}
     permitted = {f"{SOURCE_ROOT}/{name}" for name in PUBLIC_SOURCE}
-    if allow_legacy and any(files == {f"{SOURCE_ROOT}/{name}" for name in layout}
-                            for layout in (PRE_UPDATE_PUBLIC_SOURCE, V040_PUBLIC_SOURCE)):
-        permitted = files
+    if allow_legacy:
+        for layout in (PRE_UPDATE_PUBLIC_SOURCE, RELEASE_040_PUBLIC_SOURCE,
+                       RELEASE_040_PUBLIC_SOURCE | {"site/trust.html", "SECURITY.md"}):
+            if files == {f"{SOURCE_ROOT}/{name}" for name in layout}:
+                permitted = files
+                break
     folders = {entry.filename.rstrip("/") for entry in entries if entry.is_dir()}
     parents = {str(parent) for name in permitted for parent in PurePosixPath(name).parents}
     if files != permitted or not folders <= parents:
@@ -256,7 +274,7 @@ def release_assets(directory, repo):
             elif name == PORTABLE_ZIP:
                 verify_portable(blob)
             else:
-                verify_source(blob)
+                verify_source(blob, allow_legacy=tuple(map(int, version.split("."))) <= (0, 4, 0))
             files[f"/releases/{version}/{name}"] = blob
             files[f"/releases/{version}/{name}.sha256"] = f"{hashlib.sha256(blob).hexdigest()}  {name}\n".encode("ascii")
     if not files:

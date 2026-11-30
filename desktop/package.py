@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package bymyself.ai with a verified Electron runtime for Windows or Linux."""
+"""Package bymyself.ai with a verified Electron runtime for Linux."""
 
 import argparse
 import hashlib
@@ -18,17 +18,11 @@ APP_ROOT = "bymyself.ai"
 ELECTRON_VERSION = "45.5.0"
 ELECTRON_RELEASE = f"https://github.com/electron/electron/releases/download/v{ELECTRON_VERSION}"
 RUNTIMES = {
-    "windows": {
-        "platform": "win32",
-        "sha256": "20155c8b8aa5b1f575f3757bdf21490e0bac2f19a65a26ce9ba99bcf9f2c69bd",
-        "launcher": "electron.exe",
-        "renames": {"electron.exe": "bymyself.exe", "electron_wer.dll": "bymyself_wer.dll"},
-    },
     "linux": {
         "platform": "linux",
         "sha256": "36b44cd0c3d355ee74557bea2353e4539f96e1a09733a52a052bd093134a6142",
         "launcher": "electron",
-        "renames": {"electron": "bymyself"},
+        "renames": {"electron": "bymyself-runtime"},
     },
 }
 
@@ -73,6 +67,8 @@ def copy_runtime(runtime, destination, settings):
 
 
 def build(platform, output, runtime_path):
+    if platform == "windows":
+        raise SystemExit("Windows packaging is paused until the main process has verified OS-enforced network isolation.")
     settings = RUNTIMES[platform]
     version = json.loads((ROOT / "desktop/package.json").read_text(encoding="utf-8"))["version"]
     with TemporaryDirectory(prefix="bymyself-desktop-") as directory:
@@ -97,7 +93,6 @@ def build(platform, output, runtime_path):
             "resources/app/ai-histories.cjs": ROOT / "desktop/ai-histories.cjs",
             "resources/app/main.cjs": ROOT / "desktop/main.cjs",
             "resources/app/preload.cjs": ROOT / "desktop/preload.cjs",
-            "resources/app/updates.cjs": ROOT / "desktop/updates.cjs",
             "resources/app/icon.png": ROOT / "site/icon.png",
             "resources/app/app.html": html,
         }
@@ -106,6 +101,8 @@ def build(platform, output, runtime_path):
         try:
             with output_file, ZipFile(runtime_path) as runtime, ZipFile(output_file, "w") as archive:
                 copy_runtime(runtime, archive, settings)
+                if platform == "linux":
+                    archive.writestr(file_info("bymyself", 0o755), (ROOT / "desktop/linux-offline.py").read_bytes())
                 for name, source in files.items():
                     archive.writestr(file_info(name, 0o644), source.read_bytes())
         except BaseException:
@@ -116,7 +113,7 @@ def build(platform, output, runtime_path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--platform", required=True, choices=RUNTIMES)
+    parser.add_argument("--platform", required=True, choices=["windows", *RUNTIMES])
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--runtime-zip", type=Path, help="Use a previously downloaded Electron ZIP")
     args = parser.parse_args()

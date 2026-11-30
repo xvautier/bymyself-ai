@@ -55,14 +55,6 @@ def build(version=None, desktop=False):
         if desktop else
         "This app runs from a local file. Your browser and operating system have their own network and screen-sharing settings."
     )
-    desktop_actions = (
-        '\n      <div id="update-notice" hidden>'
-        '\n        <span id="update-version" role="status"></span>'
-        '\n        <button id="update-app" class="primary" type="button">Update app</button>'
-        '\n      </div>'
-        '\n      <button id="donation" type="button" hidden disabled>Donate</button>'
-        if desktop else ""
-    )
     return (shell.replace("{{SCRIPT_HASH}}", token(script))
             .replace("{{STYLE_HASH}}", token(style))
             .replace("{{MAP_SCRIPT_HASH}}", map_assets["script"])
@@ -71,7 +63,6 @@ def build(version=None, desktop=False):
             .replace("{{APP_NAME}}", app_name)
             .replace("{{UNSUPPORTED_MESSAGE}}", unsupported)
             .replace("{{OFFLINE_FOOTER}}", footer)
-            .replace("{{DESKTOP_ACTIONS}}", desktop_actions)
             .replace("{{SCRIPT}}", script)
             .replace("{{STYLE}}", style))
 

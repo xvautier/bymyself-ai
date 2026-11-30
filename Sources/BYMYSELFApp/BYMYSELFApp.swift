@@ -3,7 +3,6 @@ import BYMYSELFCore
 import CoreGraphics
 import SwiftUI
 
-@main
 struct BYMYSELFApp: App {
     @NSApplicationDelegateAdaptor private var delegate: BYMYSELFDelegate
     @StateObject private var dataset = DatasetModel()
@@ -41,26 +40,12 @@ private struct DatasetWindow: View {
     private enum Tab { case dataset, projects, localInference, inferenceLog }
 
     @ObservedObject var model: DatasetModel
-    @StateObject private var appUpdate = AppUpdateModel()
     @State private var manuallyCovered = false
     @State private var active = NSApp.isActive
     @State private var mirrored = displayIsMirrored()
-    @State private var confirmDonation = false
-    @State private var donationCheckedAt = Date()
     @State private var selectedTab: Tab = .dataset
     @State private var showingInferenceMap = false
-    @State private var updateLinkFailed = false
     @State private var inferenceFullScreen = InferenceFullScreenController()
-    private static let donationURL: URL? = {
-        let pattern = #"^https://((www\.)?buymeacoffee\.com|ko-fi\.com)/[A-Za-z0-9_-]+/?$"#
-        guard let value = Bundle.main.object(forInfoDictionaryKey: "BYMYSELFDonationURL") as? String,
-              value.range(of: pattern, options: .regularExpression) == value.startIndex..<value.endIndex else {
-            return nil
-        }
-        return URL(string: value)
-    }()
-    private static let donationLabel = donationURL?.host == "ko-fi.com" ? "Support bymyself.ai on Ko-fi" : "Buy Me a Coffee"
-
     private var automaticallyCovered: Bool {
         (model.contents?.coverWhenInactive ?? true) && (mirrored || (!active && model.contents != nil))
     }
@@ -78,11 +63,6 @@ private struct DatasetWindow: View {
         .background {
             WindowProtection(onWindowAttached: inferenceFullScreen.attach)
                 .frame(width: 0, height: 0)
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if let notice = appUpdate.notice, !manuallyCovered, !automaticallyCovered, !showingInferenceMap {
-                updateBanner(notice)
-            }
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
@@ -105,36 +85,9 @@ private struct DatasetWindow: View {
                 }
                 .keyboardShortcut("p", modifiers: [.command, .shift])
                 .help(manuallyCovered ? "Show private content" : "Cover private content before sharing")
-                if Self.donationURL != nil, model.contents?.isDonationReminderDue(at: donationCheckedAt) == true {
-                    Button {
-                        confirmDonation = true
-                    } label: {
-                        Label(Self.donationLabel, systemImage: "cup.and.saucer")
-                            .labelStyle(.iconOnly)
-                    }
-                    .help(Self.donationLabel)
-                    .disabled(model.busy)
-                }
             }
-        }
-        .alert("Open donation page?", isPresented: $confirmDonation, presenting: Self.donationURL) { url in
-            Button("Cancel", role: .cancel) {}
-            Button("Open Browser") {
-                model.openDonationPage(url)
-            }
-        } message: { url in
-            Text("This opens \(url.host ?? "the donation page") over HTTPS in your default browser. The donation button will be hidden for one month.")
-        }
-        .alert("Could not open the update page", isPresented: $updateLinkFailed) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Open bymyself.ai in your browser to review the latest release.")
-        }
-        .task(id: model.contents?.donationHiddenUntil) {
-            await refreshDonationReminder()
         }
         .task {
-            appUpdate.checkAtLaunch()
             await model.discoverStartupSources()
         }
         .onAppear {
@@ -144,7 +97,6 @@ private struct DatasetWindow: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             active = true
             mirrored = displayIsMirrored()
-            donationCheckedAt = Date()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             active = false
@@ -172,25 +124,6 @@ private struct DatasetWindow: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
             model.lock()
         }
-    }
-
-    private func updateBanner(_ notice: AppUpdateModel.Notice) -> some View {
-        VStack(spacing: 0) {
-            HStack {
-                Label("Version \(notice.version) is available", systemImage: "arrow.down.circle")
-                    .font(.callout.weight(.medium))
-                Spacer()
-                Button("Update app") {
-                    updateLinkFailed = !NSWorkspace.shared.open(notice.reviewURL)
-                }
-                .buttonStyle(.bordered)
-                .help("Review this release on bymyself.ai")
-            }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 8)
-            Divider()
-        }
-        .background(.bar)
     }
 
     private func workspace(_ contents: VaultContents) -> some View {
@@ -243,20 +176,6 @@ private struct DatasetWindow: View {
         // Keep an existing mapped dataset open when a later tagging pass is canceled.
         if model.contents?.localInferenceEnabled != true {
             closeInferenceMap()
-        }
-    }
-
-    private func refreshDonationReminder() async {
-        donationCheckedAt = Date()
-        guard let hiddenUntil = model.contents?.donationHiddenUntil else { return }
-        while hiddenUntil > donationCheckedAt {
-            let interval = min(hiddenUntil.timeIntervalSince(donationCheckedAt), 32 * 24 * 60 * 60)
-            do {
-                try await Task.sleep(for: .seconds(interval))
-            } catch {
-                return
-            }
-            donationCheckedAt = Date()
         }
     }
 
@@ -376,6 +295,7 @@ private struct AuthenticationView: View {
     @ObservedObject var model: DatasetModel
     @State private var passphrase = ""
     @State private var confirmation = ""
+    @State private var openSharingPackage = false
     @FocusState private var focusPassphrase: Bool
 
     private var creating: Bool { !model.vaultExists }
@@ -430,6 +350,8 @@ private struct AuthenticationView: View {
                     ProgressView().controlSize(.small)
                 }
             }
+            Button("Open Encrypted Share…") { openSharingPackage = true }
+                .buttonStyle(.link)
             if model.vaultExists {
                 Button("Open Local HTML Index", action: model.openIndex)
                     .buttonStyle(.link)
@@ -438,6 +360,7 @@ private struct AuthenticationView: View {
         .frame(width: 378)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
+        .sheet(isPresented: $openSharingPackage) { ShareReaderView() }
         .onAppear { focusPassphrase = true }
     }
 

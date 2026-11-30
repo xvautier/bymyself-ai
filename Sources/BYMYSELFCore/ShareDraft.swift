@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 
@@ -15,8 +16,22 @@ public struct ShareDraftRecord: Identifiable, Sendable {
 
 public struct ShareDraftExport: Sendable {
     public let folder: URL
-    public let listing: URL
-    public let data: URL
+    public let files: [URL]
+}
+
+public struct ShareCorrespondence: Identifiable, Codable, Sendable {
+    public struct Entry: Codable, Sendable {
+        public let alias: String
+        public let original: String
+    }
+    public let id: UUID
+    public let title: String
+    public let entries: [Entry]
+}
+
+public enum ShareProtection: Sendable {
+    case encrypted(passphrase: String)
+    case plaintext(confirmed: Bool)
 }
 
 public struct ShareDraft: Sendable {
@@ -45,18 +60,33 @@ public struct ShareDraft: Sendable {
 
     public init() {}
 
-    /// Suggest redactions for common identifiers, while keeping the result editable for review.
     public static func redact(_ text: String) -> String {
-        redactions.reduce(text) { value, redaction in
-            value.replacingOccurrences(of: redaction.pattern, with: redaction.label, options: .regularExpression)
-        }
+        var filter = ShareTextFilter(useAliases: false, terms: [])
+        return filter.apply(text)
+    }
+
+    /// Produce the exact fields shown for approval. Original terms never enter the recipient payload.
+    public func prepareReview(useAliases: Bool, terms: [String]) -> (ShareDraft, ShareCorrespondence?) {
+        var copy = self
+        copy.reviewed = false
+        var filter = ShareTextFilter(useAliases: useAliases, terms: terms)
+        copy.title = filter.apply(title)
+        copy.preview = filter.apply(preview)
+        copy.question = mode == .question ? filter.apply(question) : ""
+        copy.records = records.map { ShareDraftRecord(role: $0.role, text: filter.apply($0.text)) }
+        let map = filter.entries.isEmpty ? nil : ShareCorrespondence(id: UUID(), title: copy.title, entries: filter.entries)
+        return (copy, map)
     }
 
     public func validate() throws {
         _ = try reviewedMonthlyAmount()
     }
 
-    public func export(inVaultDirectory vault: URL) throws -> ShareDraftExport {
+    public mutating func normalizeTermsForReview() throws {
+        if let amount = try monthlyAmountValidatingFields() { monthlyUSD = amount }
+    }
+
+    public func export(inVaultDirectory vault: URL, protection: ShareProtection) throws -> ShareDraftExport {
         let amount = try reviewedMonthlyAmount()
         let listing = Listing(
             mode: mode.rawValue, title: title, preview: preview, allowUpdates: allowUpdates,
@@ -65,10 +95,43 @@ public struct ShareDraft: Sendable {
         let data = Dataset(records: records.map { ReviewedRecord(role: $0.role, text: $0.text) })
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        return try Self.writeExport(
-            listing: encoder.encode(listing), data: encoder.encode(data), inVaultDirectory: vault
-        )
+        let files: [(String, Data)]
+        switch protection {
+        case .encrypted(let passphrase):
+            guard passphrase.count >= Vault.minimumPassphraseLength else { throw ShareDraftError.shortPassphrase }
+            let payload = try JSONEncoder().encode(Payload(listing: listing, data: data))
+            guard payload.count <= Self.maxPayload else { throw ShareDraftError.packageTooLarge }
+            let salt = SymmetricKey(size: .bits128).withUnsafeBytes { Data($0) }
+            let key = try Vault.deriveKey(passphrase, salt: salt)
+            let sealed = try AES.GCM.seal(payload, using: key, authenticating: Data(Self.packageSchema.utf8))
+            guard let box = sealed.combined else { throw ShareDraftError.invalidPackage }
+            let envelope = Envelope(schema: Self.packageSchema, salt: salt, box: box)
+            files = [("share.bymyself.json", try JSONEncoder().encode(envelope))]
+        case .plaintext(let confirmed):
+            guard confirmed else { throw ShareDraftError.plaintextWarning }
+            files = [(Self.listingName, try encoder.encode(listing)), (Self.dataName, try encoder.encode(data))]
+        }
+        return try Self.writeExport(files, inVaultDirectory: vault)
     }
+
+    public static func readPackage(_ encoded: Data, passphrase: String) throws -> String {
+        guard encoded.count <= maxPackageBytes,
+              let envelope = try? JSONDecoder().decode(Envelope.self, from: encoded),
+              envelope.schema == packageSchema, envelope.salt.count == 16,
+              envelope.box.count >= 28, envelope.box.count <= maxPayload + 28 else { throw ShareDraftError.invalidPackage }
+        let key = try Vault.deriveKey(passphrase, salt: envelope.salt)
+        guard let box = try? AES.GCM.SealedBox(combined: envelope.box),
+              let plaintext = try? AES.GCM.open(box, using: key, authenticating: Data(packageSchema.utf8)),
+              let payload = try? JSONDecoder().decode(Payload.self, from: plaintext),
+              payload.listing.schema == schema, payload.data.schema == schema,
+              payload.listing.dataRelease == "sellerApproval" else { throw ShareDraftError.invalidPackage }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return String(decoding: try encoder.encode(payload), as: UTF8.self)
+    }
+
+    public static let maxPackageBytes = 96 * 1024 * 1024
+
 }
 
 private extension ShareDraft {
@@ -78,17 +141,23 @@ private extension ShareDraft {
     static let dataName = "data.json"
     static let directoryFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
 
-    static let redactions: [(pattern: String, label: String)] = [
-        (#"(?i)\b(?:(?:https?|ftp|file)://|www\.)[^\s<>"'\x60]+"#, "[link removed]"),
-        (#"(?i)\b[A-Z0-9._%+\-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b"#, "[email removed]"),
-        (#"(?i)(?<![\w/])(?:~/|/(?:Users|home|Volumes|private|tmp|var|Applications|opt|etc|mnt|workspace)/|[a-z]:[\\/]|\\\\)[^\s<>"'\x60]*"#, "[path removed]"),
-        (#"(?<![\w])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![\w])"#, "[IP address removed]"),
-        (#"(?<![\w])(?:\+?[0-9]{1,3}[ .-]?)?(?:\([0-9]{2,4}\)|[0-9]{2,4})[ .-][0-9]{2,4}[ .-][0-9]{3,4}(?![\w])"#, "[phone removed]"),
-    ]
+    static let packageSchema = "bymyself-share-encrypted-v1"
+    static let maxPayload = 64 * 1024 * 1024
 
-    struct Listing: Encodable {
-        let schema = ShareDraft.schema
-        let dataRelease = "sellerApproval"
+    struct Envelope: Codable {
+        let schema: String
+        let salt: Data
+        let box: Data
+    }
+
+    struct Payload: Codable {
+        let listing: Listing
+        let data: Dataset
+    }
+
+    struct Listing: Codable {
+        var schema = ShareDraft.schema
+        var dataRelease = "sellerApproval"
         let mode: String
         let title: String
         let preview: String
@@ -97,18 +166,22 @@ private extension ShareDraft {
         let monthlyUSD: String?
     }
 
-    struct Dataset: Encodable {
-        let schema = ShareDraft.schema
+    struct Dataset: Codable {
+        var schema = ShareDraft.schema
         let records: [ReviewedRecord]
     }
 
-    struct ReviewedRecord: Encodable {
+    struct ReviewedRecord: Codable {
         let role: String
         let text: String
     }
 
     func reviewedMonthlyAmount() throws -> String? {
         guard reviewed else { throw ShareDraftError.reviewRequired }
+        return try monthlyAmountValidatingFields()
+    }
+
+    func monthlyAmountValidatingFields() throws -> String? {
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw ShareDraftError.missingTitle
         }
@@ -138,7 +211,7 @@ private extension ShareDraft {
         return "\(dollars.isEmpty ? "0" : String(dollars)).\(fraction)"
     }
 
-    static func writeExport(listing: Data, data: Data, inVaultDirectory vault: URL) throws -> ShareDraftExport {
+    static func writeExport(_ files: [(String, Data)], inVaultDirectory vault: URL) throws -> ShareDraftExport {
         guard vault.isFileURL else { throw ShareDraftError.privateDirectoryRequired }
         let vaultDescriptor = open(vault.path, directoryFlags)
         guard vaultDescriptor >= 0 else { throw fileError() }
@@ -171,12 +244,11 @@ private extension ShareDraft {
         var published = false
         defer {
             if !published {
-                unlinkat(staging, listingName, 0)
-                unlinkat(staging, dataName, 0)
+                for (filename, _) in files { unlinkat(staging, filename, 0) }
             }
         }
-        try write(listing, named: listingName, in: staging)
-        try write(data, named: dataName, in: staging)
+        for (filename, bytes) in files { try write(bytes, named: filename, in: staging) }
+        try Task.checkCancellation()
         guard renameatx_np(drafts, temporary, drafts, name, UInt32(RENAME_EXCL)) == 0 else {
             throw fileError()
         }
@@ -184,8 +256,7 @@ private extension ShareDraft {
 
         let result = vault.appendingPathComponent(draftsName, isDirectory: true)
             .appendingPathComponent(name, isDirectory: true)
-        return ShareDraftExport(folder: result, listing: result.appendingPathComponent(listingName),
-                                data: result.appendingPathComponent(dataName))
+        return ShareDraftExport(folder: result, files: files.map { result.appendingPathComponent($0.0) })
     }
 
     static func write(_ data: Data, named name: String, in directory: Int32) throws {
@@ -223,12 +294,18 @@ private extension ShareDraft {
     }
 }
 
-private enum ShareDraftError: LocalizedError {
+enum ShareDraftError: LocalizedError {
     case reviewRequired, missingTitle, missingPreview, missingQuestion, missingRecords, emptyRecord, invalidPrice
+    case shortPassphrase, vaultPassphrase, invalidPackage, packageTooLarge, plaintextWarning
     case privateDirectoryRequired, writeFailed
 
     var errorDescription: String? {
         switch self {
+        case .shortPassphrase: "Use a separate recipient passphrase of at least 12 characters."
+        case .vaultPassphrase: "Choose a recipient passphrase different from your vault passphrase."
+        case .invalidPackage: "The passphrase is incorrect or the encrypted sharing package is invalid."
+        case .packageTooLarge: "Choose fewer records for this sharing package."
+        case .plaintextWarning: "Confirm that you want to save unencrypted files outside the vault."
         case .reviewRequired: "Review and approve the exact text before saving."
         case .missingTitle: "Add a title for the listing."
         case .missingPreview: "Add a preview for the listing."

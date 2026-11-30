@@ -11,6 +11,7 @@ struct LibraryView: View {
     @State private var showRemove = false
     @State private var showPrivacy = false
     @State private var showShareDraft = false
+    @State private var openSharingPackage = false
 
     private var source: ScanSource? {
         contents.sources.first { $0.id == selectedSource }
@@ -61,6 +62,7 @@ struct LibraryView: View {
             if model.shouldOfferStartupSources(in: contents) { showAddSource = true }
         }
         .sheet(isPresented: $showAddSource) { SourceReviewPicker(model: model) }
+        .sheet(isPresented: $openSharingPackage) { ShareReaderView() }
         .sheet(isPresented: $showShareDraft) {
             ShareDraftView(model: model, records: contents.records)
         }
@@ -131,6 +133,7 @@ struct LibraryView: View {
                 Button("Prepare to Share…", systemImage: "square.and.arrow.up") { showShareDraft = true }
                     .help("Review and save a local sharing draft")
                     .disabled(model.busy)
+                Button("Open Encrypted Share…", systemImage: "doc.badge.ellipsis") { openSharingPackage = true }
                 Button("Screen Privacy", systemImage: "eye.slash") { showPrivacy = true }
                     .popover(isPresented: $showPrivacy) { privacySettings }
             }
@@ -335,7 +338,7 @@ private struct SourceReviewPicker: View {
                 .keyboardShortcut(.cancelAction)
                 Button("Import Selected") {
                     guard let suggestions = model.sourceSuggestions else { return }
-                    let providers = suggestions.providers.map(\.kind).filter { selectedProviders.contains($0) }
+                    let providers = suggestions.providers.filter { selectedProviders.contains($0.kind) }
                     let folders = suggestions.folders.filter { selectedFolders.contains($0.id) }
                     dismiss()
                     DispatchQueue.main.async {

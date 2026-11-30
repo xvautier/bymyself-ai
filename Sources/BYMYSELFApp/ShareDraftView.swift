@@ -11,6 +11,16 @@ struct ShareDraftView: View {
     @State private var draft = ShareDraft()
     @State private var export: ShareDraftExport?
     @State private var failure: String?
+    @State private var useAliases = false
+    @State private var customTerms = ""
+    @State private var plaintext = false
+    @State private var plaintextConfirmed = false
+    @State private var recipient = ""
+    @State private var confirmRecipient = ""
+    @State private var snapshot: ShareDraft?
+    @State private var correspondence: ShareCorrespondence?
+    @State private var showingReview = false
+    @State private var approved = false
 
     private var visibleRecords: [InteractionRecord] {
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -31,7 +41,7 @@ struct ShareDraftView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Prepare to Share")
                     .font(.title2.weight(.semibold))
-                Text("Review a public listing and a separate data file for recipients you approve.")
+                Text("Prepare a local copy for a recipient you approve.")
                     .foregroundStyle(.secondary)
             }
             .padding(20)
@@ -46,6 +56,8 @@ struct ShareDraftView: View {
                         listing
                         Divider()
                         dataReview
+                        Divider()
+                        sharingOptions
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(20)
@@ -60,6 +72,8 @@ struct ShareDraftView: View {
         .onChange(of: model.contents == nil) { _, locked in
             if locked { close() }
         }
+        .sheet(isPresented: $showingReview, onDismiss: clearReview) { reviewSheet }
+        .disabled(model.busy)
         .onDisappear(perform: clear)
     }
 
@@ -150,7 +164,7 @@ struct ShareDraftView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Reviewed data")
                 .font(.headline)
-            Text("Send this file only to recipients you approve. Selected records start with common contact details and paths masked. Check for names, organizations, and other identifying details.")
+            Text("Edit the selected text here. The next screen shows the exact listing and records after assisted redaction.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
             if selected.isEmpty {
@@ -165,35 +179,95 @@ struct ShareDraftView: View {
         }
     }
 
-    private var actions: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Toggle("I reviewed the listing and data and want to prepare these files for sharing.", isOn: $draft.reviewed)
-            if let failure {
-                Text(failure)
-                    .font(.callout)
-                    .foregroundStyle(.red)
-            }
-            HStack(spacing: 12) {
-                if let export {
-                    Text("Draft files saved locally.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    Button("Show Files") {
-                        NSWorkspace.shared.activateFileViewerSelecting([export.listing, export.data])
+    private var sharingOptions: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text("De-identification").font(.headline)
+            Text("Common contact details and recognizable secrets are masked. Add names, organizations or project terms, one per line. Context can still identify people or reveal confidential work.")
+            editor("Additional terms to replace", text: edits($customTerms))
+            Toggle("Use consistent aliases and keep the correspondence table in my encrypted vault", isOn: edits($useAliases))
+            if let tables = model.contents?.shareCorrespondences, !tables.isEmpty {
+                DisclosureGroup("My private correspondence tables (\(tables.count))") {
+                    ForEach(tables) { table in
+                        DisclosureGroup(table.title) {
+                            ForEach(table.entries.indices, id: \.self) { index in
+                                let entry = table.entries[index]
+                                Text("\(entry.alias)   \(entry.original)").textSelection(.enabled)
+                            }
+                        }
                     }
-                } else {
-                    Text("Save both files as readable JSON on this Mac.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
                 }
-                Spacer()
-                Button("Close", role: .cancel, action: close)
-                Button("Save Local Draft", action: save)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!draft.reviewed || model.contents == nil)
+            }
+            Divider()
+            Text("Export protection").font(.headline)
+            Toggle("Export readable JSON instead (advanced)", isOn: edits($plaintext))
+            if plaintext {
+                Text("Anyone with access to listing.json or data.json can read it, even after you lock the vault. Backups and cloud sync can retain copies.")
+            } else {
+                SecureField("Separate recipient passphrase (at least 12 characters)", text: edits($recipient))
+                SecureField("Confirm recipient passphrase", text: edits($confirmRecipient))
+                Text("Send the recipient passphrase separately. Keep your vault passphrase private.")
             }
         }
+    }
+
+    private var actions: some View {
+        HStack {
+            if let export {
+                Text(export.folder.path).lineLimit(1).truncationMode(.middle).help(export.folder.path)
+                Button("Show Files") { NSWorkspace.shared.activateFileViewerSelecting(export.files) }
+            } else if let failure {
+                Text(failure).foregroundStyle(.red)
+            }
+            Spacer()
+            Button("Close", role: .cancel, action: close)
+            Button("Review Exact Export", action: preview)
+                .buttonStyle(.borderedProminent)
+                .disabled(!plaintext && (recipient.count < Vault.minimumPassphraseLength || recipient != confirmRecipient))
+        }
         .padding(16)
+    }
+
+    private var reviewSheet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Review exact export").font(.title2)
+            if let snapshot {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Listing").font(.headline)
+                        Text(snapshot.title)
+                        Text(snapshot.preview)
+                        if snapshot.mode == .question { Text(snapshot.question) }
+                        Text(snapshot.mode.title)
+                        if snapshot.mode == .subscription { Text("Monthly price in USD  " + snapshot.monthlyUSD) }
+                        Text(snapshot.allowUpdates ? "Later updates offered." : "One version only.")
+                        Divider()
+                        Text("Records (\(snapshot.records.count))").font(.headline)
+                        ForEach(snapshot.records) { record in
+                            Text(record.role.capitalized).font(.caption)
+                            Text(record.text)
+                        }
+                    }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            Divider()
+            Text("Your experience has value. Permission to access work, customer or third-party material may differ from permission to disclose it.")
+            Toggle("I reviewed this exact text and am authorized to share it with my intended recipients.", isOn: $approved)
+            if plaintext {
+                Toggle("I understand these files are unencrypted and can be copied or backed up.", isOn: $plaintextConfirmed)
+            }
+            if let message = model.failure { Text(message).foregroundStyle(.red) }
+            HStack {
+                Button("Back to Editing") { showingReview = false }
+                Spacer()
+                Button(plaintext ? "Save Plaintext Files" : "Save Encrypted Package", action: save)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!approved || (plaintext && !plaintextConfirmed))
+            }
+        }
+        .padding(20).frame(width: 540, height: 500)
+        .background { WindowProtection().frame(width: 0, height: 0) }
+        .disabled(model.busy)
+        .interactiveDismissDisabled(model.busy)
     }
 
     private func editor(_ title: String, text: Binding<String>) -> some View {
@@ -212,7 +286,7 @@ struct ShareDraftView: View {
             selected[record.id] != nil
         } set: { include in
             if include {
-                selected[record.id] = ShareDraftRecord(role: record.role, text: ShareDraft.redact(record.text))
+                selected[record.id] = ShareDraftRecord(role: record.role, text: record.text)
             } else {
                 selected.removeValue(forKey: record.id)
             }
@@ -244,20 +318,52 @@ struct ShareDraftView: View {
         failure = nil
     }
 
-    private func save() {
-        guard model.contents != nil, draft.reviewed else { return }
-        var snapshot = draft
-        snapshot.records = reviewedRecords
+    private func preview() {
+        var source = draft
+        source.records = reviewedRecords
+        let terms = customTerms.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard terms.count <= 128, terms.allSatisfy({ $0.count <= 256 }) else {
+            failure = "Use up to 128 private terms of at most 256 characters each."
+            return
+        }
+        let (transformed, table) = source.prepareReview(useAliases: useAliases, terms: terms)
+        var review = transformed
         do {
-            export = try snapshot.export(inVaultDirectory: model.indexURL.deletingLastPathComponent())
+            try review.normalizeTermsForReview()
+            snapshot = review
+            correspondence = table
             failure = nil
-            draft.reviewed = false
-        } catch {
-            failure = error.localizedDescription
+            approved = false
+            plaintextConfirmed = false
+            showingReview = true
+        } catch { failure = error.localizedDescription }
+    }
+
+    private func save() {
+        guard var copy = snapshot, approved, model.contents != nil else { return }
+        copy.reviewed = true
+        let protection: ShareProtection = plaintext ? .plaintext(confirmed: plaintextConfirmed) : .encrypted(passphrase: recipient)
+        model.saveShare(copy, correspondence: correspondence, protection: protection) { result in
+            export = result
+            recipient = ""
+            confirmRecipient = ""
+            showingReview = false
         }
     }
 
+    private func clearReview() {
+        snapshot = nil
+        correspondence = nil
+        approved = false
+        plaintextConfirmed = false
+    }
+
     private func clear() {
+        clearReview()
+        showingReview = false
+        recipient = ""
+        confirmRecipient = ""
+        customTerms = ""
         draft = ShareDraft()
         query = ""
         selected.removeAll()

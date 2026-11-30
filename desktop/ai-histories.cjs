@@ -162,7 +162,7 @@ function aiHistories(home, env, folders = {}) {
     return paths;
   }
 
-  async function* read(kinds, fingerprints) {
+  async function* read(kinds, approvedPaths, fingerprints) {
     let bytesLeft = perImport;
     let filesLeft = maxFiles;
     let unchanged = 0;
@@ -170,6 +170,7 @@ function aiHistories(home, env, folders = {}) {
     for (const kind of kinds) {
       const budget = { remaining: maxEntries };
       for await (const root of availableRoots(kind)) {
+        if (!approvedPaths[kind].includes(root.path)) continue;
         const label = kind === "antigravity" ? path.basename(path.dirname(root.path)) : path.basename(root.path);
         const prefix = kind === "codex" || kind === "antigravity" ? [label] : [];
         for await (const parts of candidates(kind, root, budget)) {
@@ -200,16 +201,19 @@ function aiHistories(home, env, folders = {}) {
   return {
     discover: () => Promise.all(kinds.map(async kind => [kind, await discoverPaths(kind)]))
       .then(results => Object.fromEntries(results)),
-    start({ kinds: selected, fingerprints = [] } = {}) {
+    start({ kinds: selected, approvedPaths, fingerprints = [] } = {}) {
       if (!Array.isArray(selected) || !selected.length || selected.length > kinds.length ||
           !selected.every(kind => kinds.includes(kind))) {
         throw new Error("Choose a supported AI source.");
+      }
+      if (!selected.every(kind => Array.isArray(approvedPaths?.[kind]) && approvedPaths[kind].every(localAbsolute))) {
+        throw new Error("Review the selected source folders before importing.");
       }
       if (!Array.isArray(fingerprints) || fingerprints.length > fingerprintsLimit ||
           !fingerprints.every(value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value))) {
         throw new Error("The local AI history index is invalid.");
       }
-      return read(new Set(selected), new Set(fingerprints));
+      return read(new Set(selected), approvedPaths, new Set(fingerprints));
     },
   };
 }

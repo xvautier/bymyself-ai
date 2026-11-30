@@ -121,12 +121,11 @@ RELEASE_040_PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
     "packaging/ReleaseCheck-Info.plist",
     "packaging/ReleaseCheck.entitlements",
 }
-PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
+RELEASE_050_PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
     "site/trust.html",
     "SECURITY.md",
     ".github/dependabot.yml",
     ".github/workflows/runtime-advisories.yml",
-    ".github/workflows/native-macos.yml",
     "docs/threat-model.md",
     "scripts/release-inventory",
     "docs/releases/0.5.0.json",
@@ -139,6 +138,8 @@ PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
     "desktop/ai-histories.test.cjs",
     "docs/releases/0.4.0.json",
 }
+
+PUBLIC_SOURCE = RELEASE_050_PUBLIC_SOURCE | {".github/workflows/native-macos.yml"}
 
 
 def checked_file(path, repo=None):
@@ -176,7 +177,7 @@ def verify_source(blob, *, allow_legacy=False):
     files = {entry.filename for entry in entries if not entry.is_dir()}
     permitted = {f"{SOURCE_ROOT}/{name}" for name in PUBLIC_SOURCE}
     if allow_legacy:
-        for layout in (PRE_UPDATE_PUBLIC_SOURCE, RELEASE_040_PUBLIC_SOURCE,
+        for layout in (PRE_UPDATE_PUBLIC_SOURCE, RELEASE_040_PUBLIC_SOURCE, RELEASE_050_PUBLIC_SOURCE,
                        RELEASE_040_PUBLIC_SOURCE | {"site/trust.html", "SECURITY.md"}):
             if files == {f"{SOURCE_ROOT}/{name}" for name in layout}:
                 permitted = files
@@ -275,7 +276,7 @@ def release_assets(directory, repo):
             elif name == PORTABLE_ZIP:
                 verify_portable(blob)
             else:
-                verify_source(blob, allow_legacy=tuple(map(int, version.split("."))) <= (0, 4, 0))
+                verify_source(blob, allow_legacy=tuple(map(int, version.split("."))) <= (0, 5, 0))
             files[f"/releases/{version}/{name}"] = blob
             files[f"/releases/{version}/{name}.sha256"] = f"{hashlib.sha256(blob).hexdigest()}  {name}\n".encode("ascii")
     if not files:

@@ -256,7 +256,7 @@ summary {
   cursor: pointer;
 }
 
-.platform-chooser summary, .prompt-preview summary, .release-summary summary,
+.platform-chooser summary, .prompt-preview summary, .release-details summary,
 .download-details summary, .source-build summary, .content-details summary {
   padding-block: .19rem;
   color: var(--blue);
@@ -451,12 +451,8 @@ summary {
   height: 1.4rem;
 }
 
-.prompt-preview, .release-summary, .download-details, .content-details {
+.prompt-preview, .release-details, .download-details, .content-details {
   font-size: .88rem;
-}
-
-.download-details + .release-summary {
-  margin-top: .2rem;
 }
 
 .file-details {
@@ -503,7 +499,7 @@ summary {
   margin-top: .28rem;
 }
 
-.review-links {
+.release-links {
   display: flex;
   flex-wrap: wrap;
   gap: .25rem .8rem;
@@ -623,14 +619,20 @@ summary {
   list-style: none;
 }
 
-#update-history li + li {
+#update-history > li {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+  column-gap: .75rem;
+}
+
+#update-history > li + li {
   border-top: 1px solid var(--rule);
 }
 
-#update-history a {
-  display: inline-block;
-  padding-block: .24rem;
-  font-size: .9rem;
+.release-tag {
+  padding-block: .19rem;
+  font-size: .88rem;
 }
 
 @media (max-width: 32rem) {

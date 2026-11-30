@@ -28,13 +28,15 @@
   const principleHashes = new Set(["#principles", "#security", "#offline", "#personal", "#independence"]);
   const reviewTitle = document.getElementById("review-title");
   const reviewIntro = document.getElementById("review-intro");
-  const releaseSummary = document.getElementById("release-summary");
-  const changes = document.getElementById("release-changes");
-  const links = document.getElementById("review-links");
   const prompt = document.getElementById("prompt-text");
   const preview = document.getElementById("prompt-preview");
   const copyButton = document.getElementById("copy-prompt");
   const copyStatus = document.getElementById("copy-status");
+  const assistantLinks = document.querySelector(".assistant-links");
+  const assistantDraftLinks = [...assistantLinks.querySelectorAll("[data-prompt-url]")].map(link => ({
+    link,
+    webUrl: link.href
+  }));
   const consent = document.getElementById("download-consent");
   const selectedDownload = document.getElementById("selected-download");
   const downloadDetails = document.getElementById("download-details");
@@ -178,22 +180,6 @@
     }
   }
 
-  function addReleaseLinks(review) {
-    const evidence = [
-      ["GitHub source", review.repository],
-      ["Release notes", review.releaseNotes],
-      ["Code changes", review.comparison],
-      ["Source at this revision", review.toRevision]
-    ];
-    for (const [label, url] of evidence) {
-      if (!url) continue;
-      const link = document.createElement("a");
-      setLinkDestination(link, url.href);
-      link.textContent = label;
-      links.append(link);
-    }
-  }
-
   function buildPrompt(review) {
     const evidence = [
       "Project repository " + review.repository.href,
@@ -223,27 +209,24 @@
     ].join("\n\n");
   }
 
+  function updateAssistantDrafts(reviewPrompt) {
+    const encodedPrompt = encodeURIComponent(reviewPrompt);
+    for (const { link, webUrl } of assistantDraftLinks) {
+      const draftUrl = link.dataset.promptUrl + encodedPrompt;
+      const launcher = link.dataset.appLauncher;
+      const destination = launcher ? launcher + encodeURIComponent(draftUrl) : draftUrl;
+      link.href = destination.length <= 10000 ? destination : webUrl;
+    }
+  }
+
   function renderReview(review, download) {
     reviewTitle.textContent = review ? "Ask your AI about " + review.version : "Ask your AI";
     reviewIntro.textContent = review
       ? "Review the exact release and its source before installing."
       : initialIntro;
-    links.replaceChildren();
-    changes.replaceChildren();
-    if (review) {
-      addReleaseLinks(review);
-      for (const line of review.summary) {
-        const item = document.createElement("li");
-        item.textContent = line;
-        changes.append(item);
-      }
-    }
-    links.hidden = !links.childElementCount;
-    changes.hidden = !changes.childElementCount;
-    releaseSummary.hidden = changes.hidden && links.hidden;
-    releaseSummary.open = false;
     preview.open = false;
     prompt.textContent = review ? buildPrompt(review) : initialPrompt;
+    updateAssistantDrafts(prompt.textContent);
     copyStatus.textContent = "";
     selection = download;
     consent.hidden = !download;
@@ -329,16 +312,55 @@
     }
   }
 
+  function releaseDetails(review, tagHref) {
+    const details = document.createElement("details");
+    details.className = "release-details";
+    const summary = document.createElement("summary");
+    summary.textContent = "Release notes and source";
+    summary.setAttribute("aria-label", "Release notes and source for v" + review.version);
+    details.append(summary);
+
+    if (review.summary.length) {
+      const changes = document.createElement("ul");
+      changes.className = "release-changes";
+      for (const line of review.summary) {
+        const item = document.createElement("li");
+        item.textContent = line;
+        changes.append(item);
+      }
+      details.append(changes);
+    }
+
+    const links = document.createElement("div");
+    links.className = "release-links";
+    const evidence = [
+      ["Release notes on GitHub", review.releaseNotes],
+      ["Source at this revision", review.toRevision],
+      ["Code changes", review.comparison],
+      ["GitHub repository", review.repository]
+    ];
+    for (const [label, url] of evidence) {
+      if (!url || url.href === tagHref) continue;
+      const link = document.createElement("a");
+      setLinkDestination(link, url.href);
+      link.textContent = label;
+      links.append(link);
+    }
+    details.append(links);
+    return details;
+  }
+
   function renderUpdateHistory() {
     if (!updateHistory || !updateHistoryFallback) return;
     const ordered = [...reviews.values()].sort((a, b) => b.version.localeCompare(a.version, "en", { numeric: true }));
     updateHistory.replaceChildren(...ordered.map(review => {
       const item = document.createElement("li");
-      const link = document.createElement("a");
-      setLinkDestination(link, review.repository.href.replace(/\/$/, "") + "/releases/tag/v" + review.version);
-      link.textContent = "v" + review.version;
-      link.setAttribute("aria-label", "v" + review.version + " on GitHub");
-      item.append(link);
+      const tag = document.createElement("a");
+      tag.className = "release-tag";
+      setLinkDestination(tag, review.repository.href.replace(/\/$/, "") + "/releases/tag/v" + review.version);
+      tag.textContent = "v" + review.version;
+      tag.setAttribute("aria-label", "v" + review.version + " on GitHub");
+      item.append(tag, releaseDetails(review, tag.href));
       return item;
     }));
     updateHistory.hidden = ordered.length === 0;
@@ -408,12 +430,12 @@
     copyStatus.textContent = "You can keep using your current version offline.";
   });
 
-  copyButton.addEventListener("click", async () => {
+  async function copyReviewPrompt(copiedMessage) {
     const selectedPrompt = prompt.textContent;
     if (navigator.clipboard?.writeText) {
       try {
         await navigator.clipboard.writeText(selectedPrompt);
-        if (prompt.textContent === selectedPrompt) copyStatus.textContent = "Copied. Paste it into your AI assistant.";
+        if (prompt.textContent === selectedPrompt) copyStatus.textContent = copiedMessage;
         return;
       } catch {
         // Keep the same prompt available for manual copying if clipboard access is denied.
@@ -429,13 +451,28 @@
     textSelection?.addRange(range);
     try {
       if (document.execCommand("copy")) {
-        copyStatus.textContent = "Copied. Paste it into your AI assistant.";
+        copyStatus.textContent = copiedMessage;
         return;
       }
     } catch {
       // Selection remains available to copy with the browser or keyboard.
     }
     copyStatus.textContent = "Copy the selected prompt, then paste it into your AI assistant.";
+  }
+
+  copyButton.addEventListener("click", () => {
+    copyReviewPrompt("Copied. Paste it into your AI assistant.");
+  });
+
+  function copyForAssistant(event) {
+    if (!event.defaultPrevented && event.target.closest("a")) {
+      copyReviewPrompt("Copied. Paste the prompt if needed.");
+    }
+  }
+
+  assistantLinks.addEventListener("click", copyForAssistant);
+  assistantLinks.addEventListener("auxclick", event => {
+    if (event.button === 1) copyForAssistant(event);
   });
 
   function activateTab(tab) {

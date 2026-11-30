@@ -99,6 +99,19 @@ In 0.5.0 the app has no update request, donation handoff or online release link.
 
 The scanner skips known cloud storage locations and dataless files. System backups, browser extensions, and sync tools you configure operate independently of bymyself.ai. See [verification and distribution](docs/release-app.md).
 
+## Back up the whole vault as encrypted data
+
+From a trusted source checkout on macOS or Linux, use Python 3 and a private directory you own on local storage. Save any pending changes to the encrypted vault first. The following commands create new files. Replace the paths with your own.
+
+```sh
+scripts/vault-backup extract /path/to/index.html /private/folder/owner-backup.json
+scripts/vault-backup restore /private/folder/owner-backup.json /private/folder/restored.html
+```
+
+The JSON holds the original v1 salt and sealed vault contents. It contains no HTML reader. Restore wraps the ciphertext in the reader bundled with your checkout. Both commands check the envelope's structure without a passphrase. Open the restored file locally with the original passphrase to authenticate it and check your records before relying on the backup. A damaged or substituted vault can pass the structural check. Keep a trusted record of which backup you chose.
+
+An owner backup includes the entire saved dataset, source information, preferences and private alias correspondence tables inside its encryption. Keep it for yourself. Use **Prepare to Share** to make a reviewed recipient package. The utility accepts regular files up to 96 MiB and creates private files with mode `0600` on a POSIX filesystem supporting hard links. Existing destinations are preserved. Backup software and cloud synchronization follow the policies of the directory you choose.
+
 ## Website
 
 `site/` contains the landing page and opt-in release picker for [bymyself.ai](https://bymyself.ai/). Each release comes with a plain-language explanation, checksums, pinned GitHub source and comparison links, and a prompt you can copy into an AI assistant of your choice. Visit the website yourself for updates. [Release transparency](docs/release-transparency.md) · [Maintainer policy](CONTRIBUTING.md)

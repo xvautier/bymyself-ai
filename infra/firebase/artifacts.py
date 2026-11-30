@@ -139,7 +139,7 @@ RELEASE_050_PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
     "docs/releases/0.4.0.json",
 }
 
-PUBLIC_SOURCE = RELEASE_050_PUBLIC_SOURCE | {".github/workflows/native-macos.yml"}
+PUBLIC_SOURCE = RELEASE_050_PUBLIC_SOURCE | {".github/workflows/native-macos.yml", "scripts/vault-backup"}
 
 
 def checked_file(path, repo=None):

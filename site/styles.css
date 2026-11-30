@@ -716,3 +716,9 @@ summary {
 .trust-page h1 { font: bold clamp(2rem, 5vw, 3.5rem)/1.08 var(--mono); }
 .trust-page h2 { margin-block: 2rem .4rem; font-size: 1.3rem; }
 .trust-page p, .trust-page li { max-width: 69ch; }
+
+.release-scope { margin: 0 auto 1.05rem; max-width: 42ch; line-height: 1.45; }
+.release-scope strong { display: inline-block; margin-bottom: .22rem; }
+.review-archive { border-inline-start: 3px solid var(--blue); padding-inline-start: .8rem; }
+.platform-label { font-weight: 650; }
+.trust-page li { margin-block: .65rem; }

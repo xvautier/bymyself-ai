@@ -2,43 +2,36 @@
   "platforms": {
     "macos": {
       "status": "available",
-      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.4.0/bymyself.ai-macOS.zip",
-      "version": "0.4.0",
-      "sha256": "d5c95341b927c2a9d4afd8f4a05d83333b65cd8f3d8757a067043ed248262d76"
+      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.5.0/bymyself.ai-macOS.zip",
+      "version": "0.5.0",
+      "sha256": "828f8f9f9ed90e758c0adf25a594e310d60db929c36c34ddba749a3afcb4a99f"
     },
     "windows": {
-      "status": "available",
-      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.3.2/bymyself.ai-Windows-x64.zip",
-      "version": "0.3.2",
-      "sha256": "721e3cdfd7f9e3e86a67becb70fac35aaf1f90176fd64b2f90e03e1fe0281d88",
-      "distribution": "desktop",
-      "architecture": "x64"
+      "status": "unavailable"
     },
     "linux": {
       "status": "available",
-      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.4.0/bymyself.ai-Linux-x64.zip",
-      "version": "0.4.0",
-      "sha256": "0eeb820c65ac8791e99edeb977ea8994a5f9b10ddda897d529e3d4ee23566a6f",
+      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.5.0/bymyself.ai-Linux-x64.zip",
+      "version": "0.5.0",
+      "sha256": "ea9c7cb8e42be6d15fd45c72a840dc2f712e9cebbb0d7e948723eaa75a1bad4f",
       "distribution": "desktop",
       "architecture": "x64"
     }
   },
   "review": {
     "repository": "https://github.com/xvautier/bymyself-ai",
-    "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.4.0",
-    "comparison": "https://github.com/xvautier/bymyself-ai/compare/c44d807f24cd8b32c65b87a0a10b39c3e1f62387...af89020b62740df450c6a3d3cb96d53475fce102",
-    "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/c44d807f24cd8b32c65b87a0a10b39c3e1f62387",
-    "toRevision": "https://github.com/xvautier/bymyself-ai/tree/af89020b62740df450c6a3d3cb96d53475fce102",
-    "version": "0.4.0",
+    "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.5.0",
+    "comparison": "https://github.com/xvautier/bymyself-ai/compare/af89020b62740df450c6a3d3cb96d53475fce102...caa089ca055afd23c3837736a4a392a1c2002d13",
+    "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/af89020b62740df450c6a3d3cb96d53475fce102",
+    "toRevision": "https://github.com/xvautier/bymyself-ai/tree/caa089ca055afd23c3837736a4a392a1c2002d13",
+    "version": "0.5.0",
     "summary": [
-      "At launch, the installed app looks for local AI histories and suggests Documents and Desktop when available. Review the paths and choose what to import.",
-      "The installed app shows an Update app notice when a newer reviewed release is listed for your platform. The notice opens the official review and download page.",
-      "Version 0.4.0 is available for macOS and Ubuntu x64. Windows users can download the previously verified version 0.3.2."
+      "The installed app has no startup update request, release helper, donation link or browser handoff to a website. Use the public website yourself to review releases.",
+      "Share a local encrypted package with its own passphrase. Optional consistent aliases keep their correspondence table inside your encrypted owner vault. Review the exact listing and records before export."
     ],
     "reviewQuestions": [
-      "Trace what startup discovery reads before the user selects sources. Check which locations each platform offers and how the app limits the subsequent import to selected sources.",
-      "Trace the public manifest request, platform and version checks, and browser handoff. Check the Mac helper entitlements and the Electron renderer network boundary.",
-      "Check the packaged smoke results for the extracted Ubuntu x64 ZIP, the macOS signing and notarization results, and the published SHA-256 for each exact download."
+      "Inspect the signed app and Linux launcher. Which Internet socket operations did the packaged OS probes actually deny? What remains available to local IPC and to a separate browser?",
+      "Trace privacy-sensitive values through preview, encrypted recipient package, private correspondence table, lock, and advanced plaintext export. Check the exact source against the distributed ZIP checksums."
     ]
   },
   "reviews": {
@@ -144,6 +137,22 @@
         "Trace what startup discovery reads before the user selects sources. Check which locations each platform offers and how the app limits the subsequent import to selected sources.",
         "Trace the public manifest request, platform and version checks, and browser handoff. Check the Mac helper entitlements and the Electron renderer network boundary.",
         "Check the packaged smoke results for the extracted Ubuntu x64 ZIP, the macOS signing and notarization results, and the published SHA-256 for each exact download."
+      ]
+    },
+    "0.5.0": {
+      "repository": "https://github.com/xvautier/bymyself-ai",
+      "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.5.0",
+      "comparison": "https://github.com/xvautier/bymyself-ai/compare/af89020b62740df450c6a3d3cb96d53475fce102...caa089ca055afd23c3837736a4a392a1c2002d13",
+      "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/af89020b62740df450c6a3d3cb96d53475fce102",
+      "toRevision": "https://github.com/xvautier/bymyself-ai/tree/caa089ca055afd23c3837736a4a392a1c2002d13",
+      "version": "0.5.0",
+      "summary": [
+        "The installed app has no startup update request, release helper, donation link or browser handoff to a website. Use the public website yourself to review releases.",
+        "Share a local encrypted package with its own passphrase. Optional consistent aliases keep their correspondence table inside your encrypted owner vault. Review the exact listing and records before export."
+      ],
+      "reviewQuestions": [
+        "Inspect the signed app and Linux launcher. Which Internet socket operations did the packaged OS probes actually deny? What remains available to local IPC and to a separate browser?",
+        "Trace privacy-sensitive values through preview, encrypted recipient package, private correspondence table, lock, and advanced plaintext export. Check the exact source against the distributed ZIP checksums."
       ]
     }
   }

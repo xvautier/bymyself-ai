@@ -11,7 +11,7 @@
     },
     linux: {
       system: "Ubuntu 24.04 x64",
-      launch: "Extract the ZIP and follow the launch instructions in the guide. Requires a graphical desktop and Chromium sandbox support. Some Ubuntu systems may need an AppArmor profile."
+      launch: "Extract the ZIP and run ./bymyself in a graphical session. Requires Python 3, libseccomp and Chromium sandbox support. Some systems need a scoped AppArmor profile."
     }
   };
   const versions = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
@@ -44,6 +44,10 @@
   const selectedInstallGuide = document.getElementById("selected-install-guide");
   const selectedChecksum = document.getElementById("selected-checksum");
   const releaseButton = document.getElementById("approved-download");
+  const downloadNote = document.getElementById("download-note");
+  const archivedNotice = document.getElementById("review-archive");
+  const archiveMessage = document.getElementById("review-availability");
+  const archivedNotes = document.getElementById("archived-notes");
   const downloadStatus = document.getElementById("download-status");
   const declineButton = document.getElementById("decline-download");
   const primaryDownload = document.getElementById("primary-download");
@@ -93,6 +97,9 @@
     primaryDownload.href = downloadReviewLink(download.platform, download.review.version);
     primaryDownload.hidden = false;
     osChoiceLabel.textContent = "Choose another OS";
+    downloadNote.textContent = download.platform === "macos"
+      ? "Limited beta for Apple Silicon · macOS 14 or later."
+      : "Ubuntu 24.04 x64 · Launch from the extracted folder.";
   }
 
   function githubUrl(value) {
@@ -258,7 +265,7 @@
       } else if (download.desktop) {
         selectedInstall.textContent = download.desktop.system + ". " + download.desktop.launch;
       } else if (download.platform === "macos") {
-        selectedInstall.textContent = "Requires macOS 14 or later. Open the ZIP to get the app.";
+        selectedInstall.textContent = "Limited beta for Apple Silicon on macOS 14 or later. The Intel slice ran under Rosetta. Testing on a physical Intel Mac is pending.";
       }
       selectedInstall.hidden = !selectedInstall.textContent;
       releaseButton.textContent = "Download for " + names[download.platform];
@@ -290,7 +297,8 @@
     const versionRoute = /^#review-([\d.]+)$/.exec(fragment);
     const download = platformRoute ? downloads.get(platformRoute[1]) : null;
     const exactDownload = download && download.review.version === platformRoute[2] ? download : null;
-    const exactReview = exactDownload ? exactDownload.review : versionRoute && reviews.get(versionRoute[1]);
+    const requestedVersion = platformRoute?.[2] || versionRoute?.[1];
+    const exactReview = requestedVersion && reviews.get(requestedVersion);
     let tab = tabs.find(({ tab }) => tab.hash === fragment)?.name ?? "download";
     if (platformRoute || versionRoute) tab = "review";
     else if (principleHashes.has(fragment)) tab = "principles";
@@ -299,7 +307,22 @@
       setPrimaryDownload(exactDownload);
       osChoices.open = false;
     }
-    renderReview(exactReview || defaultReview, exactDownload);
+    renderReview(requestedVersion ? exactReview : defaultReview, exactDownload);
+    const archivedPlatform = platformRoute && !exactDownload;
+    const unknownVersion = requestedVersion && !exactReview;
+    archivedNotice.hidden = !(defaultReview && (archivedPlatform || unknownVersion));
+    if (!archivedNotice.hidden) {
+      if (!exactReview) {
+        archiveMessage.textContent = "This version is absent from the published release history.";
+      } else if (exactReview.version === defaultReview.version) {
+        archiveMessage.textContent = "There is no verified " + names[platformRoute[1]] + " download for this release.";
+      } else {
+        archiveMessage.textContent = "This is the historical review for " + names[platformRoute[1]] + " " + requestedVersion
+          + ". This version is no longer offered on the download page and retains its original network behavior.";
+      }
+      archivedNotes.hidden = !exactReview;
+      setLinkDestination(archivedNotes, exactReview?.releaseNotes.href);
+    }
     showPanel(tab);
     if (shownFragment !== fragment) {
       siteContent.scrollTop = 0;
@@ -391,7 +414,13 @@
       const entry = manifest.platforms?.[platform];
       const status = row.querySelector("[data-platform-status]");
       const action = row.querySelector("[data-platform-action]");
-      if (!["available", "ready"].includes(entry?.status)) continue;
+      if (platform === "windows") {
+        row.hidden = false;
+        status.textContent = "Paused · OS network isolation pending";
+        continue;
+      }
+      if (defaultReview?.version !== "0.5.0" || entry?.version !== defaultReview.version ||
+          !["available", "ready"].includes(entry.status) || entry.distribution === "portable") continue;
       const review = reviews.get(entry.version);
       const url = review && artifactUrl(entry.url, review);
       const desktop = entry.distribution === "desktop" ? desktopPlatforms[platform] : null;
@@ -400,7 +429,7 @@
       const offer = { platform, review, url, sha256: entry.sha256, distribution: entry.distribution, desktop };
       downloads.set(platform, offer);
       status.textContent = "v" + review.version;
-      if (entry.distribution === "portable") status.textContent += " · portable browser app";
+      if (platform === "macos") status.textContent += " · Apple Silicon beta";
       if (desktop) status.textContent += " · " + desktop.system;
       action.addEventListener("click", () => {
         setPrimaryDownload(offer);
@@ -411,11 +440,23 @@
     }
     platformList.hidden = downloads.size === 0;
     platformFallback.hidden = downloads.size > 0;
-    const recommendation = downloads.get(detectDesktopOS(navigator));
+    const detected = detectDesktopOS(navigator);
+    const recommendation = downloads.get(detected);
     if (recommendation) {
       setPrimaryDownload(recommendation);
     } else {
-      osChoices.open = true;
+      primaryDownload.hidden = true;
+      primaryDownload.removeAttribute("href");
+      if (detected === "windows") {
+        downloadNote.textContent = "Windows downloads are paused while OS network isolation is verified.";
+        osChoiceLabel.textContent = "View desktop platforms";
+        osChoices.open = false;
+      } else {
+        downloadNote.textContent = detected
+          ? "There is no verified download for this platform in the current release."
+          : "Choose the computer on which you will use the app.";
+        osChoices.open = true;
+      }
     }
     routeSite();
   }

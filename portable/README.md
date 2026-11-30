@@ -23,7 +23,7 @@ Open **Projects** to create or edit a name and description. Choose **Tag and Mat
 
 Use **Prepare to share** to draft a listing for one-time bids, monthly access, or a question. Choose the exact records and edit their text after common identifier replacement. Review the public preview and the edited text before saving `listing.json` and `data.json` separately. The listing is the public-facing draft. The reviewed records are for people you approve. You can offer later updates and review each new version yourself. The browser saves these drafts as plain JSON on your device.
 
-The saved `index.html` uses the same vault format as the native Mac app and earlier Coompose releases. It contains a standalone offline reader. Open it directly to browse, or reopen it in bymyself.ai portable to import more. Select files again to grant the portable app read access.
+The saved `index.html` uses the same AES-256-GCM and Argon2id vault format as the desktop apps. It contains a standalone offline reader that opens in a current browser with Web Crypto and WebAssembly. Older vaults open with their existing passphrase and upgrade when you choose **Save encrypted vault**. Keep a protected copy of the original file if you need to reopen it in an earlier version. To import more, open the vault in bymyself.ai portable and select the files you want to grant access to.
 
 ## Privacy and release checks
 

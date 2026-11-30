@@ -885,14 +885,16 @@
       const opened = mode === "create" ? await vaultCore.newVault(passphrase) :
         await vaultCore.openVault(mode === "resume" ? lockedDraft : await file.text(), passphrase);
       passphrase = "";
-      const encrypted = await vaultCore.sealVault(opened.data, opened.key, opened.salt, reader);
+      const { data, key, salt, encryptionUpgradePending } = opened;
+      const encrypted = await vaultCore.sealVault(data, key, salt, reader);
       if (attempt !== generation) return;
-      session = { ...opened, encrypted };
+      session = { data, key, salt, encrypted };
       lockedDraft = null;
       byId("gate").hidden = true;
       byId("workspace").hidden = false;
       byId("lock").hidden = false;
-      status(mode === "create" ? "Vault created. Save it when you’re ready." : "Vault unlocked.");
+      const unlocked = encryptionUpgradePending ? "Vault unlocked. Save the encrypted vault to upgrade its encryption." : "Vault unlocked.";
+      status(mode === "create" ? "Vault created. Save it when you’re ready." : unlocked);
       renderLibrary();
       byId("workspace-title").focus();
     } catch (error) {

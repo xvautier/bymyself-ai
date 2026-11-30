@@ -81,9 +81,9 @@ Use **All conversations** in the evidence panel to search your vault and add mis
 
 ## Privacy
 
-bymyself.ai stores its dataset and preferences in `index.html` inside its user-only Application Support folder. The file contains the encrypted records and the offline reader. Use **Show Vault Folder** to locate it. The vault uses AES-256-GCM with a per-vault salt and PBKDF2-SHA-256 (600,000 rounds). The app has no passphrase recovery service.
+bymyself.ai stores its dataset and preferences in `index.html` inside its user-only Application Support folder. The file contains the encrypted records and the offline reader. Use **Show Vault Folder** to locate it. New vaults use AES-256-GCM and derive their key from your passphrase with Argon2id using 64 MiB of memory, three passes, four lanes, and a random per-vault salt. Each save uses a fresh random nonce. The app has no passphrase recovery service. [Argon2id parameters](https://www.rfc-editor.org/rfc/rfc9106#section-4)
 
-If you used the app under its previous name, open bymyself.ai and use your existing passphrase. The macOS app keeps its existing vault location and encryption format.
+Older vaults stay in their existing location and unlock with their existing passphrase. Unlocking leaves the file untouched. The next successful save upgrades it to the new format using a fresh salt. On macOS, changes such as importing records or saving settings write to the vault automatically. Reopening the upgraded file requires a version that supports the new format. If you need to go back to an older version, keep a protected copy of the original file before saving changes. That copy retains the previous encryption settings.
 
 The signed app uses the macOS App Sandbox without incoming or outgoing network entitlements. It has no accounts, analytics, background collection, or cloud service. The coffee button is the only external web link. In an unlocked vault, it asks before opening the configured Ko-fi or Buy Me a Coffee creator page in your browser. Continuing hides the button for one calendar month. The date is stored in your encrypted vault.
 

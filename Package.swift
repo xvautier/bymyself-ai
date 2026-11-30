@@ -8,7 +8,8 @@ let package = Package(
         .executable(name: "BYMYSELF", targets: ["BYMYSELFApp"])
     ],
     targets: [
-        .target(name: "BYMYSELFCore", resources: [.process("Resources")]),
+        .target(name: "CVaultArgon2", exclude: ["README.md", "Monocypher/LICENCE.md"]),
+        .target(name: "BYMYSELFCore", dependencies: ["CVaultArgon2"], resources: [.process("Resources")]),
         .executableTarget(name: "BYMYSELFApp", dependencies: ["BYMYSELFCore"]),
         .testTarget(name: "BYMYSELFCoreTests", dependencies: ["BYMYSELFCore"])
     ]

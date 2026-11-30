@@ -174,7 +174,7 @@ function configureSession(localSession) {
   localSession.setSpellCheckerEnabled(false);
 }
 
-async function runPageVerification() {
+async function runPageVerification(passphrase, savedVault) {
   const byId = id => document.getElementById(id);
   const waitFor = async (predicate, description) => {
     const timeout = Date.now() + 15_000;
@@ -194,7 +194,26 @@ async function runPageVerification() {
   if (!networkBlocked) throw new Error("The local desktop page could reach the network.");
 
   await waitFor(() => !byId("authenticate").hidden, "the local vault form");
-  byId("passphrase").value = byId("confirm").value = "bymyself desktop smoke fixture only";
+  if (savedVault) {
+    byId("action").value = "open";
+    byId("action").dispatchEvent(new Event("change"));
+    const files = new DataTransfer();
+    files.items.add(new File([savedVault], "index.html", { type: "text/html" }));
+    byId("vault-file").files = files.files;
+    byId("passphrase").value = passphrase;
+    byId("authenticate").requestSubmit();
+    await waitFor(() => !byId("workspace").hidden, "opening the saved v2 vault");
+    if (!byId("results").textContent.includes("Synthetic desktop fixture.")) {
+      throw new Error("The reopened vault lost the synthetic transcript.");
+    }
+    byId("inference-log-tab").click();
+    if (!byId("inference-log-entries").textContent.includes("Engineering")) {
+      throw new Error("The reopened vault lost its local inference log.");
+    }
+    return;
+  }
+
+  byId("passphrase").value = byId("confirm").value = passphrase;
   byId("authenticate").requestSubmit();
   await waitFor(() => !byId("workspace").hidden && !byId("import").disabled, "fresh vault creation");
   byId("local-inference-tab").click();
@@ -238,8 +257,10 @@ async function runPageVerification() {
 }
 
 async function verifyWindow(window, download) {
+  const passphrase = "bymyself desktop smoke fixture only";
   let timeout;
-  const result = await window.webContents.executeJavaScript(`(${runPageVerification.toString()})()`, true);
+  const verification = `(${runPageVerification.toString()})`;
+  const result = await window.webContents.executeJavaScript(`${verification}(${JSON.stringify(passphrase)})`, true);
   try {
     const completion = await Promise.race([
       download,
@@ -252,13 +273,17 @@ async function verifyWindow(window, download) {
     clearTimeout(timeout);
   }
   const savedVault = fs.readFileSync(path.join(verificationFolder, vaultFilename), "utf8");
-  if (!savedVault.includes("vault-payload") || savedVault.includes("Synthetic desktop fixture.")) {
-    throw new Error("The local export did not contain an encrypted vault.");
+  const payload = /<template id="vault-payload">([^<]+)<\/template>/.exec(savedVault);
+  if (!payload || JSON.parse(payload[1]).version !== 2 || savedVault.includes("Synthetic desktop fixture.") ||
+      savedVault.includes(passphrase)) {
+    throw new Error("The local export must contain an encrypted v2 vault.");
   }
   if (!savedVault.includes("<title>bymyself.ai · Your Professional Dataset</title>")) {
     throw new Error("The exported vault reader must display the lowercase product name.");
   }
-  return { ...result, encryptedExport: true, brandingVerified: true };
+  await window.loadFile(page);
+  await window.webContents.executeJavaScript(`${verification}(${JSON.stringify(passphrase)}, ${JSON.stringify(savedVault)})`, true);
+  return { ...result, encryptedExport: true, vaultEncryptionV2: true, brandingVerified: true };
 }
 
 async function verifyDonation(window) {

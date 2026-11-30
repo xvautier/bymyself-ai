@@ -3,8 +3,10 @@
 const vaultCore = (() => {
   const encode = new TextEncoder();
   const decode = new TextDecoder("utf-8", { fatal: true });
-  // Preserve the original authenticated encryption format so earlier vaults still open.
-  const context = encode.encode("Coompose vault format 1");
+  const legacyVersion = 1;
+  const currentVersion = 2;
+  const legacyContext = encode.encode("Coompose vault format 1");
+  const context = encode.encode("bymyself.ai vault format 2 | AES-256-GCM | Argon2id v=19,m=65536,t=3,p=4");
   const openSlot = '<template id="vault-payload">';
   const closeSlot = "</template>";
   const slot = openSlot + closeSlot;
@@ -39,14 +41,23 @@ const vaultCore = (() => {
     return Uint8Array.from(atob(value), byte => byte.charCodeAt(0));
   }
 
-  async function keyFor(passphrase, salt) {
+  async function keyFor(passphrase, salt, version) {
     const bytes = encode.encode(passphrase);
     try {
-      const material = await crypto.subtle.importKey("raw", bytes, "PBKDF2", false, ["deriveKey"]);
-      return await crypto.subtle.deriveKey(
-        { name: "PBKDF2", salt, iterations: 600000, hash: "SHA-256" },
-        material, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"],
-      );
+      if (version === legacyVersion) {
+        const material = await crypto.subtle.importKey("raw", bytes, "PBKDF2", false, ["deriveKey"]);
+        return await crypto.subtle.deriveKey(
+          { name: "PBKDF2", salt, iterations: 600000, hash: "SHA-256" },
+          material, { name: "AES-GCM", length: 256 }, false, ["decrypt"],
+        );
+      }
+      const rawKey = await vaultArgon2id(bytes, salt);
+      try {
+        if (rawKey.length !== 32) throw new Error("Vault encryption is unavailable.");
+        return await crypto.subtle.importKey("raw", rawKey, "AES-GCM", false, ["encrypt", "decrypt"]);
+      } finally {
+        rawKey.fill(0);
+      }
     } finally {
       bytes.fill(0);
     }
@@ -69,9 +80,13 @@ const vaultCore = (() => {
     return dataset;
   }
 
-  async function newVault(passphrase) {
+  async function newCredentials(passphrase) {
     const salt = crypto.getRandomValues(new Uint8Array(16));
-    return { key: await keyFor(passphrase, salt), salt, data: blank() };
+    return { key: await keyFor(passphrase, salt, currentVersion), salt };
+  }
+
+  async function newVault(passphrase) {
+    return { ...(await newCredentials(passphrase)), data: blank() };
   }
 
   async function openVault(document, passphrase) {
@@ -86,22 +101,29 @@ const vaultCore = (() => {
     } catch {
       throw new Error("The encrypted vault data is invalid.");
     }
-    if (envelope.version !== 1 || salt.length !== 16 || box.length < 28) throw new Error("Unsupported bymyself.ai vault format.");
-    const key = await keyFor(passphrase, salt);
+    const version = envelope.version;
+    const legacy = version === legacyVersion;
+    if ((!legacy && version !== currentVersion) || salt.length !== 16 || box.length < 28) {
+      throw new Error("Unsupported bymyself.ai vault format.");
+    }
+    const key = await keyFor(passphrase, salt, version);
     let plaintext;
     try {
       plaintext = new Uint8Array(await crypto.subtle.decrypt(
-        { name: "AES-GCM", iv: box.subarray(0, 12), additionalData: context },
+        { name: "AES-GCM", iv: box.subarray(0, 12), additionalData: legacy ? legacyContext : context },
         key, box.subarray(12),
       ));
     } catch {
       throw new Error("The passphrase is incorrect or the vault is damaged.");
     }
+    let data;
     try {
-      return { key, salt, data: validate(JSON.parse(decode.decode(plaintext))) };
+      data = validate(JSON.parse(decode.decode(plaintext)));
     } finally {
       plaintext.fill(0);
     }
+    if (legacy) return { ...(await newCredentials(passphrase)), data, encryptionUpgradePending: true };
+    return { key, salt, data };
   }
 
   async function sealVault(data, key, salt, reader) {
@@ -119,7 +141,7 @@ const vaultCore = (() => {
       const box = new Uint8Array(nonce.length + sealed.length);
       box.set(nonce);
       box.set(sealed, nonce.length);
-      const envelope = { version: 1, salt: base64(salt), box: base64(box) };
+      const envelope = { version: currentVersion, salt: base64(salt), box: base64(box) };
       return reader.replace(slot, openSlot + JSON.stringify(envelope) + closeSlot);
     } finally {
       plaintext.fill(0);

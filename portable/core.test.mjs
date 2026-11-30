@@ -9,12 +9,16 @@ import vm from "node:vm";
 import test from "node:test";
 
 const file = name => new URL(name, import.meta.url);
-const reader = readFileSync(file("../Sources/BYMYSELFCore/Resources/Vault.html"), "utf8");
+const resource = name => new URL(name, file("../Sources/BYMYSELFCore/Resources/"));
+const reader = readFileSync(resource("Vault.html"), "utf8");
+const argon2 = readFileSync(resource("VaultKDF.js"), "utf8").replace(
+  "{{ARGON2_WASM}}", readFileSync(resource("VaultKDF.wasm")).toString("base64"),
+);
 const core = vm.runInNewContext(
-  readFileSync(file("core.js"), "utf8") + "\nvaultCore;",
+  argon2 + "\n" + readFileSync(file("core.js"), "utf8") + "\nvaultCore;",
   { TextEncoder, TextDecoder, Uint8Array, crypto: webcrypto, atob, btoa },
 );
-const corpus = readFileSync(file("../Sources/BYMYSELFCore/Resources/LocalTagger.json")).toString("base64");
+const corpus = readFileSync(resource("LocalTagger.json")).toString("base64");
 const inference = vm.runInNewContext(
   readFileSync(file("inference.js"), "utf8").replace("{{TAGGER_MODEL}}", corpus) + "\nlocalInference;",
   { TextEncoder, vaultCore: core },
@@ -23,8 +27,9 @@ const normalized = value => JSON.parse(JSON.stringify(value));
 const lines = (...records) => records.map(record => JSON.stringify(record)).join("\n");
 const passphrase = "example données 🔐";
 const sourceID = "3bd31578-a5b3-4c6a-91a0-97b92e3e705a";
+const payload = document => JSON.parse(/<template id="vault-payload">([^<]*)<\/template>/.exec(document)[1]);
 
-test("encrypts the native v1 vault layout and rejects wrong passwords and tampering", async () => {
+test("encrypts the native v2 vault layout and rejects wrong passwords and tampering", async () => {
   const { key, salt, data } = await core.newVault(passphrase);
   assert.equal(data.localInferenceEnabled, undefined);
   data.localInferenceEnabled = true;
@@ -45,6 +50,9 @@ test("encrypts the native v1 vault layout and rejects wrong passwords and tamper
   data.records.push({ id: "fixture", sourceID, sourceName: "Fixture", relativePath: "sample.txt", role: "transcript",
     text: '<img src="https://example.invalid/private">', timestamp: 1700000000125 });
   const document = await core.sealVault(data, key, salt, reader);
+  assert.equal(payload(document).version, 2);
+  assert.equal(key.algorithm.length, 256);
+  assert.equal(key.extractable, false);
   assert.ok(!document.includes(data.records[0].text));
   assert.ok(!document.includes(passphrase));
   assert.ok(document.includes("bymyself.ai · Your Professional Dataset"));
@@ -53,9 +61,32 @@ test("encrypts the native v1 vault layout and rejects wrong passwords and tamper
   await assert.rejects(core.openVault(document, "a definitely wrong passphrase"), /passphrase is incorrect/);
   const tampered = document.replace(/("box":")([a-zA-Z0-9+/])/, (_, prefix, value) => prefix + (value === "A" ? "B" : "A"));
   await assert.rejects(core.openVault(tampered, passphrase), /passphrase is incorrect/);
+  await assert.rejects(core.openVault(document.replace('"version":2', '"version":1'), passphrase), /passphrase is incorrect/);
+  await assert.rejects(core.openVault(document.replace('"version":2', '"version":3'), passphrase), /Unsupported bymyself.ai vault format/);
   const resaved = await core.sealVault(copy.data, copy.key, copy.salt, reader);
-  assert.notEqual(resaved, document);
+  assert.notDeepEqual(core.fromBase64(payload(resaved).box).slice(0, 12), core.fromBase64(payload(document).box).slice(0, 12));
   assert.deepEqual(normalized((await core.openVault(resaved, passphrase)).data), normalized(data));
+});
+
+test("opens an independent Argon2id and AES-256-GCM interoperability fixture", async () => {
+  const document = '<template id="vault-payload">{"version":2,"salt":"AAECAwQFBgcICQoLDA0ODw==","box":"KCkqKywtLi8wMTIzHtWciuhKqD1XwGJakznkJjTENiCyMC9VEYtJE0f6o/S7tIucB/CkfUag0Sj2NjpBcvLpYsXFvcOSV8+ezaI3jHuvGNsF"}</template>';
+  const opened = await core.openVault(document, passphrase);
+  assert.deepEqual(normalized(opened.data), { sources: [], records: [], coverWhenInactive: false });
+});
+
+test("opens a legacy vault and upgrades it with a fresh salt on the next save", async () => {
+  const document = '<template id="vault-payload">{"version":1,"salt":"AAECAwQFBgcICQoLDA0ODw==","box":"KCkqKywtLi8wMTIz1n5XKrGu/fGkH95mVZoe0Nz+Xx2saiB/rJRoYSXg+sK3UwkZwvxU0tmGrVhgWu7/pS59duj/e98oe/06twlSc1qGSfLi"}</template>';
+  const legacyPassphrase = "Legacy fixture passphrase";
+  await assert.rejects(core.openVault(document, "a definitely wrong passphrase"), /passphrase is incorrect/);
+  const opened = await core.openVault(document, legacyPassphrase);
+  assert.equal(opened.encryptionUpgradePending, true);
+  assert.deepEqual(normalized(opened.data), { sources: [], records: [], coverWhenInactive: false });
+  const upgraded = await core.sealVault(opened.data, opened.key, opened.salt, reader);
+  assert.equal(payload(upgraded).version, 2);
+  assert.notEqual(payload(upgraded).salt, payload(document).salt);
+  const reopened = await core.openVault(upgraded, legacyPassphrase);
+  assert.equal(reopened.encryptionUpgradePending, undefined);
+  assert.deepEqual(normalized(reopened.data), normalized(opened.data));
 });
 
 test("the same bundled classifier tags local topics and builds a bounded graph snapshot", () => {
@@ -538,14 +569,23 @@ test("builds a reproducible, closed single-file app with verified CSP hashes", (
     const plist = readFileSync(file("../packaging/Info.plist"), "utf8");
     const version = /<key>CFBundleShortVersionString<\/key>\s*<string>([0-9.]+)<\/string>/.exec(plist)[1];
     assert.ok(app.includes('<small id="version">Version ' + version + "</small>"));
-    for (const resource of ["style", "script"]) {
-      const embedded = new RegExp("<" + resource + ">([\\s\\S]*?)</" + resource + ">").exec(app);
-      const digest = createHash("sha256").update(embedded[1], "utf8").digest("base64");
-      assert.ok(app.includes(resource + "-src 'sha256-" + digest + "'"));
+    const embeddedReader = /const reader = vaultCore\.decode\.decode\(vaultCore\.fromBase64\("([A-Za-z0-9+/=]+)"\)\)/.exec(app);
+    const savedReader = Buffer.from(embeddedReader[1], "base64").toString("utf8");
+    const wasm = readFileSync(resource("VaultKDF.wasm")).toString("base64");
+    for (const document of [app, savedReader]) {
+      for (const tag of ["style", "script"]) {
+        const embedded = new RegExp("<" + tag + ">([\\s\\S]*?)</" + tag + ">").exec(document);
+        const digest = createHash("sha256").update(embedded[1], "utf8").digest("base64");
+        const policy = new RegExp(`${tag}-src ([^;\"]+)`).exec(document)[1];
+        assert.ok(policy.split(" ").includes(`'sha256-${digest}'`));
+      }
+      assert.match(document, /script-src [^;"]*'wasm-unsafe-eval'/);
+      assert.ok(document.includes(wasm));
+      assert.ok(!document.includes("'unsafe-eval'"));
+      assert.equal(/<(?:script|iframe|img|link)[^>]+(?:src|href)=/i.test(document), false);
     }
     assert.ok(app.includes("default-src 'none'; connect-src 'none'"));
     assert.ok(app.includes('location.protocol !== "file:"'));
-    assert.equal(/<(?:script|iframe|img|link)[^>]+(?:src|href)=/i.test(app), false);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

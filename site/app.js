@@ -43,7 +43,6 @@
   const selectedInstall = document.getElementById("selected-install");
   const selectedInstallGuide = document.getElementById("selected-install-guide");
   const selectedChecksum = document.getElementById("selected-checksum");
-  const optIn = document.getElementById("download-opt-in");
   const releaseButton = document.getElementById("approved-download");
   const downloadStatus = document.getElementById("download-status");
   const declineButton = document.getElementById("decline-download");
@@ -185,13 +184,6 @@
     }
   }
 
-  function setApprovedDownload(download) {
-    setLinkDestination(releaseButton, download?.url);
-    releaseButton.toggleAttribute("download", Boolean(download) && releaseButton.origin === location.origin);
-    releaseButton.setAttribute("aria-disabled", String(!download));
-    downloadStatus.textContent = "";
-  }
-
   function buildPrompt(review) {
     const evidence = [
       "Project repository " + review.repository.href,
@@ -256,8 +248,9 @@
       }
     }
     if (declineButton) declineButton.hidden = !download;
-    optIn.checked = false;
-    setApprovedDownload(null);
+    setLinkDestination(releaseButton, download?.url);
+    releaseButton.toggleAttribute("download", Boolean(download) && releaseButton.origin === location.origin);
+    downloadStatus.textContent = "";
     if (download) {
       selectedDownload.textContent = names[download.platform] + " · " + productName + " " + review.version;
       if (download.distribution === "portable") {
@@ -426,10 +419,6 @@
     }
     routeSite();
   }
-
-  optIn.addEventListener("change", () => {
-    setApprovedDownload(optIn.checked ? selection : null);
-  });
 
   releaseButton.addEventListener("click", () => {
     if (releaseButton.hasAttribute("href")) {

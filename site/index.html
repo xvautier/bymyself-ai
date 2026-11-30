@@ -40,7 +40,7 @@
         </div>
         <div class="download-controls" id="download">
           <a class="button download-button" id="primary-download" aria-describedby="download-note" hidden>Download</a>
-          <p class="download-note" id="download-note">Review the release before you opt in.</p>
+          <p class="download-note" id="download-note">Review the release before downloading.</p>
           <div class="download-options">
             <details class="platform-chooser" id="os-choices">
               <summary id="os-choice-label">Choose your operating system</summary>
@@ -82,12 +82,8 @@
                 <p id="selected-download"></p>
                 <a class="change-platform" href="#os-choices">Choose another OS</a>
               </div>
-              <label class="consent-label">
-                <input type="checkbox" id="download-opt-in">
-                <span>I choose to download this version.</span>
-              </label>
               <div class="consent-actions">
-                <a class="button copy-button" id="approved-download" role="link" aria-disabled="true">Download</a>
+                <a class="button copy-button" id="approved-download">Download</a>
                 <button class="button consent-decline" id="decline-download" type="button">Keep my version</button>
               </div>
               <p class="download-status" id="download-status" role="status"></p>

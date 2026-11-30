@@ -107,7 +107,7 @@ PRE_UPDATE_PUBLIC_SOURCE = {
     "site/app.js",
     "site/releases.json",
 }
-PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
+RELEASE_040_PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
     "Sources/BYMYSELFApp/AppUpdateModel.swift",
     "Sources/BYMYSELFCore/LocalSourceDiscovery.swift",
     "Sources/BYMYSELFReleaseCheck/ReleaseCheckService.swift",
@@ -121,6 +121,15 @@ PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
     "packaging/ReleaseCheck-Info.plist",
     "packaging/ReleaseCheck.entitlements",
 }
+PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
+    "Sources/BYMYSELFCore/LocalSourceDiscovery.swift",
+    "desktop/linux-offline.py",
+    "Sources/BYMYSELFApp/OfflineBoundary.swift",
+    "desktop/ai-histories.cjs",
+    "desktop/ai-histories.test.cjs",
+    "docs/releases/0.4.0.json",
+}
+
 
 
 def checked_file(path, repo=None):
@@ -157,8 +166,11 @@ def verify_source(blob, *, allow_legacy=False):
     entries = archive_entries(blob)
     files = {entry.filename for entry in entries if not entry.is_dir()}
     permitted = {f"{SOURCE_ROOT}/{name}" for name in PUBLIC_SOURCE}
-    if allow_legacy and files == {f"{SOURCE_ROOT}/{name}" for name in PRE_UPDATE_PUBLIC_SOURCE}:
-        permitted = files
+    if allow_legacy:
+        for layout in (PRE_UPDATE_PUBLIC_SOURCE, RELEASE_040_PUBLIC_SOURCE):
+            if files == {f"{SOURCE_ROOT}/{name}" for name in layout}:
+                permitted = files
+                break
     folders = {entry.filename.rstrip("/") for entry in entries if entry.is_dir()}
     parents = {str(parent) for name in permitted for parent in PurePosixPath(name).parents}
     if files != permitted or not folders <= parents:
@@ -253,7 +265,7 @@ def release_assets(directory, repo):
             elif name == PORTABLE_ZIP:
                 verify_portable(blob)
             else:
-                verify_source(blob)
+                verify_source(blob, allow_legacy=tuple(map(int, version.split("."))) <= (0, 4, 0))
             files[f"/releases/{version}/{name}"] = blob
             files[f"/releases/{version}/{name}.sha256"] = f"{hashlib.sha256(blob).hexdigest()}  {name}\n".encode("ascii")
     if not files:

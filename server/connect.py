@@ -382,7 +382,7 @@ def main(argv=None):
             mode.add_argument("--file", required=True, type=Path, help="Append-only UTF-8 JSON Lines file.")
         else:
             mode.add_argument("--url", required=True, help="Direct public HTTPS RSS or Atom URL.")
-        mode.add_argument("--state-dir", type=Path, default=Path.home() / ".bymyself-connect",
+        mode.add_argument("--state-dir", type=Path, default=Path("~/.bymyself-connect"),
                           help="Private checkpoint and feed spool directory (default ~/.bymyself-connect).")
         mode.add_argument("--source", required=True, type=uuid.UUID, help="Registered source UUID.")
         mode.add_argument("--server", default="http://127.0.0.1:8765", help="Server on this machine.")
@@ -390,6 +390,10 @@ def main(argv=None):
         mode.add_argument("--once", action="store_true", help="Process the current input and exit.")
         mode.add_argument("--interval", type=int, default=5 if name == "jsonl" else 300, help="Seconds between polls.")
     args = parser.parse_args(argv)
+    try:
+        state_dir = args.state_dir.expanduser()
+    except RuntimeError:
+        parser.error("This account needs an explicit absolute --state-dir.")
     try:
         if not 1 <= args.interval <= 86400:
             raise ConnectorError("--interval must be between 1 and 86400 seconds.")
@@ -399,7 +403,7 @@ def main(argv=None):
         def send(event):
             send_event(endpoint, source, token, event)
         location = str(args.file.absolute()) if args.mode == "jsonl" else args.url
-        with closing(open_state(args.state_dir, [endpoint, source, args.mode, location])) as state:
+        with closing(open_state(state_dir, [endpoint, source, args.mode, location])) as state:
             retry = 1
             while True:
                 try:

@@ -314,7 +314,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-dir", type=Path, default=Path.home()/".bymyself-server", help="dedicated owner-only directory")
+    parser.add_argument("--data-dir", type=Path, default=Path("~/.bymyself-server"), help="dedicated owner-only directory (default ~/.bymyself-server)")
     parser.add_argument("--port", type=int, default=8765, help="loopback port (default 8765)")
     parser.add_argument("--origin", help="external HTTPS origin when using a TLS reverse proxy")
     parser.add_argument("--rotate-owner-token", action="store_true", help="replace the owner credential, revoke owner sessions, and exit")
@@ -322,11 +322,15 @@ def main():
     if not 1 <= args.port <= 65535:
         parser.error("Use a port from 1 to 65535.")
     try:
+        data_dir = args.data_dir.expanduser()
+    except RuntimeError:
+        parser.error("This account needs an explicit absolute --data-dir.")
+    try:
         if args.origin:
             canonical_origin(args.origin)
-        if args.rotate_owner_token and not (args.data_dir.expanduser() / "context.sqlite3").is_file():
+        if args.rotate_owner_token and not (data_dir / "context.sqlite3").is_file():
             parser.error("Choose an existing Server data directory for credential rotation.")
-        db = store.Database(args.data_dir, rotate_owner=args.rotate_owner_token)
+        db = store.Database(data_dir, rotate_owner=args.rotate_owner_token)
         print(f"Owner access credential: {db.owner_file}", flush=True)
         if args.rotate_owner_token:
             print("Owner credential replaced and existing owner sessions revoked.")

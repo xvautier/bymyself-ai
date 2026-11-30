@@ -1,0 +1,33 @@
+name: Verify the native Mac network boundary
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['Sources/**', 'Tests/**', 'Package.swift', 'packaging/**', 'scripts/build-app', 'scripts/verify-app', '.github/workflows/native-macos.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify local build, import, sharing and isolated sockets
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          swift test
+          scripts/build-app
+          scripts/verify-app
+          dist/bymyself.ai.app/Contents/MacOS/bymyself --verify-offline-boundary

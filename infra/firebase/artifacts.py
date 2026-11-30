@@ -126,6 +126,7 @@ PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
     "SECURITY.md",
     ".github/dependabot.yml",
     ".github/workflows/runtime-advisories.yml",
+    ".github/workflows/native-macos.yml",
     "docs/threat-model.md",
     "scripts/release-inventory",
     "docs/releases/0.5.0.json",

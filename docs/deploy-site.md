@@ -40,7 +40,7 @@ release_dir="/opt/coompose-releases/$release"
 work=$(mktemp -d)
 archive="$work/$release.tar.gz"
 files=(.dockerignore Dockerfile Caddyfile Caddyfile.site compose.yaml
-       scripts/deploy-site.sh infra/edge/Caddyfile.legacy site/index.html site/styles.css site/icon.png
+       scripts/deploy-site.sh infra/edge/Caddyfile.legacy site/index.html site/trust.html site/styles.css site/icon.png
        site/app.js site/releases.json)
 context="$work/context"
 mkdir -p "$context/site/source"
@@ -80,10 +80,10 @@ gcloud compute ssh "$vm" "${gcp[@]}" --tunnel-through-iap \
 Expect a healthy upstream serving the exact staged files and the same Caddy instance. The activation checks also exercise HTTPS using the VM’s Caddy listener and confirm the `www` redirect. Then verify the public endpoints from the initiating machine.
 
 ```bash
-for file in index.html styles.css icon.png app.js releases.json \
+for file in index.html trust.html styles.css icon.png app.js releases.json \
   source/BYMYSELF.ai-source.zip source/BYMYSELF.ai-source.zip.sha256; do
   asset_path=$file
-  if [[ "$file" == index.html ]]; then asset_path=; fi
+  if [[ "$file" == index.html ]]; then asset_path=; elif [[ "$file" == trust.html ]]; then asset_path=trust; fi
   curl -fsS --max-time 10 "https://$site_host/$asset_path" | cmp - "$context/site/$file"
 done
 [[ "$(curl -fsS --max-time 10 "https://$site_host/health")" == ok ]]

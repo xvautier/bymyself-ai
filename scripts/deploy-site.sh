@@ -28,7 +28,7 @@ rollback_image=coompose-app:before-$release
 app=coompose-app-1
 edge=coompose-caddy-1
 candidate_port=13000
-site_assets=(index.html styles.css icon.png app.js releases.json
+site_assets=(index.html trust.html styles.css icon.png app.js releases.json
     source/BYMYSELF.ai-source.zip source/BYMYSELF.ai-source.zip.sha256)
 exec 9>/opt/coompose-releases/.personal-dataset.lock
 flock -n 9 || fail "Another Coompose site operation is active."
@@ -47,7 +47,7 @@ probe_site() (
     shift
     for file in "${site_assets[@]}"; do
         path=$file
-        if [[ "$file" == index.html ]]; then path=; fi
+        if [[ "$file" == index.html ]]; then path=; elif [[ "$file" == trust.html ]]; then path=trust; fi
         curl --noproxy '*' -fsS --max-time 10 "$@" "$base/$path" |
             cmp - "$release_dir/site/$file" || return 1
     done

@@ -2,7 +2,7 @@
 
 The public GitHub repository welcomes stars, issue reports, comments, and discussions. Readers can inspect and fork the source. `xvautier` alone commits changes and publishes official releases. See the [project maintenance policy](../CONTRIBUTING.md). [GitHub personal-repository permissions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/repository-access-and-collaboration/permission-levels-for-a-personal-account-repository)
 
-BYMYSELF.ai does not check for updates from the app or install them in the background. The website lets users review the exact version offered for their platform, copy a prompt containing public GitHub links, and decide whether to download and install it. The website's copy button only writes text to the clipboard. Users choose if and where to paste it.
+Installed versions of bymyself.ai that support update notices read the public release list at launch. **Update app** opens the official review for the newer version offered for the user's platform. The website lets users copy a prompt containing public GitHub links and decide whether to download and install the release. The website's copy button writes text to the clipboard. Users choose if and where to paste it.
 
 ## Set up the official repository
 
@@ -174,6 +174,6 @@ fi
 
 Open each exact public download and compare its SHA-256 to the reviewed value. A code comparison explains what changed in source. A checksum verifies the bytes downloaded against the published asset. Stop before publishing the website if any link, file, or checksum fails verification.
 
-Copy the reviewed manifest to `site/releases.json` and publish the website. Open each platform release review and copy its prompt. Verify that each prompt points to the version and full commit SHA shown in the download row. Check that a prior version still runs offline without contacting the website or attempting an update. When a new download fails verification, remove its offer from the site and republish the last verified manifest.
+Copy the reviewed manifest to `site/releases.json` and publish the website. Open each platform release review and copy its prompt. Verify that each prompt points to the version and full commit SHA shown in the download row. Launch an older installed version that supports update notices and confirm **Update app** opens the exact new version for its platform. Relaunch offline and confirm the vault remains usable. When a new download fails verification, remove its offer from the site and republish the last verified manifest.
 
 Release notes and AI prompts refer to public material only. Include any limitations in the release explanation so users can make their own decision. Never ask anyone to upload a vault, a passphrase, local transcripts, or work conversations for release verification.

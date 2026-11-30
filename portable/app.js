@@ -8,6 +8,10 @@
   panel.hidden = false;
 
   const reader = vaultCore.decode.decode(vaultCore.fromBase64("{{READER}}"));
+  const aiHistories = globalThis.bymyselfAIHistories;
+  const aiForm = byId("ai-histories");
+  const sourceInputs = aiHistories ? Array.from(aiForm.querySelectorAll("input")) : [];
+  aiForm.hidden = !aiHistories;
   const perPage = 30;
   const sharePerPage = 8;
   const shareDownloads = new Set();
@@ -28,6 +32,8 @@
   let editingProject = null;
   let inferenceLogPage = 0;
   let heldInferenceEvents = [];
+  let availableHistories = {};
+  let checkingHistories = false;
   const projectMembershipCache = new WeakMap();
   const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -40,6 +46,7 @@
   function setBusy(next) {
     busy = next;
     for (const id of ["authenticate-button", "save", "import", "prepare-share", "project-save"]) byId(id).disabled = busy;
+    renderAISources();
     refreshInferenceControls();
   }
 
@@ -812,6 +819,10 @@
     const lockGeneration = generation;
     if (previous) lockedDraft = retainDraft ? previous.encrypted : null;
     session = null;
+    availableHistories = {};
+    checkingHistories = false;
+    for (const input of sourceInputs) input.checked = false;
+    byId("ai-history-status").textContent = "";
     cancelLocalInference();
     inferenceRun = null;
     heldInferenceEvents = [];
@@ -894,6 +905,7 @@
       byId("lock").hidden = false;
       status(mode === "create" ? "Vault created. Save it when you’re ready." : "Vault unlocked.");
       renderLibrary();
+      detectAISources(true);
       byId("workspace-title").focus();
     } catch (error) {
       if (attempt === generation) status(error.message, true, true);
@@ -903,10 +915,94 @@
     }
   }
 
+  function renderAISources() {
+    if (!aiHistories) return;
+    const folders = byId("context-folders");
+    folders.hidden = true;
+    for (const input of sourceInputs) {
+      const paths = availableHistories[input.value];
+      const available = Boolean(paths?.length);
+      const row = input.parentElement;
+      const folder = row.parentElement === folders;
+      if (folder) {
+        row.hidden = !available;
+        if (available) folders.hidden = false;
+      }
+      input.disabled = busy || checkingHistories || !available;
+      row.querySelector("small").textContent = available ?
+        (isKnownSource(input.value, paths) ? "In this vault" : folder ? "" : "History found") :
+        (paths ? "No local history found" : "");
+      row.querySelector(".source-paths").textContent = paths?.join("\n") ?? "";
+    }
+    byId("import-ai").disabled = !sourceInputs.some(input => input.checked && !input.disabled);
+    byId("detect-ai").disabled = busy || checkingHistories;
+  }
+
+  function isKnownSource(kind, paths) {
+    return session?.data.sources.some(source => source.isAutomatic === true ?
+      (source.transcriptKind ?? source.kind) === kind :
+      (kind === "documents" || kind === "desktop") && source.fullImport === true && paths.includes(source.path));
+  }
+
+  async function detectAISources(restore = false) {
+    if (!aiHistories || !session || checkingHistories || (busy && !restore)) return;
+    const active = generation;
+    const feedback = byId("ai-history-status");
+    checkingHistories = true;
+    feedback.textContent = "Checking for local sources…";
+    renderAISources();
+    try {
+      const found = await aiHistories.discover(!restore);
+      if (active !== generation) return;
+      availableHistories = found;
+      if (restore) {
+        for (const input of sourceInputs) {
+          const paths = found[input.value] ?? [];
+          input.checked = paths.length > 0 && isKnownSource(input.value, paths);
+        }
+      }
+      feedback.textContent = "";
+    } catch {
+      if (active === generation) feedback.textContent = "Could not check for local sources. Try Check again.";
+    } finally {
+      if (active === generation) {
+        checkingHistories = false;
+        renderAISources();
+      }
+    }
+  }
+
+  async function* detectedTranscripts(kinds, fingerprints) {
+    const token = await aiHistories.start({ kinds, fingerprints });
+    try {
+      let file;
+      while ((file = await aiHistories.next(token)) !== null) {
+        const { text, ...source } = file;
+        yield { ...source, isAutomatic: !source.folderName, read: () => text };
+      }
+    } finally {
+      await aiHistories.cancel(token).catch(() => {});
+    }
+  }
+
+  function importAISources(event) {
+    event.preventDefault();
+    if (!session || busy || !aiHistories) return;
+    const kinds = sourceInputs.filter(input => input.checked && !input.disabled).map(input => input.value);
+    if (kinds.length) {
+      const files = detectedTranscripts(kinds, session.data.historyFingerprints ?? []);
+      const approvedSources = kinds.map(kind => {
+        const [path, ...additionalPaths] = availableHistories[kind];
+        const folderName = { desktop: "Desktop", documents: "Documents" }[kind];
+        return makeTranscriptSource(folderName ? "fullImport" : kind, path, !folderName, folderName, additionalPaths);
+      });
+      return importTranscriptFiles(files, 0, "Reading selected sources…", approvedSources);
+    }
+  }
+
   async function importTranscripts(event) {
     event.preventDefault();
     if (!session || busy) return;
-    const active = generation;
     const chosen = Array.from(byId("transcripts").files, file => ({
       file,
       extension: file.name.toLowerCase().match(/\.[^.]+$/)?.[0],
@@ -929,28 +1025,84 @@
       return;
     }
 
+    const path = "Files selected in BYMYSELF.ai Portable";
+    const transcripts = files.map(({ file }) => ({ kind, path, relativePath: file.name,
+      read: async () => automatic ? vaultCore.decode.decode(await file.arrayBuffer()) : file.text() }));
+    await importTranscriptFiles(transcripts, chosen.length - files.length, "Reading the selected files…");
+  }
+
+  function makeTranscriptSource(kind, path, isAutomatic, folderName, additionalPaths = []) {
+    const transcriptKind = kind === "geminiCLI" || kind === "githubCopilotCLI" ? kind : null;
+    return {
+      id: crypto.randomUUID(),
+      name: folderName ?? (kind === "fullImport" ? "Full Import" : vaultCore.kinds[kind]),
+      path,
+      kind: kind === "fullImport" || transcriptKind ? "genericFolder" : kind,
+      ...(kind === "fullImport" ? { fullImport: true } : {}),
+      ...(transcriptKind ? { transcriptKind } : {}),
+      ...(isAutomatic ? { isAutomatic: true } : {}),
+      ...(additionalPaths.length ? { additionalPaths } : {}),
+    };
+  }
+
+  async function importTranscriptFiles(files, skipped, progress, approvedSources = []) {
+    const active = generation;
     setBusy(true);
-    status("Reading the selected files…");
+    status(progress);
     try {
       const data = session.data;
-      const sourcePath = "Files selected in BYMYSELF.ai Portable";
-      const storedKind = automatic ? "genericFolder" : kind;
-      const existing = data.sources.find(source => source.kind === storedKind && (source.fullImport === true) === automatic &&
-        [sourcePath, "Files selected in Coompose Portable"].includes(source.path));
-      const source = existing ?? {
-        id: crypto.randomUUID(),
-        name: automatic ? "Full Import" : vaultCore.kinds[kind],
-        path: sourcePath,
-        kind: storedKind,
-        ...(automatic ? { fullImport: true } : {}),
+      const sources = [...data.sources];
+      const sourceKey = (kind, path, isAutomatic) => JSON.stringify([kind, isAutomatic === true ? null : path]);
+      const keyFor = source => {
+        const kind = source.fullImport === true ? "fullImport" : source.transcriptKind ?? source.kind;
+        const path = source.path === "Files selected in Coompose Portable" ? "Files selected in BYMYSELF.ai Portable" : source.path;
+        return sourceKey(kind, path, source.isAutomatic);
       };
+      const bySource = new Map(sources.map(source => [keyFor(source), source]));
       const records = new Map(data.records.map(record => [record.id, record]));
-      let added = 0, duplicates = 0, skipped = chosen.length - files.length;
-      for (const { file, extension } of files) {
+      const fingerprints = new Set(data.historyFingerprints);
+      let added = 0, duplicates = 0, unchanged = 0;
+      let sourcesChanged = false;
+      let fingerprintsChanged = false;
+      let limit = null;
+      let room;
+      const fit = value => {
+        if (!approvedSources.length) return true;
+        room ??= vaultCore.maxDocument * 2 / 3 - vaultCore.jsonSize(data) - 1024;
+        const extra = vaultCore.jsonSize(value) + 1;
+        if (room < extra) return false;
+        room -= extra;
+        return true;
+      };
+      const remember = fingerprint => {
+        if (!fingerprint || !fit(fingerprint)) return;
+        fingerprints.add(fingerprint);
+        fingerprintsChanged = true;
+      };
+      for (const source of approvedSources) {
+        const key = keyFor(source);
+        if (!bySource.has(key) && fit(source)) {
+          bySource.set(key, source);
+          sources.push(source);
+          sourcesChanged = true;
+        }
+      }
+      transcriptFiles: for await (const entry of files) {
         if (active !== generation) return;
+        if (typeof entry.unchanged === "number") {
+          unchanged = entry.unchanged;
+          limit = entry.limit;
+          break;
+        }
+        const { kind, path, relativePath, isAutomatic, read, fingerprint, folderName } = entry;
+        const extension = relativePath.toLowerCase().match(/\.[^.]+$/)?.[0];
         let parsed;
         try {
-          const text = automatic ? vaultCore.decode.decode(await file.arrayBuffer()) : await file.text();
+          const text = await read();
+          if (text === null) {
+            skipped += 1;
+            continue;
+          }
           if (active !== generation) return;
           parsed = vaultCore.parseFile(text, kind, extension);
         } catch {
@@ -958,20 +1110,50 @@
           continue;
         }
         skipped += parsed.invalid;
+        if (!parsed.messages.length) {
+          remember(fingerprint);
+          continue;
+        }
+        const origin = sourceKey(kind, path, isAutomatic);
+        let source = bySource.get(origin);
+        if (source && isAutomatic && source.path !== path && !source.additionalPaths?.includes(path) && fit(path)) {
+          const updated = { ...source, additionalPaths: [...(source.additionalPaths ?? []), path] };
+          sources[sources.indexOf(source)] = updated;
+          bySource.set(origin, updated);
+          source = updated;
+          sourcesChanged = true;
+        }
         for (const { text, role, timestamp, key, sourceKind } of parsed.messages) {
-          const id = await vaultCore.recordID(sourceKind, file.name, { text, role, key });
+          let identity = isAutomatic && kind !== "codex" ? relativePath : relativePath.split("/").at(-1);
+          if (folderName) identity = path + "/" + relativePath;
+          if (isAutomatic && kind === "geminiCLI") identity = identity.replace(/\.jsonl?$/i, "");
+          const id = await vaultCore.recordID(sourceKind, identity, { text, role, key });
           if (active !== generation) return;
           if (records.has(id)) {
             duplicates += 1;
-          } else {
-            if (records.size >= limits.records) throw new Error("This vault reached the 50,000-interaction portable limit.");
-            records.set(id, { id, sourceID: source.id, sourceName: source.name, relativePath: file.name, text, role, timestamp });
-            added += 1;
+            continue;
           }
+          const target = source ?? makeTranscriptSource(kind, path, isAutomatic, folderName);
+          const record = { id, sourceID: target.id, sourceName: target.name, relativePath, text, role, timestamp };
+          if (records.size >= vaultCore.limits.records || !fit(source ? record : [target, record])) {
+            if (!approvedSources.length) throw new Error("This vault reached the 50,000-interaction portable limit.");
+            limit = "vault";
+            break transcriptFiles;
+          }
+          if (!source) {
+            source = target;
+            bySource.set(origin, source);
+            sources.push(source);
+          }
+          records.set(id, record);
+          added += 1;
         }
+        remember(fingerprint);
       }
-      if (added) {
-        const next = { ...data, records: Array.from(records.values()), sources: existing ? data.sources : [...data.sources, source] };
+      const changed = added > 0 || sourcesChanged || fingerprintsChanged;
+      if (changed) {
+        const next = { ...data, records: Array.from(records.values()), sources };
+        if (fingerprintsChanged) next.historyFingerprints = Array.from(fingerprints).slice(-vaultCore.limits.records);
         const encrypted = await vaultCore.sealVault(next, session.key, session.salt, reader);
         if (active !== generation) return;
         session = { ...session, data: next, encrypted };
@@ -979,8 +1161,14 @@
       renderLibrary();
       const note = skipped ? " " + skipped + " unreadable lines or unsupported files skipped." : "";
       const duplicateNote = duplicates ? " " + duplicates + " already in the vault." : "";
+      const unchangedNote = unchanged ? ` ${unchanged} unchanged ${unchanged === 1 ? "file" : "files"} skipped.` : "";
+      const limitNote = {
+        import: " This import reached its file or size limit. Run it again to continue.",
+        search: " The app reached its search limit in at least one history folder.",
+        vault: " This vault is full. Use another vault to import more.",
+      }[limit] ?? "";
       status("Imported " + added + (added === 1 ? " interaction." : " interactions.") + duplicateNote + note +
-        (added ? " Save the encrypted vault to keep this import." : ""));
+        unchangedNote + limitNote + (changed ? " Save the encrypted vault to keep this import." : ""));
     } catch (error) {
       if (active === generation) status(error.message, true);
     } finally {
@@ -1054,6 +1242,9 @@
   updateGate();
   byId("action").addEventListener("change", () => { clearGate(); updateGate(); });
   panel.addEventListener("submit", authenticate);
+  aiForm.addEventListener("submit", importAISources);
+  aiForm.addEventListener("change", renderAISources);
+  byId("detect-ai").addEventListener("click", () => detectAISources());
   byId("importer").addEventListener("submit", importTranscripts);
   byId("save").addEventListener("click", save);
   for (const tab of ["dataset", "projects", "local-inference", "inference-log"]) {

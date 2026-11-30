@@ -12,6 +12,8 @@ const vaultCore = (() => {
   const kinds = Object.freeze({
     codex: "Codex",
     claudeCode: "Claude Code",
+    geminiCLI: "Gemini CLI",
+    githubCopilotCLI: "GitHub Copilot CLI",
     antigravity: "Antigravity",
     genericFolder: "Generic transcripts",
   });
@@ -22,6 +24,7 @@ const vaultCore = (() => {
   const blank = () => ({ sources: [], records: [], coverWhenInactive: true });
   const clean = value => typeof value === "string" && value.trim() ? value : null;
   const lower = value => typeof value === "string" ? value.toLowerCase() : "";
+  const jsonSize = value => encode.encode(JSON.stringify(value)).length;
   const guid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
   function base64(bytes) {
@@ -60,7 +63,14 @@ const vaultCore = (() => {
       !sources.every(source => source && typeof source.id === "string" && guid.test(source.id) &&
         typeof source.name === "string" && typeof source.path === "string" && Object.hasOwn(kinds, source.kind) &&
         (source.fullImport == null || typeof source.fullImport === "boolean") &&
+        (source.isAutomatic == null || typeof source.isAutomatic === "boolean") &&
+        (source.transcriptKind == null || (source.kind === "genericFolder" && typeof source.transcriptKind === "string")) &&
+        (source.additionalPaths == null || (Array.isArray(source.additionalPaths) &&
+          source.additionalPaths.every(path => typeof path === "string"))) &&
         (source.fullImport !== true || source.kind === "genericFolder")) ||
+      (dataset.historyFingerprints != null && (!Array.isArray(dataset.historyFingerprints) ||
+        dataset.historyFingerprints.length > limits.records ||
+        !dataset.historyFingerprints.every(value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value)))) ||
       !records.every(record => record && ["id", "sourceName", "relativePath", "role", "text"].every(
         field => typeof record[field] === "string") && typeof record.sourceID === "string" && guid.test(record.sourceID) &&
         (record.timestamp == null || Number.isFinite(record.timestamp)))) {
@@ -187,11 +197,64 @@ const vaultCore = (() => {
     if (!row || typeof row !== "object") return "genericFolder";
     if (row.payload && typeof row.payload === "object" &&
         ["event_msg", "response_item", "session_meta", "turn_context", "compacted"].includes(row.type)) return "codex";
+    if (["user.message", "assistant.message"].includes(row.type) && row.data) return "githubCopilotCLI";
     if (["USER_INPUT", "PLANNER_RESPONSE"].includes(row.type) || Number.isInteger(row.step_index ?? row.step)) {
       return "antigravity";
     }
     if (row.message && typeof row.message === "object" && ["user", "assistant"].includes(row.type)) return "claudeCode";
     return "genericFolder";
+  }
+
+  function geminiText(value, skipContext) {
+    const parts = Array.isArray(value) ? value : [value];
+    return clean(parts.map(part => clean(part) ?? (part?.thought === true ? null : clean(part?.text)))
+      .filter(text => text && (!skipContext || !/^<(?:session|hook)_context>/.test(text.trimStart())))
+      .join("\n\n"));
+  }
+
+  function isGeminiSession(value) {
+    return typeof value?.sessionId === "string" && typeof value?.projectHash === "string";
+  }
+
+  function geminiLogMessages(lines) {
+    const messages = new Map();
+    const add = message => {
+      if (typeof message?.id === "string" && typeof message.type === "string") messages.set(message.id, message);
+    };
+    for (const row of lines) {
+      if (typeof row?.$rewindTo === "string") {
+        let remove = !messages.has(row.$rewindTo);
+        for (const id of messages.keys()) {
+          if (id === row.$rewindTo) remove = true;
+          if (remove) messages.delete(id);
+        }
+      } else if (row?.$patch && typeof row.$patch === "object") {
+        const patch = row.$patch;
+        const updates = Array.isArray(patch.updates) ? [patch, ...patch.updates] : [patch];
+        for (const update of updates) {
+          if (messages.has(update?.id) && Object.hasOwn(update, "content")) {
+            messages.set(update.id, { ...messages.get(update.id), content: update.content });
+          }
+        }
+        if (Array.isArray(patch.removeIds)) patch.removeIds.forEach(id => messages.delete(id));
+        if (Array.isArray(patch.orderIds)) {
+          for (const id of new Set(patch.orderIds)) {
+            const message = messages.get(id);
+            if (!message) continue;
+            messages.delete(id);
+            messages.set(id, message);
+          }
+        }
+      } else if (Array.isArray(row?.$set?.messages)) {
+        messages.clear();
+        row.$set.messages.forEach(add);
+      } else if (Array.isArray(row?.messages) && isGeminiSession(row)) {
+        row.messages.forEach(add);
+      } else {
+        add(row);
+      }
+    }
+    return [...messages.values()];
   }
 
   function parseMessage(row, kind, rowIndex) {
@@ -216,6 +279,15 @@ const vaultCore = (() => {
       role = roleFor(row.type);
       content = textFor(row.message?.content);
       key = typeof row.uuid === "string" ? row.uuid : key;
+    } else if (kind === "geminiCLI") {
+      role = { user: "user", gemini: "assistant" }[row.type];
+      content = geminiText(role === "user" ? row.displayContent ?? row.content : row.content, role === "user");
+      key = typeof row.id === "string" ? row.id : key;
+    } else if (kind === "githubCopilotCLI") {
+      if (row.ephemeral === true || row.agentId != null) return null;
+      role = { "user.message": "user", "assistant.message": "assistant" }[row.type];
+      content = clean(row.data?.content);
+      key = typeof row.id === "string" ? row.id : key;
     } else if (kind === "antigravity") {
       if (row.status === "CLEARED") return null;
       role = { USER_INPUT: "user", PLANNER_RESPONSE: "assistant" }[row.type];
@@ -250,13 +322,15 @@ const vaultCore = (() => {
       return { messages, invalid: 0 };
     }
     let lines, invalid = 0;
-    if ((automatic || kind === "genericFolder") && extension === ".json") {
+    let gemini = kind === "geminiCLI";
+    if ((automatic || gemini || kind === "genericFolder") && extension === ".json") {
       let decoded;
       try {
         decoded = JSON.parse(text);
       } catch {
         return { messages: [], invalid: 1 };
       }
+      gemini ||= automatic && isGeminiSession(decoded);
       lines = Array.isArray(decoded) ? decoded : decoded?.messages ?? decoded?.conversation ?? [decoded];
       if (!Array.isArray(lines)) return { messages: [], invalid: 1 };
     } else if (extension === ".jsonl") {
@@ -269,13 +343,15 @@ const vaultCore = (() => {
           return null;
         }
       });
+      gemini ||= automatic && lines.some(isGeminiSession);
+      if (gemini) lines = geminiLogMessages(lines);
     } else {
       throw new Error("The chosen format does not support this file extension.");
     }
     const messages = [];
     const equivalent = new Map();
     lines.forEach((row, index) => {
-      const parsed = parseMessage(row, automatic ? detectKind(row) : kind, index);
+      const parsed = parseMessage(row, gemini ? "geminiCLI" : automatic ? detectKind(row) : kind, index);
       if (!parsed) return;
       if (parsed.format) {
         const match = parsed.role + "\0" + parsed.text;
@@ -300,7 +376,7 @@ const vaultCore = (() => {
   }
 
   return {
-    blank, fromBase64, decode, kinds, limits, maxDocument, newVault, openVault, parseFile, recordID, sealVault,
+    blank, fromBase64, decode, jsonSize, kinds, limits, maxDocument, newVault, openVault, parseFile, recordID, sealVault,
     replaceLikelyIdentifiers, reviewedShareDraft, shareRole, supportedExtensions,
   };
 })();

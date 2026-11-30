@@ -2,7 +2,7 @@
 
 **You need a personal dataset.**
 
-bymyself.ai is a free, MIT-licensed macOS app for keeping the professional context you build with AI. Scan folders you choose, then browse and search in the app or open the encrypted HTML index offline.
+bymyself.ai is a free, MIT-licensed app for keeping the professional context you build with AI. Import local conversations from supported AI tools or your own transcript files, then browse and search in the app or open the encrypted HTML index offline.
 
 ## Build and install the native macOS app
 
@@ -25,6 +25,10 @@ open dist/bymyself.ai.app
 
 The universal archive includes Apple Silicon and Intel builds. See [public release and verification](docs/release-app.md) for distribution.
 
+## Desktop edition for Windows and Linux
+
+Review local AI histories and suggested context folders in the **Dataset** tab. Select the sources you want to import, then save the encrypted vault to keep them. [Desktop usage and verification](desktop/README.md)
+
 ## Portable edition for Windows, Linux, and macOS
 
 Build the self-contained offline browser app and open the generated HTML file from your computer.
@@ -40,16 +44,18 @@ The portable edition imports files you choose. **Full Import** detects mixed for
 ## Use your dataset
 
 1. Create a vault with a long, unique passphrase. Keep the passphrase somewhere you can recover it.
-2. Choose **Full Import** and select one or more folders to scan for mixed transcripts and readable text files. For individual control, choose **Add Source**, select a transcript type, and use **Scan Folder** when you’re ready.
+2. When **Review Local Sources** opens, select the AI histories and folders you want to include, then choose **Import Selected**. macOS asks you to confirm read access for selected context folders.
 3. Search the imported interactions or open **Open HTML Index** to browse the same archive in a browser with Web Crypto support.
 
-| Source | Folders and formats |
+bymyself.ai checks standard source locations at launch and offers new suggestions once the vault is open. This check finds paths and leaves conversation and document contents unread until you approve an import. Suggested folders include local Documents and Desktop. Select a connected AI source and choose **Refresh Conversations** to import new interactions. For exports and custom folders, use **Choose Folder** in the source picker, or **Full Import** to scan several folders for mixed transcripts and text files. Use an exported transcript for conversations available only in a web account.
+
+| Source | Standard local conversation location on macOS |
 | --- | --- |
 | Codex | `~/.codex/sessions` or `~/.codex/archived_sessions`, with local JSONL user and assistant messages |
 | Claude Code | `~/.claude/projects` or a project subfolder, with local JSONL user and assistant text |
+| Gemini CLI | `~/.gemini/tmp/<project>/chats`, with local session transcripts |
+| GitHub Copilot CLI | `~/.copilot/session-state/<session>/events.jsonl`, with local user and assistant messages |
 | Antigravity | The `brain` folder under `~/.gemini/antigravity`, `~/.gemini/antigravity-cli`, or `~/.gemini/antigravity-ide`, with documented local transcript logs. [Google Hooks documentation](https://antigravity.google/docs/hooks) |
-| Transcript folder | TXT, Markdown, and recognized structured JSON or JSONL conversations |
-| Full Import | The supported transcript and text formats above across the local folders you choose |
 
 Full Import can scan a broad selection, such as your home folder, subject to macOS permissions. It recognizes the known local agent transcript folders within that selection. You can stop a bulk scan. Choose a folder again to renew its permission. Removing a source removes its imported records from the current vault. The original files are read-only.
 
@@ -85,7 +91,9 @@ bymyself.ai stores its dataset and preferences in `index.html` inside its user-o
 
 If you used the app under its previous name, open bymyself.ai and use your existing passphrase. The macOS app keeps its existing vault location and encryption format.
 
-The signed app uses the macOS App Sandbox without incoming or outgoing network entitlements. It has no accounts, analytics, background collection, or cloud service. The coffee button is the only external web link. In an unlocked vault, it asks before opening the configured Ko-fi or Buy Me a Coffee creator page in your browser. Continuing hides the button for one calendar month. The date is stored in your encrypted vault.
+The signed macOS vault process uses the App Sandbox without incoming or outgoing network entitlements. It has read-only access to the standard conversation directories above and imports their contents when you run an import or refresh. It has no accounts, analytics, background imports, or cloud storage. The coffee button asks before opening the configured creator page in your browser. Continuing hides the button for one calendar month. The date is stored in your encrypted vault.
+
+The installed apps check the public release list at launch over HTTPS. On macOS, a separate sandboxed helper makes the request. On Windows and Linux, the desktop process makes the request while the vault renderer stays offline. The request sends no vault content, source paths, or account identifiers. If a newer build is offered for your platform, **Update app** opens its official review page. Download and installation are manual.
 
 **Shift–Command–P** covers private content before sharing your screen. The automatic cover is on by default and reacts to detected display mirroring or app focus loss while your vault is open. Some macOS capture tools can still capture an uncovered window. The HTML reader locks when the browser reports that its page is hidden. Review [Apple’s window-sharing limitation](https://developer.apple.com/documentation/appkit/nswindow/sharingtype-swift.enum/none).
 

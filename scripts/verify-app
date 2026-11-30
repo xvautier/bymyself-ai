@@ -2,31 +2,72 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+allow_legacy=false
+if [[ ${1:-} == --allow-legacy ]]; then
+    allow_legacy=true
+    shift
+fi
+if [[ $# -gt 1 || ${1:-} == --* ]]; then
+    printf 'Usage: %s [--allow-legacy] [APP]\n' "$0" >&2
+    exit 2
+fi
 app=${1:-dist/bymyself.ai.app}
+release_check="$app/Contents/XPCServices/ReleaseCheck.xpc"
 codesign --verify --strict --deep "$app"
-entitlements=$(mktemp)
-trap 'rm -f "$entitlements"' EXIT
-codesign --display --entitlements - --xml "$app" > "$entitlements"
+verification=$(mktemp -d)
+trap 'rm -rf "$verification"' EXIT
+codesign --display --entitlements - --xml "$app" > "$verification/app.plist"
+if [[ -d "$release_check" ]]; then
+    codesign --display --entitlements - --xml "$release_check" > "$verification/release-check.plist"
+fi
 core_resources="$app/Contents/Resources/BYMYSELF_BYMYSELFCore.bundle/Contents/Resources"
 for resource in Vault.html LocalTagger.json InferenceMap.html; do
     test -r "$core_resources/$resource"
 done
-python3 - "$entitlements" "$app/Contents/Info.plist" <<'PY'
+python3 - "$verification" "$app" "$release_check" "$allow_legacy" <<'PY'
+from pathlib import Path
 import plistlib
 import re
+import subprocess
 import sys
 
-with open(sys.argv[1], "rb") as file:
-    entitlements = plistlib.load(file)
-expected = {
+verification, app, release_check = map(Path, sys.argv[1:4])
+allow_legacy = sys.argv[4] == "true"
+
+def load_plist(path):
+    with path.open("rb") as file:
+        return plistlib.load(file)
+
+config = load_plist(app / "Contents/Info.plist")
+version = config.get("CFBundleShortVersionString", "")
+legacy = (
+    allow_legacy
+    and not release_check.exists()
+    and isinstance(version, str) and len(version) <= 32
+    and re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", version)
+    and tuple(map(int, version.split("."))) <= (0, 3, 2)
+)
+base = {
     "com.apple.security.app-sandbox": True,
     "com.apple.security.files.user-selected.read-only": True,
     "com.apple.security.files.bookmarks.app-scope": True,
 }
-if entitlements != expected:
+expected = {
+    **base,
+    "com.apple.security.temporary-exception.files.home-relative-path.read-only": [
+        "/.claude/projects/",
+        "/.codex/archived_sessions/",
+        "/.codex/sessions/",
+        "/.copilot/session-state/",
+        "/.gemini/antigravity-cli/brain/",
+        "/.gemini/antigravity-ide/brain/",
+        "/.gemini/antigravity/brain/",
+        "/.gemini/tmp/",
+    ],
+}
+entitlements = load_plist(verification / "app.plist")
+if entitlements != expected and not (legacy and entitlements == base):
     raise SystemExit(f"Unexpected signed app entitlements: {entitlements}")
-with open(sys.argv[2], "rb") as file:
-    config = plistlib.load(file)
 display_name = config.get("CFBundleDisplayName")
 names = (display_name, config.get("CFBundleExecutable"))
 # Previously published downloads retain their signed, uppercase metadata.
@@ -39,5 +80,35 @@ if display_name == "bymyself.ai" and config.get("CFBundleName") != display_name:
 donation = config.get("BYMYSELFDonationURL")
 if donation and not re.fullmatch(r"https://(?:(?:www\.)?buymeacoffee\.com|ko-fi\.com)/[A-Za-z0-9_-]+/?", donation):
     raise SystemExit("Unexpected donation URL.")
-print("Verified the signed sandbox, read-only folder access, and absence of network entitlements.")
+
+xpc_services = set(release_check.parent.iterdir()) if release_check.parent.exists() else set()
+if legacy and not xpc_services:
+    print("Verified the published legacy app has no network entitlements.")
+    sys.exit(0)
+if xpc_services != {release_check} or release_check.is_symlink():
+    raise SystemExit("Unexpected app XPC services.")
+if load_plist(verification / "release-check.plist") != {
+    "com.apple.security.app-sandbox": True,
+    "com.apple.security.network.client": True,
+}:
+    raise SystemExit("Unexpected signed release-check service entitlements.")
+service_config = load_plist(release_check / "Contents/Info.plist")
+if (
+    service_config.get("CFBundleIdentifier") != "com.coompose.vault.release-check"
+    or service_config.get("CFBundleExecutable") != "BYMYSELFReleaseCheck"
+    or service_config.get("CFBundlePackageType") != "XPC!"
+    or service_config.get("CFBundleShortVersionString") != config["CFBundleShortVersionString"]
+    or service_config.get("CFBundleVersion") != config["CFBundleVersion"]
+    or service_config.get("XPCService") != {"ServiceType": "Application"}
+):
+    raise SystemExit("Unexpected release-check service identity or configuration.")
+
+def architectures(executable):
+    return set(subprocess.check_output(["lipo", "-archs", executable], text=True).split())
+
+if architectures(app / "Contents/MacOS" / config["CFBundleExecutable"]) != architectures(
+    release_check / "Contents/MacOS" / service_config["CFBundleExecutable"]
+):
+    raise SystemExit("The release-check service must support the app's architectures.")
+print("Verified the signed app has no network entitlements and the isolated release-check service has outbound access.")
 PY

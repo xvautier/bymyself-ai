@@ -36,23 +36,31 @@ trap 'rm -rf "$stage"' EXIT
 bundle=bymyself.ai.app
 archive=bymyself.ai-macOS.zip
 app="$stage/$bundle"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+release_check="$app/Contents/XPCServices/ReleaseCheck.xpc"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$release_check/Contents/MacOS"
 install -m 755 "$bin/BYMYSELF" "$app/Contents/MacOS/bymyself"
 install -m 644 packaging/Info.plist "$app/Contents/Info.plist"
 install -m 644 packaging/BYMYSELF.icns "$app/Contents/Resources/bymyself.icns"
 install -m 644 LICENSE "$app/Contents/Resources/LICENSE"
+install -m 755 "$bin/BYMYSELFReleaseCheck" "$release_check/Contents/MacOS/BYMYSELFReleaseCheck"
+install -m 644 packaging/ReleaseCheck-Info.plist "$release_check/Contents/Info.plist"
+for key in CFBundleShortVersionString CFBundleVersion; do
+    version=$(plutil -extract "$key" raw -o - "$app/Contents/Info.plist")
+    plutil -insert "$key" -string "$version" "$release_check/Contents/Info.plist"
+done
 ditto "$bin/BYMYSELF_BYMYSELFCore.bundle" "$app/Contents/Resources/BYMYSELF_BYMYSELFCore.bundle"
 if [[ -n "$donation" ]]; then
     /usr/libexec/PlistBuddy -c "Set :BYMYSELFDonationURL $donation" "$app/Contents/Info.plist"
 fi
 
-signing=(--force --sign "$identity" --entitlements packaging/BYMYSELF.entitlements)
+signing=(--force --sign "$identity")
 if [[ "$identity" == "-" ]]; then
     signing+=(--timestamp=none)
 else
     signing+=(--options runtime --timestamp)
 fi
-codesign "${signing[@]}" "$app"
+codesign "${signing[@]}" --entitlements packaging/ReleaseCheck.entitlements "$release_check"
+codesign "${signing[@]}" --entitlements packaging/BYMYSELF.entitlements "$app"
 codesign --verify --strict --deep "$app"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$stage/$archive"
 

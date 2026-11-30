@@ -12,7 +12,7 @@
   <header>
     <div class="product"><p>{{APP_NAME}}</p><small id="version">Version {{VERSION}}</small></div>
     <div class="header-actions">
-      <button id="lock" type="button" hidden>Lock vault</button>{{DESKTOP_DONATION_BUTTON}}
+      <button id="lock" type="button" hidden>Lock vault</button>{{DESKTOP_ACTIONS}}
     </div>
   </header>
   <main>
@@ -63,13 +63,36 @@
       <div class="grid" id="dataset-panel">
         <section class="panel" aria-labelledby="import-title">
           <h2 id="import-title">Import transcripts</h2>
-          <p>Choose the local files to import in this session.</p>
+          <form id="ai-histories" hidden>
+            <fieldset id="ai-providers">
+              <legend>AI conversation history</legend>
+              <p class="hint">Choose the sources you want in this vault.</p>
+              <label class="ai-provider"><input type="checkbox" value="codex" disabled><span>Codex</span><small></small><span class="source-paths"></span></label>
+              <label class="ai-provider"><input type="checkbox" value="claudeCode" disabled><span>Claude Code</span><small></small><span class="source-paths"></span></label>
+              <label class="ai-provider"><input type="checkbox" value="geminiCLI" disabled><span>Gemini CLI</span><small></small><span class="source-paths"></span></label>
+              <label class="ai-provider"><input type="checkbox" value="githubCopilotCLI" disabled><span>GitHub Copilot CLI</span><small></small><span class="source-paths"></span></label>
+              <label class="ai-provider"><input type="checkbox" value="antigravity" disabled><span>Antigravity</span><small></small><span class="source-paths"></span></label>
+            </fieldset>
+            <fieldset id="context-folders" hidden>
+              <legend>Suggested folders</legend>
+              <p class="hint">Selecting a folder includes its supported text and transcript files.</p>
+              <label class="ai-provider"><input type="checkbox" value="documents" disabled><span>Documents</span><small></small><span class="source-paths"></span></label>
+              <label class="ai-provider"><input type="checkbox" value="desktop" disabled><span>Desktop</span><small></small><span class="source-paths"></span></label>
+            </fieldset>
+            <p class="hint" id="ai-history-status" role="status"></p>
+            <div class="ai-history-actions">
+              <button id="import-ai" type="submit" class="primary" disabled>Import selected sources</button>
+              <button id="detect-ai" type="button">Check again</button>
+            </div>
+          </form>
           <form id="importer">
             <label for="source-kind">Format</label>
             <select id="source-kind">
               <option value="codex">Codex JSONL</option>
               <option value="claudeCode">Claude Code JSONL</option>
               <option value="antigravity">Antigravity transcript JSONL</option>
+              <option value="geminiCLI">Gemini CLI session</option>
+              <option value="githubCopilotCLI">GitHub Copilot CLI JSONL</option>
               <option value="genericFolder">Generic text or conversation JSON</option>
               <option value="fullImport">Full Import (detect formats)</option>
             </select>

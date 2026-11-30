@@ -8,7 +8,6 @@ struct LibraryView: View {
     @State private var selectedRecord: String?
     @State private var search = ""
     @State private var showAddSource = false
-    @State private var sourceKind: SourceKind = .codex
     @State private var showRemove = false
     @State private var showPrivacy = false
     @State private var showShareDraft = false
@@ -58,7 +57,10 @@ struct LibraryView: View {
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .onChange(of: selectedSource) { selectedRecord = nil }
-        .sheet(isPresented: $showAddSource) { addSource }
+        .onChange(of: model.sourceSuggestions, initial: true) {
+            if model.shouldOfferStartupSources(in: contents) { showAddSource = true }
+        }
+        .sheet(isPresented: $showAddSource) { SourceReviewPicker(model: model) }
         .sheet(isPresented: $showShareDraft) {
             ShareDraftView(model: model, records: contents.records)
         }
@@ -87,10 +89,10 @@ struct LibraryView: View {
                 Button {
                     showAddSource = true
                 } label: {
-                    Label("Add Source", systemImage: "plus")
+                    Label("Review Local Sources", systemImage: "plus")
                         .labelStyle(.iconOnly)
                 }
-                .help("Add a local source")
+                .help("Review discovered AI histories and folders")
                 .disabled(model.busy)
             }
             .padding(.horizontal, 14)
@@ -99,15 +101,17 @@ struct LibraryView: View {
             List(selection: $selectedSource) {
                 Section("Sources") {
                     if contents.sources.isEmpty {
-                        Text("No connected folders")
+                        Text("No connected sources")
                             .foregroundStyle(.secondary)
                     }
                     ForEach(contents.sources) { source in
                         VStack(alignment: .leading, spacing: 3) {
                             Text(source.name).lineLimit(1)
-                            Text(source.kind.title)
-                                .foregroundStyle(.secondary)
-                                .font(.caption)
+                            if !source.isAutomatic {
+                                Text(source.kind.title)
+                                    .foregroundStyle(.secondary)
+                                    .font(.caption)
+                            }
                         }
                         .tag(source.id)
                     }
@@ -144,9 +148,11 @@ struct LibraryView: View {
                     .font(.system(size: 25, weight: .semibold))
                     .lineLimit(1)
                 if let source {
-                    let sourcePath = source.path == "Files selected in BYMYSELF.ai Portable"
-                        ? "Files selected in bymyself.ai Portable"
-                        : source.path
+                    let sourcePath = switch (source.isAutomatic, source.path) {
+                    case (true, _): "Local conversation history"
+                    case (false, "Files selected in BYMYSELF.ai Portable"): "Files selected in bymyself.ai Portable"
+                    default: source.path
+                    }
                     Text(sourcePath)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -159,19 +165,21 @@ struct LibraryView: View {
             if model.busy {
                 ProgressView().controlSize(.small)
             }
-            if model.canStopFullImport {
-                Button("Stop Import", systemImage: "stop.circle", action: model.stopFullImport)
-                    .help("Stop Full Import before it saves")
+            if model.canStopImport {
+                Button("Stop Import", systemImage: "stop.circle", action: model.stopImport)
+                    .help("Stop the import before it saves")
             } else {
                 if let source {
-                    Button("Scan Folder", systemImage: "arrow.clockwise") { model.scan(source) }
-                        .disabled(model.busy)
-                } else if contents.sources.isEmpty {
-                    Button("Add Source", systemImage: "plus") { showAddSource = true }
+                    Button(source.isAutomatic ? "Refresh Conversations" : "Scan Folder", systemImage: "arrow.clockwise") {
+                        model.scan(source)
+                    }
+                    .disabled(model.busy)
+                } else {
+                    Button("Review Local Sources", systemImage: "plus") { showAddSource = true }
+                        .buttonStyle(.borderedProminent)
                         .disabled(model.busy)
                 }
                 Button("Full Import…", systemImage: "folder.badge.plus", action: model.fullImport)
-                    .buttonStyle(.borderedProminent)
                     .help("Detect supported files in the local folders you choose")
                     .disabled(model.busy)
             }
@@ -184,9 +192,9 @@ struct LibraryView: View {
             Label("No imported interactions", systemImage: "tray")
         } description: {
             if contents.sources.isEmpty {
-                Text("Choose Full Import to detect files across folders, or add a source to select its transcript format.")
+                Text("Review local sources to add AI histories and files to your vault.")
             } else {
-                Text("Select a source and scan its folder to import interactions.")
+                Text("Select a source to check for new conversations.")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -258,36 +266,6 @@ struct LibraryView: View {
         }
     }
 
-    private var addSource: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Connect a local source")
-                .font(.title2.weight(.semibold))
-            Text("Choose the kind of interaction files and grant read access to their folder.")
-                .foregroundStyle(.secondary)
-            Picker("Source type", selection: $sourceKind) {
-                ForEach(SourceKind.allCases.filter { $0 != .fullImport }) { kind in Text(kind.title).tag(kind) }
-            }
-            Text(sourceKind.folderHint)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
-            HStack {
-                Spacer()
-                Button("Cancel", role: .cancel) { showAddSource = false }
-                    .keyboardShortcut(.cancelAction)
-                Button("Choose Folder…") {
-                    showAddSource = false
-                    DispatchQueue.main.async {
-                        model.addFolder(kind: sourceKind)
-                    }
-                }
-                .keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(24)
-        .frame(width: 455)
-    }
-
     private var privacySettings: some View {
         VStack(alignment: .leading, spacing: 10) {
             Button {
@@ -305,5 +283,169 @@ struct LibraryView: View {
         }
         .padding(16)
         .frame(width: 310)
+    }
+}
+
+private struct SourceReviewPicker: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var model: DatasetModel
+    @State private var selectedProviders: Set<SourceKind> = []
+    @State private var selectedFolders: Set<String> = []
+    @State private var checkingAgain = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Review Local Sources")
+                        .font(.title2.weight(.semibold))
+                    Text("Select the sources you want to include in your encrypted vault.")
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Check Again", systemImage: "arrow.clockwise") {
+                    checkingAgain = true
+                    Task {
+                        await model.discoverStartupSources()
+                        checkingAgain = false
+                    }
+                }
+                .labelStyle(.iconOnly)
+                .help("Check again for local AI histories and folders")
+                .disabled(checkingAgain)
+            }
+
+            suggestionsList
+
+            HStack {
+                Menu("Choose Folder…") {
+                    Button(SourceKind.genericFolder.title) { chooseFolder(.genericFolder) }
+                    Divider()
+                    ForEach(SourceKind.automaticProviders) { kind in
+                        Button(kind.title) { chooseFolder(kind) }
+                    }
+                }
+                .fixedSize()
+                .help("Connect an export or conversation history in a custom location")
+                Spacer()
+                Button("Not Now", role: .cancel) {
+                    dismiss()
+                    model.recordReviewedSources(model.sourceSuggestions?.reviewIDs ?? [])
+                }
+                .keyboardShortcut(.cancelAction)
+                Button("Import Selected") {
+                    guard let suggestions = model.sourceSuggestions else { return }
+                    let providers = suggestions.providers.map(\.kind).filter { selectedProviders.contains($0) }
+                    let folders = suggestions.folders.filter { selectedFolders.contains($0.id) }
+                    dismiss()
+                    DispatchQueue.main.async {
+                        model.importSuggestions(providers, folders: folders, reviewed: suggestions.reviewIDs)
+                    }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(!hasSelection || model.busy || checkingAgain)
+            }
+        }
+        .padding(22)
+        .frame(width: 560)
+    }
+
+    private var hasSelection: Bool {
+        guard let suggestions = model.sourceSuggestions else { return false }
+        return suggestions.providers.contains { selectedProviders.contains($0.kind) }
+            || suggestions.folders.contains { selectedFolders.contains($0.id) }
+    }
+
+    @ViewBuilder
+    private var suggestionsList: some View {
+        if checkingAgain || (model.sourceSuggestions == nil && model.sourceDiscoveryFailure == nil) {
+            ProgressView("Checking for local sources…")
+                .controlSize(.small)
+                .frame(maxWidth: .infinity, minHeight: 92, alignment: .center)
+        } else if let message = model.sourceDiscoveryFailure {
+            Text(message).foregroundStyle(.secondary)
+        } else if let suggestions = model.sourceSuggestions, !suggestions.reviewIDs.isEmpty {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 15) {
+                    if !suggestions.providers.isEmpty {
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text("AI Histories").font(.headline)
+                            ForEach(suggestions.providers, id: \.kind) { provider in
+                                providerRow(provider)
+                            }
+                        }
+                    }
+
+                    if !suggestions.folders.isEmpty {
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text("Context Folders").font(.headline)
+                            Text("macOS asks for read access to each selected folder.")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                            ForEach(suggestions.folders) { folder in
+                                folderRow(folder)
+                            }
+                        }
+                    }
+                }
+                .padding(.trailing, 7)
+            }
+            .frame(maxHeight: 326)
+        } else {
+            Text("No local sources found. You can choose a transcript folder below.")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func providerRow(_ provider: ScanSource) -> some View {
+        let paths = [provider.path] + provider.additionalPaths
+        let connected = model.contents?.sources.contains {
+            $0.kind == provider.kind && ($0.isAutomatic || paths.contains($0.path))
+        } == true
+        return reviewRow(provider.name, paths: paths, connected: connected, isSelected: Binding {
+            selectedProviders.contains(provider.kind)
+        } set: { enabled in
+            if enabled { selectedProviders.insert(provider.kind) } else { selectedProviders.remove(provider.kind) }
+        })
+    }
+
+    private func folderRow(_ folder: SuggestedContextFolder) -> some View {
+        let connected = model.contents?.sources.contains {
+            $0.kind == .fullImport && $0.path == folder.url.path
+        } == true
+        return reviewRow(folder.title, paths: [folder.url.path], connected: connected, isSelected: Binding {
+            selectedFolders.contains(folder.id)
+        } set: { enabled in
+            if enabled { selectedFolders.insert(folder.id) } else { selectedFolders.remove(folder.id) }
+        })
+    }
+
+    private func reviewRow(_ title: String, paths: [String], connected: Bool, isSelected: Binding<Bool>) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Toggle(title, isOn: isSelected)
+                    .toggleStyle(.checkbox)
+                Spacer()
+                if connected {
+                    Text("Included").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            ForEach(paths, id: \.self) { path in
+                Text(path)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(path)
+                    .padding(.leading, 21)
+            }
+        }
+        .padding(8)
+        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 7))
+    }
+
+    private func chooseFolder(_ kind: SourceKind) {
+        dismiss()
+        DispatchQueue.main.async { model.addFolder(kind: kind) }
     }
 }

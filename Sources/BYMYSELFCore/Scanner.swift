@@ -5,16 +5,22 @@ import Foundation
 public enum SourceKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case codex
     case claudeCode
+    case geminiCLI
+    case githubCopilotCLI
     case antigravity
     case genericFolder
     case fullImport
 
     public var id: String { rawValue }
 
+    public static let automaticProviders: [SourceKind] = [.codex, .claudeCode, .geminiCLI, .githubCopilotCLI, .antigravity]
+
     public var title: String {
         switch self {
         case .codex: "Codex"
         case .claudeCode: "Claude Code"
+        case .geminiCLI: "Gemini CLI"
+        case .githubCopilotCLI: "GitHub Copilot CLI"
         case .antigravity: "Antigravity"
         case .genericFolder: "Transcript folder"
         case .fullImport: "Full Import"
@@ -25,6 +31,8 @@ public enum SourceKind: String, Codable, CaseIterable, Sendable, Identifiable {
         switch self {
         case .codex: "Choose ~/.codex/sessions or ~/.codex/archived_sessions."
         case .claudeCode: "Choose ~/.claude/projects or one project folder inside it."
+        case .geminiCLI: "Choose ~/.gemini/tmp."
+        case .githubCopilotCLI: "Choose ~/.copilot/session-state."
         case .antigravity: "Choose brain under ~/.gemini/antigravity, antigravity-cli, or antigravity-ide."
         case .genericFolder: "Choose a folder with TXT, Markdown, or structured JSON and JSONL transcripts."
         case .fullImport: "Choose local folders to detect AI transcripts, structured exports, and plain text."
@@ -38,17 +46,24 @@ public struct ScanSource: Codable, Sendable, Identifiable, Equatable {
     public var path: String
     public var bookmark: Data?
     public var kind: SourceKind
+    public var isAutomatic: Bool
+    public var additionalPaths: [String]
 
-    public init(id: UUID = UUID(), name: String, path: String, bookmark: Data? = nil, kind: SourceKind) {
+    public init(
+        id: UUID = UUID(), name: String, path: String, bookmark: Data? = nil, kind: SourceKind,
+        isAutomatic: Bool = false, additionalPaths: [String] = []
+    ) {
         self.id = id
         self.name = name
         self.path = path
         self.bookmark = bookmark
         self.kind = kind
+        self.isAutomatic = isAutomatic
+        self.additionalPaths = additionalPaths
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, path, bookmark, kind, fullImport
+        case id, name, path, bookmark, kind, fullImport, transcriptKind, isAutomatic, additionalPaths
     }
 
     public init(from decoder: Decoder) throws {
@@ -58,8 +73,17 @@ public struct ScanSource: Codable, Sendable, Identifiable, Equatable {
         path = try values.decode(String.self, forKey: .path)
         bookmark = try values.decodeIfPresent(Data.self, forKey: .bookmark)
         let storedKind = try values.decode(SourceKind.self, forKey: .kind)
-        let automatic = try values.decodeIfPresent(Bool.self, forKey: .fullImport) ?? false
-        kind = storedKind == .genericFolder && automatic ? .fullImport : storedKind
+        let fullImport = try values.decodeIfPresent(Bool.self, forKey: .fullImport) ?? false
+        let transcriptKind = try values.decodeIfPresent(String.self, forKey: .transcriptKind).flatMap(SourceKind.init(rawValue:))
+        if storedKind == .genericFolder, fullImport {
+            kind = .fullImport
+        } else if storedKind == .genericFolder, let transcriptKind, SourceKind.automaticProviders.contains(transcriptKind) {
+            kind = transcriptKind
+        } else {
+            kind = storedKind
+        }
+        isAutomatic = try values.decodeIfPresent(Bool.self, forKey: .isAutomatic) ?? false
+        additionalPaths = try values.decodeIfPresent([String].self, forKey: .additionalPaths) ?? []
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -69,8 +93,12 @@ public struct ScanSource: Codable, Sendable, Identifiable, Equatable {
         try values.encode(path, forKey: .path)
         try values.encodeIfPresent(bookmark, forKey: .bookmark)
         // Older readers can open the vault and treat this source as a transcript folder.
-        try values.encode(kind == .fullImport ? SourceKind.genericFolder : kind, forKey: .kind)
+        let usesTranscriptKind = kind == .geminiCLI || kind == .githubCopilotCLI
+        try values.encode(kind == .fullImport || usesTranscriptKind ? SourceKind.genericFolder : kind, forKey: .kind)
         if kind == .fullImport { try values.encode(true, forKey: .fullImport) }
+        if usesTranscriptKind { try values.encode(kind.rawValue, forKey: .transcriptKind) }
+        if isAutomatic { try values.encode(true, forKey: .isAutomatic) }
+        if !additionalPaths.isEmpty { try values.encode(additionalPaths, forKey: .additionalPaths) }
     }
 
     public static func authorized(folder: URL, kind: SourceKind) throws -> ScanSource {
@@ -139,10 +167,49 @@ public enum LocalScanner {
     private static let maximumWarnings = 20
 
     public static func scan(_ source: ScanSource, excludingFolder: URL? = nil) throws -> ScanResult {
-        try withoutCloudDownloads { try scanLocal(source, excludingFolder: excludingFolder) }
+        try withoutCloudDownloads {
+            var budget = ScanBudget()
+            var records: [InteractionRecord] = []
+            var warnings: [String] = []
+            var readable = false
+            var firstError: Error?
+            let additionalPaths = source.isAutomatic && source.bookmark == nil ? source.additionalPaths : []
+            for path in [source.path] + additionalPaths {
+                if budget.exhausted { break }
+                do {
+                    let result = try scanLocal(source, path: path, excludingFolder: excludingFolder, budget: &budget)
+                    records.append(contentsOf: result.records)
+                    warnings.append(contentsOf: result.warnings)
+                    readable = true
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    firstError = firstError ?? error
+                    warnings.append("Could not read \(URL(fileURLWithPath: path).lastPathComponent).")
+                }
+            }
+            if !readable, let firstError { throw firstError }
+            if budget.exhausted {
+                warnings.append(source.isAutomatic
+                    ? "This history exceeds the scan size limit. Some conversations were skipped."
+                    : "This scan reached its size limit. Choose a smaller folder to import more.")
+            }
+            return ScanResult(records: records, warnings: warnings)
+        }
     }
 
-    fileprivate static func withoutCloudDownloads<T>(_ work: () throws -> T) throws -> T {
+    private struct ScanBudget {
+        var entryCount = 0
+        var recordIDs: Set<String> = []
+        var textRemaining = textLimit
+        var bytesRemaining = sourceReadLimit
+
+        var exhausted: Bool {
+            entryCount >= entryLimit || recordIDs.count >= recordLimit || textRemaining <= 0 || bytesRemaining <= 0
+        }
+    }
+
+    static func withoutCloudDownloads<T>(_ work: () throws -> T) throws -> T {
         // Dataless File Provider directories can otherwise materialize during enumeration.
         let ioType = IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES
         let scope = IOPOL_SCOPE_THREAD
@@ -154,7 +221,9 @@ public enum LocalScanner {
         return try work()
     }
 
-    private static func scanLocal(_ source: ScanSource, excludingFolder: URL?) throws -> ScanResult {
+    private static func scanLocal(
+        _ source: ScanSource, path: String, excludingFolder: URL?, budget: inout ScanBudget
+    ) throws -> ScanResult {
         let folder: URL
         if let bookmark = source.bookmark {
             var stale = false
@@ -167,7 +236,7 @@ public enum LocalScanner {
             folder = resolved
         } else {
             // Explicit path sources let local callers use the scanner without an app-sandbox bookmark.
-            folder = URL(fileURLWithPath: source.path, isDirectory: true)
+            folder = URL(fileURLWithPath: path, isDirectory: true)
         }
         defer { if source.bookmark != nil { folder.stopAccessingSecurityScopedResource() } }
 
@@ -216,18 +285,13 @@ public enum LocalScanner {
         let rootParts = root.pathComponents
         let dates = ScanDates()
         var records: [InteractionRecord] = []
-        var recordIDs: Set<String> = []
-        var textRemaining = textLimit
-        var bytesRemaining = sourceReadLimit
-        var entryCount = 0
+        let includesRoot = source.isAutomatic && (source.kind == .codex || source.kind == .antigravity)
+        let rootName = source.kind == .antigravity ? root.deletingLastPathComponent().lastPathComponent : root.lastPathComponent
 
         for case let entry as URL in entries {
             try Task.checkCancellation()
-            entryCount += 1
-            if entryCount > entryLimit || records.count >= recordLimit || textRemaining <= 0 || bytesRemaining <= 0 {
-                warnings.append("This scan reached its size limit. Choose a smaller folder to import more.")
-                break
-            }
+            if budget.exhausted { break }
+            budget.entryCount += 1
 
             let entryParts = entry.pathComponents
             guard entryParts.starts(with: rootParts), entryParts.count > rootParts.count else {
@@ -239,7 +303,7 @@ public enum LocalScanner {
                 continue
             }
             let parts = Array(entryParts.dropFirst(rootParts.count))
-            let relative = parts.joined(separator: "/")
+            let relative = (includesRoot ? [rootName] + parts : parts).joined(separator: "/")
             guard let properties = try? entry.resourceValues(forKeys: keys) else {
                 warn("Could not inspect \(relative).")
                 entries.skipDescendants()
@@ -269,7 +333,20 @@ public enum LocalScanner {
             } else {
                 kind = source.kind
             }
+            if source.isAutomatic || source.kind == .geminiCLI || source.kind == .githubCopilotCLI {
+                guard isTranscriptPath(parts, kind: kind, isDirectory: properties.isDirectory == true) else {
+                    entries.skipDescendants()
+                    continue
+                }
+            }
             guard properties.isRegularFile == true, matches(parts, kind: kind) else { continue }
+            if kind == .geminiCLI, entry.pathExtension.lowercased() == "json" {
+                let current = entry.deletingPathExtension().appendingPathExtension("jsonl")
+                if let currentProperties = try? current.resourceValues(forKeys: keys),
+                   currentProperties.isRegularFile == true, currentProperties.isSymbolicLink != true {
+                    continue
+                }
+            }
             if properties.isUbiquitousItem == true, properties.ubiquitousItemDownloadingStatus != .current {
                 warn("Skipped \(relative) because the file is not available offline.")
                 continue
@@ -285,22 +362,29 @@ public enum LocalScanner {
 
             do {
                 defer { try? file.close() }
-                let remainingRecords = recordLimit - records.count
+                let remainingRecords = recordLimit - budget.recordIDs.count
                 let outcome = try read(
                     file, kind: kind, extension: entry.pathExtension.lowercased(), dates: dates,
-                    textLimit: textRemaining, recordLimit: remainingRecords, bytesRemaining: &bytesRemaining
+                    textLimit: budget.textRemaining, recordLimit: remainingRecords, bytesRemaining: &budget.bytesRemaining
                 )
                 if outcome.limited { warn("Part of \(relative) exceeded the scan limits.") }
                 if outcome.invalidLines > 0 { warn("Skipped \(outcome.invalidLines) unreadable lines in \(relative).") }
 
                 for message in outcome.messages {
                     // Codex moves these globally named files between active and archived sessions.
-                    let identityPath = message.equivalentCodexFormat != nil && entry.lastPathComponent.hasPrefix("rollout-")
-                        ? entry.lastPathComponent : relative
+                    let identityPath: String
+                    if message.equivalentCodexFormat != nil && entry.lastPathComponent.hasPrefix("rollout-") {
+                        identityPath = entry.lastPathComponent
+                    } else if kind == .geminiCLI {
+                        // Gemini keeps the same session filename and message IDs when migrating JSON to JSONL.
+                        identityPath = (relative as NSString).deletingPathExtension
+                    } else {
+                        identityPath = relative
+                    }
                     let identity = "\(source.id.uuidString)\u{0}\(identityPath)\u{0}\(message.key)"
                     let id = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
-                    guard recordIDs.insert(id).inserted else { continue }
-                    textRemaining -= message.text.utf8.count
+                    guard budget.recordIDs.insert(id).inserted else { continue }
+                    budget.textRemaining -= message.text.utf8.count
                     records.append(InteractionRecord(
                         id: id, sourceID: source.id, sourceName: source.name, relativePath: relative,
                         role: message.role, text: message.text, timestamp: message.timestamp
@@ -317,7 +401,7 @@ public enum LocalScanner {
         return ScanResult(records: records, warnings: warnings)
     }
 
-    fileprivate static func validatedFolder(_ folder: URL) throws -> URL {
+    static func validatedFolder(_ folder: URL) throws -> URL {
         let root = folder.standardizedFileURL
         if isCloudStorage(root) { throw ScanSourceError.nonLocalFolder }
         guard root.isFileURL,
@@ -342,7 +426,7 @@ public enum LocalScanner {
     }
 
     private static func fullImportKind(_ path: [String], isDirectory: Bool, hidden: Bool) -> SourceKind? {
-        guard let index = path.firstIndex(where: { [".codex", ".claude", ".gemini", ".system_generated"].contains($0) }) else {
+        guard let index = path.firstIndex(where: { [".codex", ".claude", ".gemini", ".copilot", ".system_generated"].contains($0) }) else {
             return hidden ? nil : .fullImport
         }
         let descendants = path.suffix(from: index + 1)
@@ -357,6 +441,11 @@ public enum LocalScanner {
             return hidden ? nil : .claudeCode
         case ".gemini":
             if descendants.isEmpty { return isDirectory ? .antigravity : nil }
+            if descendants.first == "tmp" {
+                let sessionPath = Array(descendants.dropFirst())
+                return !hidden && (sessionPath.isEmpty ? isDirectory :
+                    isTranscriptPath(sessionPath, kind: .geminiCLI, isDirectory: isDirectory)) ? .geminiCLI : nil
+            }
             guard let agent = descendants.first, ["antigravity", "antigravity-cli", "antigravity-ide"].contains(agent) else {
                 return nil
             }
@@ -367,6 +456,12 @@ public enum LocalScanner {
                 return antigravityLogScope(agentPath.suffix(from: generated + 1), isDirectory: isDirectory, hidden: hidden)
             }
             return isDirectory && !hidden ? .antigravity : nil
+        case ".copilot":
+            if descendants.isEmpty { return isDirectory ? .githubCopilotCLI : nil }
+            guard descendants.first == "session-state", !hidden else { return nil }
+            let sessionPath = Array(descendants.dropFirst())
+            return (sessionPath.isEmpty ? isDirectory :
+                isTranscriptPath(sessionPath, kind: .githubCopilotCLI, isDirectory: isDirectory)) ? .githubCopilotCLI : nil
         default:
             return antigravityLogScope(descendants, isDirectory: isDirectory, hidden: hidden)
         }
@@ -387,10 +482,36 @@ public enum LocalScanner {
             return ext == "jsonl" && filename.hasPrefix("rollout-")
         case .claudeCode:
             return ext == "jsonl"
+        case .geminiCLI:
+            return filename.hasPrefix("session-") && ["json", "jsonl"].contains(ext)
+        case .githubCopilotCLI:
+            return filename == "events.jsonl"
         case .antigravity:
             return filename == "transcript.jsonl"
         case .genericFolder, .fullImport:
             return ["txt", "md", "markdown", "json", "jsonl"].contains(ext)
+        }
+    }
+
+    private static func isTranscriptPath(_ parts: [String], kind: SourceKind, isDirectory: Bool) -> Bool {
+        switch kind {
+        case .codex, .fullImport, .genericFolder:
+            return true
+        case .claudeCode:
+            return isDirectory ? parts.count == 1 : parts.count == 2 && !parts[1].hasPrefix("agent-")
+        case .githubCopilotCLI:
+            return parts.count == (isDirectory ? 1 : 2)
+        case .geminiCLI:
+            if isDirectory { return parts.count == 1 || (parts.count == 2 && parts[1] == "chats") }
+            return parts.count == 3 && parts[1] == "chats"
+        case .antigravity:
+            switch parts.count {
+            case 1: return isDirectory
+            case 2: return isDirectory && parts[1] == ".system_generated"
+            case 3: return isDirectory && parts[1] == ".system_generated" && parts[2] == "logs"
+            case 4: return !isDirectory && parts[1] == ".system_generated" && parts[2] == "logs"
+            default: return false
+            }
         }
     }
 
@@ -449,6 +570,96 @@ private struct FileOutcome {
     var limited = false
 }
 
+private struct GeminiSession {
+    struct Message {
+        let role: String?
+        let timestamp: Date?
+        let displayContent: String?
+        let hasDisplayContent: Bool
+        var text: String?
+
+        init(_ row: [String: Any], dates: ScanDates) {
+            role = ["user": "user", "gemini": "assistant"][row["type"] as? String ?? ""]
+            timestamp = dates.parse(row["timestamp"])
+            hasDisplayContent = role == "user" && row["displayContent"] != nil
+            displayContent = hasDisplayContent ? Self.readText(row["displayContent"]) : nil
+            text = role.flatMap { _ in Self.readText(row["content"]) }
+        }
+
+        func parsed(id: String) -> ParsedMessage? {
+            guard let role, let text = hasDisplayContent ? displayContent : text else { return nil }
+            return ParsedMessage(role: role, text: text, timestamp: timestamp, key: id)
+        }
+
+        static func readText(_ value: Any?) -> String? {
+            guard let value else { return nil }
+            let parts = (value as? [Any] ?? [value]).compactMap { part -> String? in
+                let block = part as? [String: Any]
+                guard block?["thought"] as? Bool != true,
+                      let text = LocalScanner.cleanText((part as? String) ?? block?["text"] as? String) else {
+                    return nil
+                }
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.hasPrefix("<session_context>"), !trimmed.hasPrefix("<hook_context>") else {
+                    return nil
+                }
+                return text
+            }
+            return LocalScanner.cleanText(parts.joined(separator: "\n\n"))
+        }
+    }
+
+    private var byID: [String: Message] = [:]
+    private var order: [String] = []
+    private(set) var isSubagent = false
+    var count: Int { byID.count }
+    var messages: [ParsedMessage] { order.compactMap { byID[$0]?.parsed(id: $0) } }
+
+    mutating func apply(_ row: [String: Any], dates: ScanDates) {
+        if let rewind = row["$rewindTo"] as? String {
+            let index = order.firstIndex(of: rewind) ?? 0
+            for id in order[index...] { byID.removeValue(forKey: id) }
+            order.removeSubrange(index...)
+        } else if let patch = row["$patch"] as? [String: Any] {
+            update(patch)
+            for updateRow in patch["updates"] as? [[String: Any]] ?? [] { update(updateRow) }
+            if let ids = patch["removeIds"] as? [String] {
+                let removed = Set(ids)
+                for id in removed { byID.removeValue(forKey: id) }
+                order.removeAll { removed.contains($0) }
+            }
+            if let ids = patch["orderIds"] as? [String] {
+                var moved: Set<String> = []
+                let tail = ids.filter { byID[$0] != nil && moved.insert($0).inserted }
+                order.removeAll { moved.contains($0) }
+                order.append(contentsOf: tail)
+            }
+        } else if let metadata = row["$set"] as? [String: Any] {
+            if let kind = metadata["kind"] as? String { isSubagent = kind == "subagent" }
+            if let rows = metadata["messages"] as? [[String: Any]] {
+                byID.removeAll()
+                order.removeAll()
+                for message in rows { add(message, dates: dates) }
+            }
+        } else if row["sessionId"] is String, row["projectHash"] is String {
+            if let kind = row["kind"] as? String { isSubagent = kind == "subagent" }
+        } else {
+            add(row, dates: dates)
+        }
+    }
+
+    private mutating func add(_ row: [String: Any], dates: ScanDates) {
+        guard let id = row["id"] as? String else { return }
+        if byID[id] == nil { order.append(id) }
+        byID[id] = Message(row, dates: dates)
+    }
+
+    private mutating func update(_ patch: [String: Any]) {
+        guard let id = patch["id"] as? String, let content = patch["content"], byID[id] != nil else { return }
+        byID[id]?.text = Message.readText(content)
+    }
+}
+
 private extension LocalScanner {
     static func read(
         _ file: FileHandle, kind: SourceKind, extension ext: String, dates: ScanDates,
@@ -482,19 +693,22 @@ private extension LocalScanner {
         }
 
         if ext != "jsonl" {
-            let allowed = min(lineLimit, bytesRemaining)
+            let allowed = min(kind == .geminiCLI ? fileReadLimit : lineLimit, bytesRemaining)
             let data = try file.read(upToCount: allowed + 1) ?? Data()
             bytesRemaining = max(0, bytesRemaining - data.count)
             guard data.count <= allowed else { return FileOutcome(limited: true) }
             if ext == "json" {
                 let document = try JSONSerialization.jsonObject(with: data)
                 let object = document as? [String: Any]
+                let scannedKind = kind == .fullImport && object?["sessionId"] is String
+                    && object?["projectHash"] is String ? .geminiCLI : kind
+                if scannedKind == .geminiCLI, object?["kind"] as? String == "subagent" { return outcome }
                 let rows = document as? [[String: Any]] ?? object?["messages"] as? [[String: Any]]
                     ?? object?["conversation"] as? [[String: Any]]
                 for (index, row) in (rows ?? object.map { [$0] } ?? []).enumerated() {
                     try Task.checkCancellation()
                     let number = index + 1
-                    guard let message = parse(row, kind: kind, number: number, dates: dates) else { continue }
+                    guard let message = parse(row, kind: scannedKind, number: number, dates: dates) else { continue }
                     if !append(message, number: number) { break }
                 }
                 return outcome
@@ -516,6 +730,7 @@ private extension LocalScanner {
         var line = Data()
         var overlong = false
         var endOfFile = false
+        var geminiSession = kind == .geminiCLI ? GeminiSession() : nil
 
         func consumeLine() -> Bool {
             ordinal += 1
@@ -527,6 +742,14 @@ private extension LocalScanner {
             guard line.contains(where: { $0 != 9 && $0 != 13 && $0 != 32 }) else { return true }
             guard let row = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else {
                 outcome.invalidLines += 1
+                return true
+            }
+            if geminiSession != nil {
+                geminiSession?.apply(row, dates: dates)
+                if (geminiSession?.count ?? 0) > entryLimit {
+                    outcome.limited = true
+                    return false
+                }
                 return true
             }
             guard let message = parse(row, kind: kind, number: ordinal, dates: dates) else { return true }
@@ -565,6 +788,12 @@ private extension LocalScanner {
         } else if bytesRemaining == 0 || fileRemaining == 0 {
             outcome.limited = true
         }
+        // A later rewind or patch can change any earlier Gemini message. Import only a complete replay.
+        if let geminiSession, endOfFile, !outcome.limited, !geminiSession.isSubagent {
+            for (number, message) in geminiSession.messages.enumerated() {
+                if !append(message, number: number) { break }
+            }
+        }
         return outcome
     }
 
@@ -592,6 +821,15 @@ private extension LocalScanner {
                   let role = humanRole(type), let message = row["message"] as? [String: Any],
                   let text = contentText(message["content"]) else { return nil }
             return ParsedMessage(role: role, text: text, timestamp: timestamp, key: row["uuid"] as? String ?? String(number))
+        case .geminiCLI:
+            return GeminiSession.Message(row, dates: dates).parsed(id: row["id"] as? String ?? String(number))
+        case .githubCopilotCLI:
+            guard row["agentId"] as? String == nil,
+                  let role = ["user.message": "user", "assistant.message": "assistant"][type ?? ""],
+                  let data = row["data"] as? [String: Any], let text = cleanText(data["content"] as? String) else {
+                return nil
+            }
+            return ParsedMessage(role: role, text: text, timestamp: timestamp, key: row["id"] as? String ?? String(number))
         case .antigravity:
             guard let role = ["USER_INPUT": "user", "PLANNER_RESPONSE": "assistant"][type ?? ""],
                   row["status"] as? String != "CLEARED", let content = cleanText(row["content"] as? String) else { return nil }
@@ -613,6 +851,8 @@ private extension LocalScanner {
             return .codex
         case "USER_INPUT", "PLANNER_RESPONSE", "RUN_COMMAND":
             return .antigravity
+        case "user.message", "assistant.message":
+            return .githubCopilotCLI
         case "progress", "summary", "queue-operation", "file-history-snapshot", "last-prompt", "system":
             return .claudeCode
         default:

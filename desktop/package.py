@@ -94,8 +94,10 @@ def build(platform, output, runtime_path):
             "README.md": ROOT / "desktop/README.md",
             "resources/app/LICENSE": ROOT / "LICENSE",
             "resources/app/package.json": ROOT / "desktop/package.json",
+            "resources/app/ai-histories.cjs": ROOT / "desktop/ai-histories.cjs",
             "resources/app/main.cjs": ROOT / "desktop/main.cjs",
             "resources/app/preload.cjs": ROOT / "desktop/preload.cjs",
+            "resources/app/updates.cjs": ROOT / "desktop/updates.cjs",
             "resources/app/icon.png": ROOT / "site/icon.png",
             "resources/app/app.html": html,
         }

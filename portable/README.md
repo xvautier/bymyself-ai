@@ -9,7 +9,7 @@ python3 portable/build.py --output dist/portable/bymyself.ai.html
 node --test portable/core.test.mjs
 ```
 
-Open the built `bymyself.ai.html` directly from your filesystem. Create a vault or open an existing `index.html`. Choose a transcript format or use **Full Import** to automatically recognize Codex, Claude Code, Antigravity, and generic transcripts among the local TXT, Markdown, JSON, and JSONL files you select. Save the encrypted vault in a private local folder. Depending on your browser, you may need to choose a save location through the browser's download settings.
+Open the built `bymyself.ai.html` directly from your filesystem. Create a vault or open an existing `index.html`. Your browser grants access to the files you select. Choose a transcript format or use **Full Import** to recognize Codex, Claude Code, Gemini CLI, GitHub Copilot CLI, Antigravity, and generic transcripts among local TXT, Markdown, JSON, and JSONL files. Save the encrypted vault in a private local folder. Depending on your browser, you may need to choose a save location through the browser's download settings.
 
 The header shows the installed version so you can compare it with the public release notes before choosing to replace your local file.
 

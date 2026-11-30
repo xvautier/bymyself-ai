@@ -36,21 +36,22 @@
       <section class="site-panel download-panel shell" id="panel-download" role="tabpanel" aria-labelledby="tab-download" tabindex="0">
         <div class="hero-copy">
           <h1 id="hero-title">Your context is <em>your edge.</em></h1>
-          <p>As AI agents take on more work, your judgment matters more. Keep the conversations you choose in a private, searchable dataset. Free, <a href="https://github.com/xvautier/bymyself-ai" target="_blank" rel="noopener noreferrer">open source</a>, and usable offline.</p>
+          <p>As AI agents take on more work, your judgment matters more. Keep the conversations you choose in a private, searchable vault. Free and <a href="https://github.com/xvautier/bymyself-ai" target="_blank" rel="noopener noreferrer">open source</a>.</p>
         </div>
         <div class="download-controls" id="download">
+          <p class="release-scope"><strong>Offline desktop beta · v0.5.0</strong><br>For Apple Silicon Macs and Ubuntu x64. The app has no Internet access. It makes no startup update checks, opens no external links and listens on no IP ports. <a href="/trust#editions">Platform details</a></p>
           <a class="button download-button" id="primary-download" aria-describedby="download-note" hidden>Download</a>
           <p class="download-note" id="download-note">Review the release before downloading.</p>
           <div class="download-options">
             <details class="platform-chooser" id="os-choices">
               <summary id="os-choice-label">Choose your operating system</summary>
-              <ul class="platform-list" id="platform-list" aria-label="Available operating systems" hidden>
+              <ul class="platform-list" id="platform-list" aria-label="Desktop platforms" hidden>
                 <li data-platform="macos" hidden>
                   <button class="platform-action" data-platform-action type="button">macOS</button>
                   <span data-platform-status></span>
                 </li>
                 <li data-platform="windows" hidden>
-                  <button class="platform-action" data-platform-action type="button">Windows</button>
+                  <span class="platform-label">Windows</span>
                   <span data-platform-status></span>
                 </li>
                 <li data-platform="linux" hidden>
@@ -65,7 +66,7 @@
               <div class="source-body">
                 <a class="source-link" id="source-link" href="/source/BYMYSELF.ai-source.zip">Get the source code</a>
                 <p>On macOS, open the source folder in Terminal and run <code>./install.sh</code>. Requires macOS 14 or later, Xcode 16 or later, and Python 3.</p>
-                <a href="https://github.com/xvautier/bymyself-ai/tree/main/desktop" target="_blank" rel="noopener noreferrer">Windows and Linux source build instructions</a>
+                <a href="https://github.com/xvautier/bymyself-ai/blob/caa089ca055afd23c3837736a4a392a1c2002d13/desktop/README.md" target="_blank" rel="noopener noreferrer">Linux build instructions</a>
               </div>
             </details>
           </div>
@@ -76,6 +77,7 @@
         <section class="review-card" id="review" aria-labelledby="review-title">
           <h2 id="review-title" tabindex="-1">Ask your AI</h2>
           <div class="review-body">
+            <p class="review-archive" id="review-archive" hidden><span id="review-availability"></span> <a id="archived-notes">Read the release notes.</a></p>
             <p class="review-intro" id="review-intro">Get an independent explanation of what bymyself.ai does, what it reads, and what stays on your device.</p>
             <div class="download-consent" id="download-consent" hidden>
               <div class="download-selection">
@@ -98,7 +100,7 @@
 Project repository https://github.com/xvautier/bymyself-ai
 Public releases https://github.com/xvautier/bymyself-ai/releases
 
-Use the release notes, pinned source, and revision comparison where available. Explain what changed and what it means for my existing vault. Check file access, storage and encryption, local inference, network access, and updates. Trace what happens when I choose to open the donation page.
+Use the release notes, pinned source, and revision comparison where available. Explain what changed and what it means for my existing vault. Check file access, storage and encryption, local inference, network access, and updates. Check how the installed app enforces offline use and what a recipient can read from a sharing package.
 
 Explain how to check the published downloads and whether build or signing evidence ties them to the reviewed source. Cite source paths and lines where you can. Separate verified findings from release claims and identify missing evidence. Keep my vault, messages, passphrase, and private files out of the review.</pre>
               </details>
@@ -274,11 +276,11 @@ Explain how to check the published downloads and whether build or signing eviden
             </details>
             <details id="offline">
               <summary>Offline</summary>
-              <p>Import, browse, and run local inference on your device from the first launch. Version 0.4.0 checks the public release list at launch. Downloads and installation are manual. <a href="/trust">Read the network behavior for each edition.</a></p>
+              <p>Import, browse, and run local inference on your device from the first launch. The 0.5.0 apps for macOS and Ubuntu make no startup update requests. Visit the website yourself for updates or donations. Earlier versions keep their original behavior. <a href="/trust">Read the network behavior for each edition.</a></p>
             </details>
             <details id="personal">
               <summary>Personal</summary>
-              <p>You choose what to import and decide what to keep, move, or share.</p>
+              <p>You choose what to import. Before sharing, review the listing and records, confirm you have permission, and save an encrypted recipient package. An optional private table in your own vault keeps track of aliases.</p>
             </details>
             <details id="independence">
               <summary>Independence</summary>
@@ -296,7 +298,7 @@ Explain how to check the published downloads and whether build or signing eviden
           <details class="content-details">
             <summary>What a personal dataset makes possible</summary>
             <p>Today, it starts with the AI conversations you choose to keep. They stay in an encrypted vault on your computer.</p>
-            <p>Someday, you might choose to share a small part of that record. A prospective client could see how you reached a decision, or someone helping you solve a problem could start with the context you already have. Review what a recipient would learn and get the permissions needed to share it.</p>
+            <p>You can share a small, reviewed part of that record. A prospective client could see how you reached a decision, or someone helping you solve a problem could start with the context you already have. Review what a recipient would learn and get the permissions needed to share it.</p>
           </details>
         </article>
       </section>
@@ -304,7 +306,7 @@ Explain how to check the published downloads and whether build or signing eviden
       <section class="site-panel shell" id="panel-updates" role="tabpanel" aria-labelledby="tab-updates" tabindex="0">
         <div class="content-panel updates" id="updates">
           <h2 id="updates-title">Each update is your choice.</h2>
-          <p>Your copy has no expiration date and keeps working offline on a compatible computer.</p>
+          <p>Your copy has no expiration date. To check for updates after installing 0.5.0, return to this website. Older installations keep the network behavior described in their own release notes.</p>
           <section class="release-history" aria-labelledby="release-history-title">
             <h3 id="release-history-title">Release history</h3>
             <ul id="update-history" role="list" hidden></ul>

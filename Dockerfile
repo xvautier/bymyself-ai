@@ -3,8 +3,9 @@ FROM ${CADDY_BASE}
 
 RUN if [ -n "$(getcap /usr/bin/caddy)" ]; then setcap -r /usr/bin/caddy; fi
 COPY Caddyfile.site /etc/caddy/Caddyfile
-COPY site/index.html site/trust.html site/styles.css site/icon.png site/app.js site/releases.json /srv/
+COPY --chmod=0644 site/index.html site/trust.html site/styles.css site/icon.png site/app.js site/releases.json /srv/
 COPY site/source/ /srv/source/
+RUN chmod 0755 /srv/source && chmod 0644 /srv/source/BYMYSELF.ai-source.zip /srv/source/BYMYSELF.ai-source.zip.sha256
 
 ENV XDG_CONFIG_HOME=/tmp XDG_DATA_HOME=/tmp PORT=3000
 USER 65532:65532

@@ -30,6 +30,12 @@
 		file_server
 	}
 
+	handle /trust {
+		rewrite * /trust.html
+		root * /srv
+		file_server
+	}
+
 	@pages path / /index.html /styles.css /icon.png /app.js /releases.json
 	handle @pages {
 		root * /srv

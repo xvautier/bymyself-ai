@@ -122,6 +122,8 @@ RELEASE_040_PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
     "packaging/ReleaseCheck.entitlements",
 }
 PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
+    "site/trust.html",
+    "SECURITY.md",
     "Sources/BYMYSELFCore/LocalSourceDiscovery.swift",
     "desktop/linux-offline.py",
     "Sources/BYMYSELFApp/OfflineBoundary.swift",
@@ -167,7 +169,8 @@ def verify_source(blob, *, allow_legacy=False):
     files = {entry.filename for entry in entries if not entry.is_dir()}
     permitted = {f"{SOURCE_ROOT}/{name}" for name in PUBLIC_SOURCE}
     if allow_legacy:
-        for layout in (PRE_UPDATE_PUBLIC_SOURCE, RELEASE_040_PUBLIC_SOURCE):
+        for layout in (PRE_UPDATE_PUBLIC_SOURCE, RELEASE_040_PUBLIC_SOURCE,
+                       RELEASE_040_PUBLIC_SOURCE | {"site/trust.html", "SECURITY.md"}):
             if files == {f"{SOURCE_ROOT}/{name}" for name in layout}:
                 permitted = files
                 break

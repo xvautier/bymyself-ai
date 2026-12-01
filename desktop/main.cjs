@@ -309,8 +309,10 @@ async function runPageVerification(passphrase, fixture, savedVault) {
     throw new Error("Classification must stay in the app window and show completed progress.");
   }
   const processedRecords = Number(byId("inference-log-count").textContent);
-  const inputTokens = Number(byId("inference-log-tokens").textContent);
-  if (processedRecords !== expectedCount || inputTokens <= 0 ||
+  const tokenText = byId("inference-log-tokens").textContent;
+  const grouping = new Intl.NumberFormat().formatToParts(1000000).find(part => part.type === "group")?.value;
+  const inputTokens = Number(grouping ? tokenText.replaceAll(grouping, "") : tokenText);
+  if (processedRecords !== expectedCount || !Number.isSafeInteger(inputTokens) || inputTokens <= 0 ||
       !byId("inference-log-entries").textContent.includes("Engineering") ||
       !byId("inference-log-entries").textContent.includes("Unclassified") ||
       byId("inference-log-entries").textContent.includes("Previous project results")) {

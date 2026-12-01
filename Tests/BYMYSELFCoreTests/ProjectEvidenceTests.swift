@@ -71,6 +71,10 @@ import Testing
     #expect(inferred.score.map { $0 > 0 && $0 <= 1 } == true)
     #expect(snapshot.rows[1].score == nil)
     #expect(snapshot.rows[1].reasons.isEmpty)
+    let saved = ProjectEvidence.snapshot(project: project, in: contents, page: 0, includeMatchReasons: false)
+    #expect(saved.totalMatches == snapshot.totalMatches)
+    #expect(saved.rows.first?.origin == .inferred)
+    #expect(saved.rows.allSatisfy { $0.score == nil && $0.reasons.isEmpty })
     let reader = try #require(InferenceMapConversation(
         records: contents.records, absoluteRecordIndex: inferred.recordIndex, page: 0, requestID: "project-reader"
     ))

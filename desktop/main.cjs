@@ -214,9 +214,9 @@ async function runPageVerification(passphrase, fixture, savedVault) {
     if (!byId("results").textContent.includes("Synthetic desktop fixture.")) {
       throw new Error("The reopened vault lost the synthetic transcript.");
     }
-    byId("inference-log-tab").click();
+    byId("classification-tab").click();
     if (!byId("inference-log-entries").textContent.includes("Engineering")) {
-      throw new Error("The reopened vault lost its local inference log.");
+      throw new Error("The reopened vault lost its classification history.");
     }
     return;
   }
@@ -224,9 +224,11 @@ async function runPageVerification(passphrase, fixture, savedVault) {
   byId("passphrase").value = byId("confirm").value = passphrase;
   byId("authenticate").requestSubmit();
   await waitFor(() => !byId("workspace").hidden && !byId("import").disabled, "fresh vault creation");
-  byId("local-inference-tab").click();
-  if (byId("inference-state").textContent !== "Local inference is off." ||
-      byId("enable-inference").hidden) throw new Error("Local inference must start off in a fresh vault.");
+  byId("classification-tab").click();
+  if (byId("enable-inference").hidden || !byId("enable-inference").disabled ||
+      !byId("classification-run").hidden || Number(byId("inference-log-count").textContent) !== 0) {
+    throw new Error("Classification must wait for records and an explicit start.");
+  }
 
   byId("dataset-tab").click();
   const codex = byId("ai-providers").querySelector('[value="codex"]');
@@ -253,21 +255,70 @@ async function runPageVerification(passphrase, fixture, savedVault) {
   byId("importer").requestSubmit();
   await waitFor(() => byId("status").textContent.includes("1 already in the vault."), "manual transcript import");
 
-  byId("local-inference-tab").click();
-  byId("enable-inference").click();
-  await waitFor(() => byId("inference-progress").textContent.startsWith("Tags ready."), "local inference");
-  if (!byId("inference-dialog").open || byId("inference-map-frame").getAttribute("sandbox") !== "allow-scripts") {
-    throw new Error("The app did not open the sandboxed local inference map.");
+  const extraCount = 120;
+  const batch = new DataTransfer();
+  for (let index = 0; index < extraCount; index++) {
+    const text = index % 2 === 0 ? fixture.text : "An unrelated violet finch sat on the alpine branch.";
+    batch.items.add(new File([text], `classification-fixture-${index}.txt`, { type: "text/plain" }));
   }
-  if (!byId("inference-map-frame").srcdoc.includes("<title>bymyself.ai · Data Map</title>")) {
-    throw new Error("The local data map must display the lowercase product name.");
+  byId("source-kind").value = "genericFolder";
+  byId("transcripts").files = batch.files;
+  byId("importer").requestSubmit();
+  await waitFor(() => byId("status").textContent.includes(`Imported ${extraCount} interactions.`),
+    "importing a multi-batch classification fixture");
+
+  byId("projects-tab").click();
+  byId("project-name").value = "Swift compiler";
+  byId("project-description").value = "Implement the Swift compiler and review the Git repository unit tests.";
+  byId("project-form").requestSubmit();
+  await waitFor(() => byId("projects-list").textContent.includes("0 included conversations"), "creating a manual project");
+
+  byId("classification-tab").click();
+  if (byId("inference-state").textContent !== "Classification is off.") {
+    throw new Error("Importing records must leave classification off.");
   }
-  byId("close-inference-map").click();
-  byId("inference-log-tab").click();
+  const progress = byId("classification-progress");
+  const pause = byId("pause-inference");
+  const historyCount = byId("inference-log-count");
+  const expectedCount = extraCount + 1;
+  let liveCount = 0;
+  const observer = new MutationObserver(() => {
+    if (liveCount || pause.hidden || pause.textContent !== "Pause") return;
+    const checked = progress.value;
+    if (checked > 0 && checked < expectedCount && Number(historyCount.textContent) === checked &&
+        byId("inference-log-entries").textContent.includes("Engineering")) {
+      liveCount = checked;
+      pause.click();
+    }
+  });
+  observer.observe(byId("classification-panel"), { subtree: true, childList: true, attributes: true });
+  try {
+    byId("enable-inference").click();
+    await waitFor(() => liveCount > 0 && pause.textContent === "Resume", "a live classification result and pause");
+    await new Promise(resolve => setTimeout(resolve, 150));
+    if (progress.value !== liveCount || Number(historyCount.textContent) !== liveCount) {
+      throw new Error("Classification progress advanced while paused.");
+    }
+    pause.click();
+  } finally {
+    observer.disconnect();
+  }
+  await waitFor(() => byId("inference-progress").textContent.startsWith("Classification complete."), "local classification");
+  if (byId("classification-panel").hidden || document.querySelector("iframe") ||
+      progress.value !== expectedCount) {
+    throw new Error("Classification must stay in the app window and show completed progress.");
+  }
   const processedRecords = Number(byId("inference-log-count").textContent);
   const inputTokens = Number(byId("inference-log-tokens").textContent);
-  if (processedRecords !== 1 || inputTokens <= 0 || !byId("inference-log-entries").textContent.includes("Engineering")) {
+  if (processedRecords !== expectedCount || inputTokens <= 0 ||
+      !byId("inference-log-entries").textContent.includes("Engineering") ||
+      !byId("inference-log-entries").textContent.includes("Unclassified") ||
+      byId("inference-log-entries").textContent.includes("Previous project results")) {
     throw new Error("The packaged classifier did not log the expected Engineering tag.");
+  }
+  byId("projects-tab").click();
+  if (!byId("projects-list").textContent.includes("0 included conversations")) {
+    throw new Error("The packaged classifier must leave project membership manual.");
   }
 
   // The hidden verification window cannot interact with native dialogs.
@@ -275,11 +326,11 @@ async function runPageVerification(passphrase, fixture, savedVault) {
   Object.defineProperty(window, "showSaveFilePicker", { value: undefined, configurable: true });
   byId("save").click();
   return { localInference: true, inferenceOffByDefault: true, networkBlocked, automaticHistoriesVerified: true,
-    processedRecords, inputTokens };
+    liveClassificationVerified: true, liveResultsBeforeCompletion: liveCount, processedRecords, inputTokens };
 }
 
 function seedVerificationSources() {
-  const fixture = { filename: fixtureRollout, contents: JSON.stringify({ type: "event_msg",
+  const fixture = { filename: fixtureRollout, text: fixtureText, contents: JSON.stringify({ type: "event_msg",
     payload: { type: "user_message", message: fixtureText } }) + "\n" };
   const sessions = path.join(verificationFolder, ".codex", "sessions", "2026", "11", "29");
   fs.mkdirSync(sessions, { recursive: true });

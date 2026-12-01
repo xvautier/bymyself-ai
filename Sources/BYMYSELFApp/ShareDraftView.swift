@@ -40,7 +40,7 @@ struct ShareDraftView: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Prepare to Share")
-                    .font(.title2.weight(.semibold))
+                    .font(WorkbenchTheme.mono(21, bold: true))
                 Text("Prepare a local copy for a recipient you approve.")
                     .foregroundStyle(.secondary)
             }
@@ -68,6 +68,7 @@ struct ShareDraftView: View {
             actions
         }
         .frame(minWidth: 690, idealWidth: 800, minHeight: 480, idealHeight: 665)
+        .background(WorkbenchTheme.panel)
         .background { WindowProtection().frame(width: 0, height: 0) }
         .onChange(of: model.contents == nil) { _, locked in
             if locked { close() }
@@ -80,9 +81,10 @@ struct ShareDraftView: View {
     private var contextPicker: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Choose context")
-                .font(.headline)
+                .font(WorkbenchTheme.mono(14, bold: true))
             TextField("Search vault records", text: $query)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
+                .workbenchField()
             if visibleRecords.isEmpty {
                 Text(records.isEmpty ? "No interactions in this vault." : "No matching interactions.")
                     .font(.callout)
@@ -113,12 +115,12 @@ struct ShareDraftView: View {
         }
         .padding(16)
         .frame(maxHeight: .infinity, alignment: .topLeading)
+        .background(WorkbenchTheme.paper)
     }
 
     private var offerSettings: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Offer")
-                .font(.headline)
+            Text("Offer").font(WorkbenchTheme.mono(14, bold: true))
             Picker("Offer type", selection: edits($draft.mode)) {
                 ForEach(ShareDraft.Mode.allCases) { mode in
                     Text(mode.title).tag(mode)
@@ -131,7 +133,8 @@ struct ShareDraftView: View {
                     Text("Monthly amount in USD")
                     TextField("Monthly amount in USD", text: edits($draft.monthlyUSD))
                         .accessibilityLabel("Monthly amount in USD")
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(.plain)
+                        .workbenchField()
                         .frame(width: 95)
                 }
             }
@@ -146,13 +149,13 @@ struct ShareDraftView: View {
 
     private var listing: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Public listing")
-                .font(.headline)
+            Text("Public listing").font(WorkbenchTheme.mono(14, bold: true))
             Text("Describe what buyers or agents can request. Review the preview for identifying details.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
             TextField("Listing title", text: edits($draft.title))
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
+                .workbenchField()
             editor("Public preview", text: edits($draft.preview))
             if draft.mode == .question {
                 editor("Question for agents", text: edits($draft.question))
@@ -162,8 +165,7 @@ struct ShareDraftView: View {
 
     private var dataReview: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Reviewed data")
-                .font(.headline)
+            Text("Reviewed data").font(WorkbenchTheme.mono(14, bold: true))
             Text("Edit the selected text here. The next screen shows the exact listing and records after assisted redaction.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -181,7 +183,7 @@ struct ShareDraftView: View {
 
     private var sharingOptions: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text("De-identification").font(.headline)
+            Text("De-identification").font(WorkbenchTheme.mono(14, bold: true))
             Text("Common contact details and recognizable secrets are masked. Add names, organizations or project terms, one per line. Context can still identify people or reveal confidential work.")
             editor("Additional terms to replace", text: edits($customTerms))
             Toggle("Use consistent aliases and keep the correspondence table in my encrypted vault", isOn: edits($useAliases))
@@ -198,13 +200,17 @@ struct ShareDraftView: View {
                 }
             }
             Divider()
-            Text("Export protection").font(.headline)
+            Text("Export protection").font(WorkbenchTheme.mono(14, bold: true))
             Toggle("Export readable JSON instead (advanced)", isOn: edits($plaintext))
             if plaintext {
                 Text("Anyone with access to listing.json or data.json can read it, even after you lock the vault. Backups and cloud sync can retain copies.")
             } else {
                 SecureField("Separate recipient passphrase (at least 12 characters)", text: edits($recipient))
+                    .textFieldStyle(.plain)
+                    .workbenchField()
                 SecureField("Confirm recipient passphrase", text: edits($confirmRecipient))
+                    .textFieldStyle(.plain)
+                    .workbenchField()
                 Text("Send the recipient passphrase separately. Keep your vault passphrase private.")
             }
         }
@@ -221,19 +227,20 @@ struct ShareDraftView: View {
             Spacer()
             Button("Close", role: .cancel, action: close)
             Button("Review Exact Export", action: preview)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(WorkbenchButtonStyle(prominent: true))
                 .disabled(!plaintext && (recipient.count < Vault.minimumPassphraseLength || recipient != confirmRecipient))
         }
+        .buttonStyle(WorkbenchButtonStyle())
         .padding(16)
     }
 
     private var reviewSheet: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Review exact export").font(.title2)
+            Text("Review exact export").font(WorkbenchTheme.mono(19, bold: true))
             if let snapshot {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Listing").font(.headline)
+                        Text("Listing").font(WorkbenchTheme.mono(14, bold: true))
                         Text(snapshot.title)
                         Text(snapshot.preview)
                         if snapshot.mode == .question { Text(snapshot.question) }
@@ -241,7 +248,7 @@ struct ShareDraftView: View {
                         if snapshot.mode == .subscription { Text("Monthly price in USD  " + snapshot.monthlyUSD) }
                         Text(snapshot.allowUpdates ? "Later updates offered." : "One version only.")
                         Divider()
-                        Text("Records (\(snapshot.records.count))").font(.headline)
+                        Text("Records (\(snapshot.records.count))").font(WorkbenchTheme.mono(14, bold: true))
                         ForEach(snapshot.records) { record in
                             Text(record.role.capitalized).font(.caption)
                             Text(record.text)
@@ -258,13 +265,15 @@ struct ShareDraftView: View {
             if let message = model.failure { Text(message).foregroundStyle(.red) }
             HStack {
                 Button("Back to Editing") { showingReview = false }
+                    .buttonStyle(WorkbenchButtonStyle())
                 Spacer()
                 Button(plaintext ? "Save Plaintext Files" : "Save Encrypted Package", action: save)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(WorkbenchButtonStyle(prominent: true))
                     .disabled(!approved || (plaintext && !plaintextConfirmed))
             }
         }
         .padding(20).frame(width: 540, height: 500)
+        .background(WorkbenchTheme.panel)
         .background { WindowProtection().frame(width: 0, height: 0) }
         .disabled(model.busy)
         .interactiveDismissDisabled(model.busy)
@@ -276,7 +285,8 @@ struct ShareDraftView: View {
                 .font(.callout.weight(.semibold))
             TextEditor(text: text)
                 .frame(minHeight: 80)
-                .border(Color(nsColor: .separatorColor))
+                .scrollContentBackground(.hidden)
+                .workbenchField()
                 .accessibilityLabel(title)
         }
     }

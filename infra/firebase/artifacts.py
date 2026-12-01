@@ -141,6 +141,8 @@ RELEASE_050_PUBLIC_SOURCE = PRE_UPDATE_PUBLIC_SOURCE | {
 
 PUBLIC_SOURCE = RELEASE_050_PUBLIC_SOURCE | {
     ".github/workflows/native-macos.yml",
+    "Sources/BYMYSELFApp/WorkbenchTheme.swift",
+    "docs/releases/0.6.0.json",
     "scripts/vault-backup",
     "server/README.md",
     "server/CONNECTORS.md",

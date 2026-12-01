@@ -227,7 +227,7 @@ const localInference = (() => {
     return preview;
   }
 
-  function projectEvidence(data, project, page, mode, query, recordProjects = data.recordProjects) {
+  function projectEvidence(data, project, page, mode, query, recordProjects = data.recordProjects, { explain = true } = {}) {
     const size = 12;
     const id = canonicalID(project.id);
     const decisions = ownValue(data.projectEvidenceOverrides, id);
@@ -250,7 +250,7 @@ const localInference = (() => {
     }
     const totalPages = Math.max(1, Math.ceil(found.length / size));
     page = Math.min(page, totalPages - 1);
-    const [vector] = projectVectors([project]);
+    const [vector] = explain ? projectVectors([project]) : [];
     const rows = found.slice(page * size, (page + 1) * size).map(({ index, records, decision, modelMatch, matched }) => {
       const sample = (decision == null && modelMatch) || records.find(record => record.role.toLowerCase() === "user") || records[0];
       const row = {
@@ -349,6 +349,5 @@ const localInference = (() => {
     tagsFor: text => evaluate(text).tags, evaluate, projectVectors, projectList, snapshot, conversation, pageSize,
     conversationKey, projectMembership, projectEvidence, withEvidenceDecision,
     instruction: () => settings().instruction,
-    mapDocument: () => vaultCore.decode.decode(vaultCore.fromBase64("{{MAP_DOCUMENT}}")),
   };
 })();

@@ -3,10 +3,6 @@ import BYMYSELFCore
 import SwiftUI
 import WebKit
 
-enum InferenceMapAppearance {
-    static let background = Color(red: 13 / 255, green: 20 / 255, blue: 14 / 255)
-}
-
 struct InferenceMapView: View {
     @ObservedObject var model: DatasetModel
     let records: [InteractionRecord]
@@ -36,8 +32,8 @@ struct InferenceMapView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(8)
-                    .environment(\.colorScheme, .dark)
-                    .background(InferenceMapAppearance.background)
+                    .buttonStyle(WorkbenchButtonStyle())
+                    .background(WorkbenchTheme.paper)
                 }
 
                 LocalInferenceWebView(
@@ -105,7 +101,7 @@ private struct LocalInferenceWebView: NSViewRepresentable {
         configuration.limitsNavigationsToAppBoundDomains = true
         configuration.userContentController.add(context.coordinator, name: Self.conversationHandler)
         let view = WKWebView(frame: .zero, configuration: configuration)
-        view.underPageBackgroundColor = NSColor(InferenceMapAppearance.background)
+        view.underPageBackgroundColor = NSColor(WorkbenchTheme.paper)
         context.coordinator.model = model
         context.coordinator.webView = view
         view.navigationDelegate = context.coordinator
@@ -277,11 +273,10 @@ private struct LocalInferenceWebView: NSViewRepresentable {
                 return
             }
             projectRead?.cancel()
-            let working = model.localInferenceWorkingProjects
             let worker = Task.detached(priority: .userInitiated) {
                 ProjectEvidence.snapshot(project: project, in: contents, page: request.page,
                                          showingAll: request.showingAll, query: request.query,
-                                         inferredAssignments: working)
+                                         includeMatchReasons: false)
             }
             projectRead = Task { [weak self, weak view] in
                 let snapshot = await withTaskCancellationHandler {

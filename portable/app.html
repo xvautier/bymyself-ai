@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'sha256-{{SCRIPT_HASH}}' 'sha256-{{MAP_SCRIPT_HASH}}'; style-src 'sha256-{{STYLE_HASH}}' 'sha256-{{MAP_STYLE_HASH}}'; frame-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'sha256-{{SCRIPT_HASH}}'; style-src 'sha256-{{STYLE_HASH}}'; base-uri 'none'; form-action 'none'">
   <title>{{APP_NAME}}</title>
   <style>{{STYLE}}</style>
 </head>
@@ -17,7 +17,7 @@
   </header>
   <main>
     <section id="gate" class="panel" aria-labelledby="gate-title">
-      <h1 id="gate-title">Your personal dataset.</h1>
+      <h1 id="gate-title">Your personal dataset</h1>
       <p>Open an encrypted bymyself.ai vault or create one from the transcripts you choose.</p>
       <button type="button" id="share-reader-open" hidden>Open an encrypted share</button>
       <dialog id="share-reader" class="share-dialog" aria-labelledby="share-reader-title">
@@ -59,7 +59,7 @@
     <section id="workspace" hidden aria-labelledby="workspace-title">
       <section class="overview">
         <div>
-          <h1 id="workspace-title" tabindex="-1">Your personal dataset.</h1>
+          <h1 id="workspace-title" tabindex="-1">Your personal dataset</h1>
           <p id="summary"></p>
         </div>
         <div class="workspace-actions">
@@ -69,9 +69,8 @@
       </section>
       <nav class="workspace-tabs" aria-label="Workspace">
         <button id="dataset-tab" type="button" aria-pressed="true" aria-controls="dataset-panel">Dataset</button>
+        <button id="classification-tab" type="button" aria-pressed="false" aria-controls="classification-panel">Classification</button>
         <button id="projects-tab" type="button" aria-pressed="false" aria-controls="projects-panel">Projects</button>
-        <button id="local-inference-tab" type="button" aria-pressed="false" aria-controls="inference-panel">Local Inference</button>
-        <button id="inference-log-tab" type="button" aria-pressed="false" aria-controls="inference-log-panel">Inference Log</button>
       </nav>
       <p id="status" role="status"></p>
       <div class="grid" id="dataset-panel">
@@ -156,9 +155,9 @@
           </article>
         </section>
       </div>
-      <section class="panel inference-panel" id="projects-panel" aria-labelledby="projects-title" hidden>
+      <section class="panel" id="projects-panel" aria-labelledby="projects-title" hidden>
         <h2 id="projects-title">Projects</h2>
-        <p class="hint">Describe what belongs in a project. Local inference uses that description to suggest record matches.</p>
+        <p class="hint">Choose which conversations to include in each project.</p>
         <form id="project-form" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
           <label for="project-name">Project name</label>
           <input id="project-name" maxlength="55" required>
@@ -170,49 +169,72 @@
           </div>
         </form>
         <ul class="workspace-items" id="projects-list"></ul>
+        <section id="project-evidence" aria-labelledby="project-evidence-title" hidden>
+          <h3 id="project-evidence-title"></h3>
+          <div class="project-evidence-filter">
+            <label for="project-evidence-search">Search conversations</label>
+            <input id="project-evidence-search" type="search" maxlength="120">
+            <label for="project-evidence-mode">Show</label>
+            <select id="project-evidence-mode">
+              <option value="all">All conversations</option>
+              <option value="matched">Included conversations</option>
+            </select>
+          </div>
+          <p class="hint" id="project-evidence-summary" role="status"></p>
+          <ul class="workspace-items" id="project-evidence-entries"></ul>
+          <div class="inference-actions" id="project-evidence-paging" hidden>
+            <button id="project-evidence-previous" type="button">Previous</button>
+            <span id="project-evidence-page" role="status"></span>
+            <button id="project-evidence-next" type="button">Next</button>
+          </div>
+        </section>
+        <dialog id="project-conversation" class="share-dialog" aria-labelledby="project-conversation-title">
+          <div class="share-heading">
+            <h2 id="project-conversation-title"></h2>
+            <button id="project-conversation-close" type="button">Close</button>
+          </div>
+          <ol class="workspace-items" id="project-conversation-messages"></ol>
+          <div class="inference-actions" id="project-conversation-paging" hidden>
+            <button id="project-conversation-previous" type="button">Previous</button>
+            <span id="project-conversation-page" role="status"></span>
+            <button id="project-conversation-next" type="button">Next</button>
+          </div>
+        </dialog>
       </section>
-      <section id="inference-panel" class="panel inference-panel" aria-labelledby="inference-title" hidden>
-        <h2 id="inference-title">Local Inference</h2>
-        <p id="inference-state" role="status"></p>
-        <p>Local inference is built in. It works offline from the first run with no extra installs. It stays off until you enable it to tag and map your records on this device.</p>
-        <details>
-          <summary>Tagging instruction</summary>
-          <p class="hint" id="inference-instruction"></p>
-        </details>
-        <div class="inference-actions">
-          <button id="enable-inference" class="primary" type="button">Enable Local Inference</button>
-          <button id="tag-new-records" class="primary" type="button" hidden>Tag and Match Records</button>
-          <button id="open-inference-map" type="button" hidden>Open Data Map</button>
-          <button id="disable-inference" type="button" hidden>Turn Off</button>
+      <section id="classification-panel" class="panel" aria-labelledby="classification-title" hidden>
+        <div class="classification-heading">
+          <div>
+            <h2 id="classification-title">Classification</h2>
+            <p class="hint" id="inference-state" role="status"></p>
+          </div>
+          <div class="inference-actions">
+            <button id="enable-inference" class="primary" type="button">Start classification</button>
+            <button id="tag-new-records" class="primary" type="button" hidden>Classify new records</button>
+            <button id="pause-inference" type="button" hidden>Pause</button>
+            <button id="cancel-inference" type="button" hidden>Stop</button>
+            <button id="disable-inference" type="button" hidden>Turn off</button>
+          </div>
         </div>
-      </section>
-      <section class="panel inference-panel" id="inference-log-panel" aria-labelledby="inference-log-title" hidden>
-        <h2 id="inference-log-title">Inference Log</h2>
-        <p class="hint">Each entry is one record checked. Input tokens are the terms processed by the built-in classifier.</p>
+        <div id="classification-run" class="classification-run" hidden>
+          <p id="inference-progress" role="status"></p>
+          <progress id="classification-progress" aria-label="Classification progress" max="1" value="0"></progress>
+        </div>
+        <div class="classification-ledger-heading">
+          <h3>Classification history</h3>
+          <p class="hint">The local model assigns topics as it checks each record.</p>
+        </div>
         <dl class="inference-totals">
+          <div><dt>Records checked</dt><dd id="inference-log-count">0</dd></div>
           <div><dt>Input tokens</dt><dd id="inference-log-tokens">0</dd></div>
-          <div><dt>Local evaluations</dt><dd id="inference-log-count">0</dd></div>
         </dl>
-        <ul class="workspace-items" id="inference-log-entries"></ul>
+        <p class="hint" id="inference-log-empty">No records checked yet.</p>
+        <ol class="classification-ledger" id="inference-log-entries"></ol>
         <div class="inference-actions" id="inference-log-paging" hidden>
           <button id="inference-log-previous" type="button">Previous</button>
           <span id="inference-log-page" role="status"></span>
           <button id="inference-log-next" type="button">Next</button>
         </div>
       </section>
-      <dialog id="inference-dialog" aria-label="Data Map">
-        <header class="inference-map-controls">
-          <p id="inference-progress" role="status"></p>
-          <div class="inference-actions">
-            <button id="inference-map-previous" type="button" aria-label="Previous map page">Previous page</button>
-            <button id="inference-map-next" type="button" aria-label="Next map page">Next page</button>
-            <button id="pause-inference" type="button" hidden>Pause Tagging</button>
-            <button id="cancel-inference" type="button" hidden>Stop Tagging</button>
-            <button id="close-inference-map" type="button">Close Map</button>
-          </div>
-        </header>
-        <iframe id="inference-map-frame" title="Local graph and project evidence" sandbox="allow-scripts"></iframe>
-      </dialog>
       <dialog id="share-dialog" class="share-dialog" aria-labelledby="share-title">
         <div class="share-heading">
           <h2 id="share-title">Prepare to share</h2>

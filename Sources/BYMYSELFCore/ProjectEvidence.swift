@@ -111,7 +111,8 @@ public enum ProjectEvidence {
 
     public static func snapshot(
         project: LocalProject, in contents: VaultContents, page: Int,
-        showingAll: Bool = false, query: String = "", inferredAssignments: [String: [UUID]]? = nil
+        showingAll: Bool = false, query: String = "", inferredAssignments: [String: [UUID]]? = nil,
+        includeMatchReasons: Bool = true
     ) -> Snapshot {
         let inferred = inferredAssignments ?? contents.recordProjects ?? [:]
         let decisions = contents.projectEvidenceOverrides?[project.id.uuidString.lowercased()] ?? [:]
@@ -144,17 +145,16 @@ public enum ProjectEvidence {
         let totalPages = max(1, (filtered.count + pageSize - 1) / pageSize)
         let selectedPage = min(max(0, page), totalPages - 1)
         let pageStart = selectedPage * pageSize
-        let tagger = LocalTagger(projects: [project])
+        let tagger = includeMatchReasons ? LocalTagger(projects: [project]) : nil
         let rows = filtered[pageStart..<min(pageStart + pageSize, filtered.count)].map { group in
             let origin = group.origin
             let recordIndex = (origin == .inferred ? group.inferredIndex : nil) ?? group.userIndex ?? group.firstIndex
             let record = contents.records[recordIndex]
-            let reason: (terms: [String], score: Double?) =
-                origin == .inferred ? tagger.projectEvidenceReason(for: record.text) : ([], nil)
+            let reason = origin == .inferred ? tagger?.projectEvidenceReason(for: record.text) : nil
             return Row(
                 recordIndex: recordIndex, title: conversationTitle(for: record), source: sourceTitle(for: record),
                 preview: preview(record.text), messageCount: group.count, matched: group.matched, origin: origin,
-                reasons: reason.terms, score: reason.score
+                reasons: reason?.terms ?? [], score: reason?.score
             )
         }
         return Snapshot(

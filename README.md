@@ -71,23 +71,15 @@ Choose the records you have permission to disclose. Review the exact listing and
 
 The default export, `share.bymyself.json`, is a data-only encrypted package. Give the recipient a separate, unique passphrase by a channel you choose. They can open the package with **Open Encrypted Share** in a trusted local copy of the app. In the browser edition, save and verify the updated owner vault to retain the private correspondence table. The advanced plaintext option produces readable `listing.json` and `data.json`. Anyone with those files, including a backup or sync service, can read them.
 
-## Local inference and the data map
+## Classification
 
-Local inference is built in and works offline from the first run with no extra installs. It starts off. Open **Local Inference** and choose **Enable Local Inference** to tag the unlocked vault. This opens the full-screen map and shows tagging progress. The bundled CPU classifier uses a synthetic training corpus and returns up to three topic labels for each record. It leaves uncertain records untagged.
+Open **Classification** and choose **Start classification** to run the built-in classifier on your device. The history shows each result as it arrives, with the source interaction, timestamp, input token count, and up to three topic tags. Records with no confident match appear as **Unclassified**.
 
-You can stop a run, turn inference off, or tag new records from the tab. The vault keeps the tags and your opt-in setting encrypted. In the portable app, save the encrypted vault to keep the results.
+Use **Pause**, **Resume**, or **Stop** to control a run. Use **Classify new records** after importing more data. The vault keeps tags and completed evaluations encrypted. Save the encrypted vault to keep changes in the browser edition.
 
-Drag to pan the map and use the wheel or zoom controls to move closer. Select a record to read the saved conversation it came from. The graph updates as tagging runs. **Pause** holds your place, and **Resume** picks up where you stopped. Your records and tagging stay on the device.
+## Projects
 
-Use the minimap to jump around the graph and **Discover** to follow topics that appear together. Select a project marker to open its evidence panel.
-
-## Projects and inference history
-
-Create a project with a name and short description in **Projects**. Run local inference to suggest matches. The project's map panel lists matching conversations across the vault and shows which terms contributed to each suggested match. Open a conversation to read its saved messages.
-
-Use **All conversations** in the evidence panel to search your vault and add missing evidence. Remove a match there or from the matching list. Each decision applies to the whole conversation and survives edits to the project description and later tagging runs. You can return a conversation to the model's decision at any time.
-
-**Inference Log** shows each completed record evaluation, its timestamp, the input token count, and its tag and project results. Input tokens are occurrences of the terms the bundled classifier processes after its input limit and stop-word filtering. Project definitions, assignments, manual decisions, and history stay in the encrypted vault.
+In **Projects**, choose the conversations you want to include. Each decision applies to the whole conversation. The project pane shows saved matches and stores your decisions in the encrypted vault.
 
 ## Privacy
 

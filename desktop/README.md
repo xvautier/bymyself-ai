@@ -11,13 +11,13 @@ On some Ubuntu 24.04 setups, AppArmor restricts the user namespaces Chromium nee
 
 The Linux ZIP includes Electron and the local classifier. At launch, the app looks for local histories from Codex, Claude Code, Gemini CLI, GitHub Copilot CLI, and Antigravity and suggests available local Documents and Desktop folders. Open or create a vault to review the paths under **Dataset**. Select the sources you want and choose **Import selected sources** to read the conversations and supported text files. Use **Check again** to update the list. You can also import individual files from the same panel or repeat the import to bring in new records.
 
-Local inference works offline from the first run and starts off in a fresh vault. Choose **Enable Local Inference** in the **Local Inference** tab to tag records on your device.
+Choose **Start classification** in **Classification** to tag records on your device. Watch progress and results in **Classification history**, including records with no confident match.
 
 Use **Save encrypted vault** to write changes to an encrypted `index.html` in a private folder. Reopen that file with your passphrase to continue later. Keep a backup before moving between editions. Use [the portable browser guide](../portable/README.md) for the shared import, search, project, evidence, and local export workflows.
 
 ## Privacy
 
-The desktop app uses a sandboxed Chromium renderer and blocks its network requests and external page navigation. Inference, vault encryption, and the data map all run locally. The operating system provides file selection and save dialogs. Folder access and screen recording controls depend on your desktop environment.
+The desktop app uses a sandboxed Chromium renderer and blocks its network requests and external page navigation. Classification and vault encryption run locally. The operating system provides file selection and save dialogs. Folder access and screen recording controls depend on your desktop environment.
 
 The launcher installs a kernel filter before Electron starts. The main process and its descendants can create Unix sockets for local desktop IPC. The kernel denies IPv4 and IPv6 sockets, including loopback, and the app checks the inherited policy before accessing the vault. If installation or verification fails, the app stops. Release reviews and donations are available separately on the website.
 

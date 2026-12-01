@@ -4,86 +4,80 @@ import SwiftUI
 struct ProjectsTab: View {
     @ObservedObject var model: DatasetModel
     let contents: VaultContents
-    let matchRecords: () -> Void
 
-    @State private var selectedProjectID: UUID?
-    @State private var selectedRecordID: String?
+    @Binding var selectedProjectID: UUID?
     @State private var editor: ProjectEditor?
+    @State private var conversation: InteractionRecord?
     @State private var confirmRemoval = false
+    @State private var showingAll = false
+    @State private var page = 0
+    @State private var query = ""
+    @State private var evidenceError: String?
 
     private var projects: [LocalProject] { contents.projects ?? [] }
     private var selectedProject: LocalProject? { projects.first { $0.id == selectedProjectID } }
 
     var body: some View {
-        let assignments = ProjectEvidence.effectiveProjectAssignments(
-            in: contents, inferredAssignments: model.localInferenceWorkingProjects
-        )
-        let projectCounts = counts(for: assignments)
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Projects").font(.title2.weight(.semibold))
-                    Text("Match saved interactions to a short project description.")
-                        .foregroundStyle(.secondary)
-                }
+        VStack(spacing: 14) {
+            HStack {
+                Text("Projects").font(WorkbenchTheme.mono(25, bold: true))
                 Spacer()
-                if !projects.isEmpty {
-                    Button(contents.localInferenceEnabled == true ? "Match Records" : "Enable Local Inference",
-                           systemImage: "tag", action: matchRecords)
-                        .disabled(model.busy || contents.records.isEmpty || !model.hasPendingLocalInference(in: contents))
-                }
                 Button("New Project", systemImage: "plus") { editor = ProjectEditor() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(WorkbenchButtonStyle(prominent: true))
                     .disabled(model.busy)
             }
-            .padding(18)
-            Divider()
+            .padding(16)
+            .workbenchPanel()
 
             if projects.isEmpty {
-                ContentUnavailableView(
-                    "No projects yet", systemImage: "folder",
-                    description: Text("Add a name and a few details about the work it covers.")
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                WorkbenchEmpty(title: "No projects yet", message: "Create a project to group saved conversations.",
+                               symbol: "folder")
+                    .workbenchPanel()
             } else {
                 HSplitView {
                     List(projects, selection: $selectedProjectID) { project in
-                        HStack {
-                            Text(project.name).lineLimit(1)
-                            Spacer()
-                            Text(projectCounts[project.id, default: 0].formatted())
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                        .accessibilityElement(children: .combine)
-                        .tag(project.id)
+                        Text(project.name).lineLimit(1).tag(project.id)
                     }
-                    .listStyle(.sidebar)
-                    .frame(minWidth: 180, idealWidth: 225)
-
-                    if let selectedProject {
-                        details(for: selectedProject, assignments: assignments)
-                            .frame(minWidth: 390, maxWidth: .infinity, maxHeight: .infinity)
-                    }
+                    .font(WorkbenchTheme.mono(13, bold: true))
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .frame(minWidth: 170, idealWidth: 205, maxWidth: 240)
+                    if let selectedProject { details(for: selectedProject) }
                 }
+                .workbenchPanel()
             }
 
-            if let message = model.failure ?? model.status {
-                Divider()
+            if let message = evidenceError ?? model.failure ?? model.status {
                 Text(message)
                     .font(.callout)
-                    .foregroundStyle(model.failure == nil ? Color.secondary : Color.red)
+                    .foregroundStyle(evidenceError == nil && model.failure == nil ? WorkbenchTheme.muted : WorkbenchTheme.error)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
             }
         }
-        .onChange(of: projects.map { $0.id }, initial: true) { _, ids in
+        .onChange(of: projects.map(\.id), initial: true) { _, ids in
             if let selectedProjectID, ids.contains(selectedProjectID) { return }
             selectedProjectID = ids.first
         }
-        .onChange(of: selectedProjectID) { selectedRecordID = nil }
+        .onChange(of: selectedProjectID) {
+            showingAll = false
+            query = ""
+            page = 0
+            evidenceError = nil
+        }
+        .onChange(of: query) { page = 0 }
+        .onChange(of: showingAll) { page = 0 }
+        .onChange(of: model.contents == nil) { _, locked in
+            if locked {
+                editor = nil
+                conversation = nil
+            }
+        }
         .sheet(item: $editor) { draft in
             ProjectEditorSheet(model: model, draft: draft)
+                .background { WindowProtection().frame(width: 0, height: 0) }
+        }
+        .sheet(item: $conversation) { record in
+            conversationSheet(record)
                 .background { WindowProtection().frame(width: 0, height: 0) }
         }
         .confirmationDialog("Remove this project?", isPresented: $confirmRemoval) {
@@ -91,76 +85,130 @@ struct ProjectsTab: View {
                 if let selectedProjectID { model.removeProject(selectedProjectID) }
             }
         } message: {
-            Text("This removes the project and its record assignments.")
+            Text("This removes the project and its conversation links.")
         }
     }
 
-    private func counts(for assignments: [String: [UUID]]) -> [UUID: Int] {
-        var conversations: [UUID: Set<String>] = [:]
-        for record in contents.records {
-            for project in assignments[record.id] ?? [] {
-                conversations[project, default: []].insert(ProjectEvidence.conversationKey(for: record))
-            }
-        }
-        return conversations.mapValues(\.count)
-    }
-
-    private func details(for project: LocalProject, assignments: [String: [UUID]]) -> some View {
-        let records = contents.records.filter { assignments[$0.id]?.contains(project.id) == true }
-        let conversations = Set(records.map { ProjectEvidence.conversationKey(for: $0) }).count
+    private func details(for project: LocalProject) -> some View {
+        let snapshot = ProjectEvidence.snapshot(project: project, in: contents, page: page,
+                                                showingAll: showingAll, query: query, includeMatchReasons: false)
         return VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text(project.name).font(.title2.weight(.semibold))
+                    Text(project.name).font(WorkbenchTheme.mono(19, bold: true))
+                        .lineLimit(1)
                     Spacer()
                     Button("Edit", systemImage: "pencil") { editor = ProjectEditor(project: project) }
                         .disabled(model.busy)
                     Button("Remove", systemImage: "trash") { confirmRemoval = true }
                         .disabled(model.busy)
                 }
+                .buttonStyle(WorkbenchButtonStyle())
                 Text(project.description)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(WorkbenchTheme.muted)
                     .textSelection(.enabled)
-                Text("\(conversations.formatted()) matched conversations · \(records.count.formatted()) records")
-                    .font(.callout.weight(.semibold))
-                    .padding(.top, 4)
+                HStack(spacing: 8) {
+                    Button("Saved (\(snapshot.totalMatches.formatted()))") { showingAll = false }
+                        .buttonStyle(WorkbenchButtonStyle(prominent: !showingAll))
+                    Button("All Conversations") { showingAll = true }
+                        .buttonStyle(WorkbenchButtonStyle(prominent: showingAll))
+                    TextField("Search conversations", text: $query)
+                        .textFieldStyle(.plain)
+                        .workbenchField()
+                        .frame(minWidth: 110, maxWidth: 235)
+                }
             }
-            .padding(18)
-            Divider()
+            .padding(14)
+            Rectangle().fill(WorkbenchTheme.rule).frame(height: 1)
 
-            if records.isEmpty {
-                let pending = model.hasPendingLocalInference(in: contents)
-                ContentUnavailableView(
-                    "No matches yet", systemImage: "tag",
-                    description: Text(pending ? "Use Match Records to apply this description." : "Try adding more specific terms to the project description.")
+            if snapshot.rows.isEmpty {
+                WorkbenchEmpty(
+                    title: query.isEmpty && !showingAll ? "No saved conversations" : "No conversations found",
+                    message: query.isEmpty && !showingAll ? "Use All Conversations to add entries to this project." : nil,
+                    symbol: "text.bubble"
                 )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                VSplitView {
-                    List(records, selection: $selectedRecordID) { record in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(record.text).lineLimit(2)
-                            Text(record.relativePath)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(snapshot.rows, id: \.recordIndex) { row in
+                            evidenceRow(row, project: project)
+                            Rectangle().fill(WorkbenchTheme.rule).frame(height: 1)
                         }
-                        .tag(record.id)
                     }
-                    .frame(minHeight: 90)
-                    if let record = records.first(where: { $0.id == selectedRecordID }) {
-                        ScrollView {
-                            Text(record.text)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .textSelection(.enabled)
-                                .padding(18)
-                        }
-                        .frame(minHeight: 90)
+                }
+                if snapshot.totalPages > 1 {
+                    HStack {
+                        Button("Previous") { page = snapshot.page - 1 }.disabled(snapshot.page == 0)
+                        Text("\(snapshot.page + 1) of \(snapshot.totalPages)")
+                            .font(WorkbenchTheme.mono(12))
+                        Button("Next") { page = snapshot.page + 1 }.disabled(snapshot.page + 1 >= snapshot.totalPages)
+                        Spacer()
                     }
+                    .buttonStyle(WorkbenchButtonStyle())
+                    .padding(10)
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(minWidth: 450, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func evidenceRow(_ row: ProjectEvidence.Row, project: LocalProject) -> some View {
+        let record = contents.records[row.recordIndex]
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(row.title).font(WorkbenchTheme.mono(12, bold: true)).lineLimit(1)
+                Text("\(row.source) · \(row.messageCount.formatted()) \(row.messageCount == 1 ? "message" : "messages")")
+                    .font(WorkbenchTheme.mono(11))
+                    .foregroundStyle(WorkbenchTheme.muted)
+                    .lineLimit(1)
+                Text(row.preview).font(.callout).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            Button("Read") { conversation = record }
+            Button(row.matched ? "Remove" : "Add") {
+                evidenceError = nil
+                model.setProjectEvidence(!row.matched, projectID: project.id, recordIndex: row.recordIndex, record: record) {
+                    evidenceError = $0
+                }
+            }
+            .disabled(model.busy)
+        }
+        .buttonStyle(WorkbenchButtonStyle())
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private func conversationSheet(_ record: InteractionRecord) -> some View {
+        let key = ProjectEvidence.conversationKey(for: record)
+        let thread = contents.records.filter { ProjectEvidence.conversationKey(for: $0) == key }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(record.sourceName).font(WorkbenchTheme.mono(18, bold: true))
+                    Text(record.relativePath).font(WorkbenchTheme.mono(11)).foregroundStyle(WorkbenchTheme.muted)
+                }
+                Spacer()
+                Button("Close") { conversation = nil }
+                    .buttonStyle(WorkbenchButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(thread) { message in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(message.role.capitalized).font(WorkbenchTheme.mono(12, bold: true))
+                            Text(message.text).textSelection(.enabled)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            .padding(12)
+            .workbenchPanel(shadow: false)
+        }
+        .padding(18)
+        .frame(minWidth: 550, minHeight: 410)
+        .background(WorkbenchTheme.paper)
     }
 }
 
@@ -187,25 +235,25 @@ private struct ProjectEditorSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(draft.projectID == nil ? "New Project" : "Edit Project")
-                .font(.title2.weight(.semibold))
+                .font(WorkbenchTheme.mono(20, bold: true))
             TextField("Project name", text: $draft.name)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
                 .focused($nameFocused)
-            Text("Short description").font(.callout.weight(.semibold))
+                .workbenchField()
+            Text("Short description").font(WorkbenchTheme.mono(12, bold: true))
             TextEditor(text: $draft.description)
                 .font(.body)
                 .frame(minHeight: 100)
-                .border(Color(nsColor: .separatorColor))
+                .scrollContentBackground(.hidden)
+                .workbenchField()
                 .accessibilityLabel("Short description")
-            Text("Include the work, people, or terms you expect to find in matching records.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
             if let error {
-                Text(error).font(.callout).foregroundStyle(.red)
+                Text(error).font(.callout).foregroundStyle(WorkbenchTheme.error)
             }
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
+                    .buttonStyle(WorkbenchButtonStyle())
                 Button("Save Project") {
                     do {
                         try model.saveProject(id: draft.projectID, name: draft.name, description: draft.description)
@@ -214,104 +262,14 @@ private struct ProjectEditorSheet: View {
                         self.error = error.localizedDescription
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(WorkbenchButtonStyle(prominent: true))
                 .keyboardShortcut(.defaultAction)
                 .disabled(model.busy)
             }
         }
-        .padding(22)
+        .padding(20)
         .frame(width: 430)
+        .background(WorkbenchTheme.paper)
         .onAppear { nameFocused = true }
-    }
-}
-
-struct InferenceHistoryTab: View {
-    @ObservedObject var model: DatasetModel
-    let contents: VaultContents
-    @State private var selectedEventID: UUID?
-
-    private var events: [LocalInferenceEvent] {
-        model.localInferenceWorkingHistory ?? contents.inferenceEvents ?? []
-    }
-
-    private var totalTokens: Int {
-        events.reduce(0) { total, event in
-            let (count, overflow) = total.addingReportingOverflow(max(event.inputTokens, 0))
-            return overflow ? Int.max : count
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text("Inference Log").font(.title2.weight(.semibold))
-                Text("(events.count.formatted()) evaluations · (totalTokens.formatted()) input tokens")
-                    .font(.headline.monospacedDigit())
-                Text("Each entry records an evaluation by the built-in classifier. Input tokens count the terms it processed on this device.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(18)
-            Divider()
-
-            if events.isEmpty {
-                ContentUnavailableView(
-                    "No evaluations yet", systemImage: "list.bullet.rectangle",
-                    description: Text("Run Local Inference to start the log.")
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                HSplitView {
-                    List(events.reversed(), selection: $selectedEventID) { event in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(event.timestamp.formatted(date: .abbreviated, time: .standard))
-                                .font(.callout.weight(.semibold))
-                            Text("(event.inputTokens.formatted()) input tokens · (outcome(for: event))")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                        }
-                        .tag(event.id)
-                    }
-                    .frame(minWidth: 240, idealWidth: 310)
-                    if let event = events.first(where: { $0.id == selectedEventID }) {
-                        details(for: event)
-                            .frame(minWidth: 325, maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        ContentUnavailableView("Select an evaluation", systemImage: "text.alignleft")
-                            .frame(minWidth: 325, maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                }
-            }
-        }
-    }
-
-    private func outcome(for event: LocalInferenceEvent) -> String {
-        let labels = event.tags + event.projectNames.map { "Project: " + $0 }
-        return labels.isEmpty ? "Unclassified" : labels.joined(separator: " · ")
-    }
-
-    private func details(for event: LocalInferenceEvent) -> some View {
-        let record = contents.records.first { $0.id == event.recordID }
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Evaluation details").font(.title3.weight(.semibold))
-                LabeledContent("Time", value: event.timestamp.formatted(date: .abbreviated, time: .standard))
-                LabeledContent("Input tokens", value: event.inputTokens.formatted())
-                LabeledContent("Tags", value: event.tags.isEmpty ? "None" : event.tags.joined(separator: ", "))
-                LabeledContent("Projects", value: event.projectNames.isEmpty ? "None" : event.projectNames.joined(separator: ", "))
-                Divider()
-                if let record {
-                    Text(record.relativePath).font(.headline)
-                    Text(record.text)
-                } else {
-                    Text("Evidence ID").font(.headline)
-                    Text(event.recordID).foregroundStyle(.secondary)
-                }
-            }
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18)
-        }
     }
 }

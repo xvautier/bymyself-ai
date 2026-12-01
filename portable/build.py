@@ -24,16 +24,9 @@ def build(version=None, desktop=False):
         raise ValueError("The app version must contain three numeric parts.")
     resources = ROOT.parent / "Sources/BYMYSELFCore/Resources"
     reader = (resources / "Vault.html").read_bytes()
-    map_document = (resources / "InferenceMap.html").read_text(encoding="utf-8")
-    map_assets = {}
-    for tag in ("script", "style"):
-        assets = re.findall(rf"<{tag}>(.*?)</{tag}>", map_document, re.DOTALL)
-        if len(assets) != 1:
-            raise ValueError(f"The offline map must have one inline {tag}.")
-        map_assets[tag] = token(assets[0])
     inference = (ROOT / "inference.js").read_text(encoding="utf-8").replace(
         "{{TAGGER_MODEL}}", base64.b64encode((resources / "LocalTagger.json").read_bytes()).decode("ascii")
-    ).replace("{{MAP_DOCUMENT}}", base64.b64encode(map_document.encode("utf-8")).decode("ascii"))
+    )
     core = (ROOT / "core.js").read_text(encoding="utf-8")
     app = (ROOT / "app.js").read_text(encoding="utf-8")
     css = (ROOT / "app.css").read_text(encoding="utf-8")
@@ -57,8 +50,6 @@ def build(version=None, desktop=False):
     )
     return (shell.replace("{{SCRIPT_HASH}}", token(script))
             .replace("{{STYLE_HASH}}", token(style))
-            .replace("{{MAP_SCRIPT_HASH}}", map_assets["script"])
-            .replace("{{MAP_STYLE_HASH}}", map_assets["style"])
             .replace("{{VERSION}}", version)
             .replace("{{APP_NAME}}", app_name)
             .replace("{{UNSUPPORTED_MESSAGE}}", unsupported)

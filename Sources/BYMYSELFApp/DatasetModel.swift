@@ -29,8 +29,6 @@ final class DatasetModel: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var canStopImport = false
     @Published private(set) var localInferenceProgress: LocalInferenceProgress?
-    @Published private(set) var localInferenceWorkingTags: [String: [String]]?
-    @Published private(set) var localInferenceWorkingProjects: [String: [UUID]]?
     @Published private(set) var localInferenceWorkingHistory: [LocalInferenceEvent]?
     @Published private(set) var status: String?
     @Published private(set) var failure: String?
@@ -80,8 +78,6 @@ final class DatasetModel: ObservableObject {
         contents = nil
         canStopImport = false
         localInferenceProgress = nil
-        localInferenceWorkingTags = nil
-        localInferenceWorkingProjects = nil
         localInferenceWorkingHistory = nil
         status = nil
         failure = nil
@@ -324,16 +320,16 @@ final class DatasetModel: ObservableObject {
         } else {
             projects.append(project)
         }
-        update("Project saved. Match records to apply its description.") {
-            $0.projects = projects
-            $0.recordProjects = nil
-        }
+        update("Project saved.") { $0.projects = projects }
     }
 
     func removeProject(_ id: UUID) {
         update("Project removed.") { contents in
             contents.projects?.removeAll { $0.id == id }
-            contents.recordProjects = nil
+            contents.recordProjects = contents.recordProjects?.compactMapValues { projects in
+                let remaining = projects.filter { $0 != id }
+                return remaining.isEmpty ? nil : remaining
+            }
             ProjectEvidence.removeDecisions(forProject: id, in: &contents)
         }
     }
@@ -376,85 +372,53 @@ final class DatasetModel: ObservableObject {
     }
 
     func hasPendingLocalInference(in contents: VaultContents) -> Bool {
-        let hasProjects = !(contents.projects ?? []).isEmpty
-        return contents.records.contains {
-            contents.recordTags?[$0.id] == nil || (hasProjects && contents.recordProjects?[$0.id] == nil)
-        }
-    }
-
-    func inferenceMapTags(in contents: VaultContents) -> [String: [String]] {
-        var labels = localInferenceWorkingTags ?? contents.recordTags ?? [:]
-        let assignments = ProjectEvidence.effectiveProjectAssignments(
-            in: contents, inferredAssignments: localInferenceWorkingProjects
-        )
-        let names = Dictionary(
-            (contents.projects ?? []).map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first }
-        )
-        for (recordID, projects) in assignments {
-            let projectLabels = projects.compactMap { names[$0].map { "Project: " + $0 } }
-            if !projectLabels.isEmpty {
-                labels[recordID] = projectLabels + (labels[recordID] ?? [])
-            }
-        }
-        return labels
+        contents.records.contains { contents.recordTags?[$0.id] == nil }
     }
 
     @discardableResult
     func startLocalInference() -> Bool {
         guard let contents, !busy else { return false }
-        let projects = contents.projects ?? []
         let existing = contents.recordTags ?? [:]
-        let existingProjects = projects.isEmpty ? [:] : contents.recordProjects ?? [:]
-        let pending = contents.records.filter {
-            existing[$0.id] == nil || (!projects.isEmpty && existingProjects[$0.id] == nil)
-        }
+        let pending = contents.records.filter { existing[$0.id] == nil }
         guard contents.localInferenceEnabled != true || !pending.isEmpty else { return false }
 
-        localInferenceWorkingTags = existing
-        localInferenceWorkingProjects = existingProjects
         localInferenceWorkingHistory = contents.inferenceEvents ?? []
         localInferenceProgress = .init(completed: 0, total: pending.count)
         run(cancellable: .localInference) { generation in
             guard LocalTagger.isAvailable else { throw LocalInferenceError.modelUnavailable }
-            let classifier = LocalTagger(projects: projects)
-            let projectNames = Dictionary(
-                projects.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first }
-            )
+            let classifier = LocalTagger()
             var checkpoint = contents
             var history = contents.inferenceEvents ?? []
             var savedEventCount = history.count
             var tags = existing
-            var assignments = existingProjects
             var completed = 0
             let clock = ContinuousClock()
-            var nextMapUpdate = clock.now
+            var nextProgressUpdate = clock.now
             do {
                 while completed < pending.count {
                     try await self.waitForLocalInference(generation: generation)
-                    let end = min(completed + 24, pending.count)
-                    let batch = await self.tagBatch(pending[completed..<end], classifier: classifier, projectNames: projectNames)
-                    history.append(contentsOf: batch.events)
-                    if history.count - savedEventCount >= 240 {
-                        checkpoint.inferenceEvents = history
-                        try await self.storage.saveInferenceHistory(checkpoint, generation: generation)
-                        savedEventCount = history.count
-                        if self.generation == generation { self.contents = checkpoint }
-                    }
+                    let batchSize = completed == 0 ? 1 : 24
+                    let end = min(completed + batchSize, pending.count)
+                    let batch = await self.tagBatch(pending[completed..<end], classifier: classifier)
+                    history.append(contentsOf: batch)
                     try Task.checkCancellation()
                     guard self.generation == generation, var progress = self.localInferenceProgress else {
                         throw CancellationError()
                     }
 
-                    tags.merge(batch.tags) { _, new in new }
-                    if !projects.isEmpty { assignments.merge(batch.projects) { _, new in new } }
+                    for event in batch { tags[event.recordID] = event.tags }
                     completed = end
-                    if clock.now >= nextMapUpdate || completed == pending.count || progress.phase == .pausing {
+                    if clock.now >= nextProgressUpdate || completed == pending.count || progress.phase == .pausing {
                         progress.completed = completed
-                        self.localInferenceWorkingTags = tags
-                        self.localInferenceWorkingProjects = assignments
                         self.localInferenceWorkingHistory = history
                         self.localInferenceProgress = progress
-                        nextMapUpdate = clock.now + .milliseconds(180)
+                        nextProgressUpdate = clock.now + .milliseconds(80)
+                    }
+                    if history.count - savedEventCount >= 240 {
+                        checkpoint.inferenceEvents = history
+                        try await self.storage.saveInferenceHistory(checkpoint, generation: generation)
+                        savedEventCount = history.count
+                        if self.generation == generation { self.contents = checkpoint }
                     }
                 }
 
@@ -463,11 +427,13 @@ final class DatasetModel: ObservableObject {
                 var updated = checkpoint
                 updated.localInferenceEnabled = true
                 updated.recordTags = tags
-                updated.recordProjects = projects.isEmpty ? nil : assignments
                 updated.inferenceEvents = history
                 try await self.storage.save(updated, generation: generation)
                 guard self.generation == generation else { return }
                 self.contents = updated
+                if completed > 0 {
+                    self.status = "Checked \(completed.formatted()) \(completed == 1 ? "record" : "records")."
+                }
             } catch {
                 if history.count != savedEventCount {
                     checkpoint.inferenceEvents = history
@@ -495,14 +461,12 @@ final class DatasetModel: ObservableObject {
         guard let phase = localInferenceProgress?.phase,
               phase == .tagging || phase == .pausing || phase == .paused else { return }
         localInferenceProgress?.phase = .stopping
-        localInferenceWorkingTags = nil
-        localInferenceWorkingProjects = nil
         operation?.cancel()
         releaseLocalInferencePause()
     }
 
     func disableLocalInference() {
-        update("Local inference disabled.") { $0.localInferenceEnabled = false }
+        update("Classification is off.") { $0.localInferenceEnabled = false }
     }
 
     private func waitForLocalInference(generation: Int) async throws {
@@ -522,28 +486,21 @@ final class DatasetModel: ObservableObject {
         continuation?.resume()
     }
 
-    private struct InferenceBatch: Sendable {
-        var tags: [String: [String]] = [:]
-        var projects: [String: [UUID]] = [:]
-        var events: [LocalInferenceEvent] = []
-    }
-
     private func tagBatch(
-        _ records: ArraySlice<InteractionRecord>, classifier: LocalTagger, projectNames: [UUID: String]
-    ) async -> InferenceBatch {
+        _ records: ArraySlice<InteractionRecord>, classifier: LocalTagger
+    ) async -> [LocalInferenceEvent] {
         let worker = Task.detached(priority: .utility) {
-            var batch = InferenceBatch()
+            var events: [LocalInferenceEvent] = []
+            events.reserveCapacity(records.count)
             for record in records {
                 if Task.isCancelled { break }
                 let evaluation = classifier.evaluate(record.text)
-                batch.tags[record.id] = evaluation.tags
-                batch.projects[record.id] = evaluation.projectIDs
-                batch.events.append(LocalInferenceEvent(
+                events.append(LocalInferenceEvent(
                     recordID: record.id, inputTokens: evaluation.inputTokens, tags: evaluation.tags,
-                    projectNames: evaluation.projectIDs.compactMap { projectNames[$0] }
+                    projectNames: []
                 ))
             }
-            return batch
+            return events
         }
         return await withTaskCancellationHandler {
             await worker.value
@@ -808,7 +765,7 @@ final class DatasetModel: ObservableObject {
             switch self {
             case .fullImport: "Full Import stopped before saving."
             case .suggestedImport: "Local source import stopped before saving."
-            case .localInference: "Local tagging stopped before saving."
+            case .localInference: "Classification stopped before saving tags."
             }
         }
     }
@@ -826,8 +783,6 @@ final class DatasetModel: ObservableObject {
                     self.busy = false
                     self.canStopImport = false
                     self.localInferenceProgress = nil
-                    self.localInferenceWorkingTags = nil
-                    self.localInferenceWorkingProjects = nil
                     self.localInferenceWorkingHistory = nil
                     self.operation = nil
                 }

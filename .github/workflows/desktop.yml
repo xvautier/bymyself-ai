@@ -78,12 +78,14 @@ jobs:
           platform = os.environ["DESKTOP_PLATFORM"]
           if result.get("platform") != platform or result.get("arch") != "x64":
               raise SystemExit("Desktop smoke test ran on an unexpected platform or architecture")
-          for key in ("automaticHistoriesVerified", "localInference", "inferenceOffByDefault", "networkBlocked",
+          for key in ("automaticHistoriesVerified", "localInference", "liveClassificationVerified", "inferenceOffByDefault", "networkBlocked",
                       "kernelSocketsBlocked", "encryptedExport", "brandingVerified"):
               if result.get(key) is not True:
                   raise SystemExit(f"Desktop smoke test did not verify {key}")
-          if result.get("processedRecords") != 1 or result.get("inputTokens", 0) <= 0:
-              raise SystemExit("Desktop smoke test did not classify the synthetic record")
+          if result.get("processedRecords") != 121 or result.get("inputTokens", 0) <= 0 or not (
+              0 < result.get("liveResultsBeforeCompletion", 0) < result["processedRecords"]
+          ):
+              raise SystemExit("Desktop smoke test did not verify incremental results for the synthetic records")
           with Path(os.environ["DESKTOP_ARCHIVE"]).open("rb") as artifact:
               result["archiveSHA256"] = hashlib.file_digest(artifact, "sha256").hexdigest()
           Path("out/smoke.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")

@@ -1,0 +1,72 @@
+{
+  "summary": [
+    "The desktop vault and portable app use the website’s pale green and cream colors, navy controls, and monospaced headings.",
+    "Classification shows results as the app checks records. Review topic tags or an Unclassified result, open the record, and pause, resume, or stop the run.",
+    "Use Projects to manage which conversations belong to each project. Classification assigns topic tags, and Projects offers manual evidence review."
+  ],
+  "changes": [
+    {
+      "title": "Bring the website’s visual style into the vault",
+      "reason": "The vault and website should feel like parts of the same product.",
+      "effect": "The new palette and typography appear in the vault, tabs, forms, and controls. Classification has its own tab alongside Dataset and Projects.",
+      "paths": [
+        "Sources/BYMYSELFApp/WorkbenchTheme.swift",
+        "Sources/BYMYSELFApp/BYMYSELFApp.swift",
+        "Sources/BYMYSELFApp/LibraryView.swift",
+        "portable/app.css",
+        "portable/app.html"
+      ]
+    },
+    {
+      "title": "Watch topic classification as it runs",
+      "reason": "Source text and progress help you understand each result as it arrives.",
+      "effect": "Choose Start classification after importing records. The Classification tab shows progress and a history of checks with the original record, time, token count, and up to three topic tags. The local model displays Unclassified when it finds no confident match. Use Pause, Resume, or Stop to control the work.",
+      "paths": [
+        "Sources/BYMYSELFApp/DatasetModel.swift",
+        "Sources/BYMYSELFApp/LocalInferenceViews.swift",
+        "portable/app.html",
+        "portable/app.js",
+        "portable/inference.js"
+      ]
+    },
+    {
+      "title": "Review evidence inside Projects",
+      "reason": "You decide which conversations support your work.",
+      "effect": "Open a project to inspect the conversations connected to it, then add or remove evidence manually. Earlier project assignments are available for review. New classification runs add topic tags.",
+      "paths": [
+        "Sources/BYMYSELFApp/ProjectViews.swift",
+        "Sources/BYMYSELFCore/ProjectEvidence.swift",
+        "portable/app.html",
+        "portable/app.js"
+      ]
+    },
+    {
+      "title": "Back up the encrypted owner vault",
+      "reason": "A data-only backup lets you keep the encrypted payload separately from the HTML reader.",
+      "effect": "The source archive includes the vault-backup tool. Use it to extract the encrypted owner data or attach that data to the current reader. Your existing passphrase opens the restored vault.",
+      "paths": [
+        "scripts/vault-backup",
+        "README.md",
+        "portable/core.test.mjs"
+      ]
+    }
+  ],
+  "reviewQuestions": [
+    "Trace a classification run from Start classification through the live results, pause, resume, stop, and encrypted save. Check how the model handles a record with no confident topic match.",
+    "Check which fields classification writes to the encrypted vault. Trace manual project evidence, existing associations, and how results are cleared when the vault locks.",
+    "Compare the packaged platform checks with the listed download digests. Check the signed Mac entitlements and the Linux launcher boundary at the exact release revision."
+  ],
+  "effects": {
+    "network": "Classification runs locally with the bundled model. The desktop beta uses its operating-system network restrictions. Updates and donations are available through the website.",
+    "permissions": "Use the signed Mac app or the supplied Ubuntu launcher. The Mac sandbox grants read-only access to supported AI transcript locations. The Linux launcher must apply its Internet socket restrictions before the vault opens.",
+    "localData": "The version 1 vault uses AES-256-GCM and PBKDF2-SHA-256. The encrypted vault holds topic tags, classification history, and project evidence. The owner backup tool copies the encrypted payload.",
+    "dependencies": "The app uses the bundled classifier and platform fonts. The Ubuntu archive bundles the pinned Electron runtime and uses the host’s Python, libseccomp, and Chromium sandbox support."
+  },
+  "installation": {
+    "requirements": "The controlled beta offers macOS 14 or later on Apple Silicon and Ubuntu 24.04 x64. Check the exact platform requirements, archive checksum, and build evidence on the release page. Windows downloads are paused while operating-system network isolation is verified.",
+    "rollback": "Keep a private encrypted backup of your owner vault before replacing the app. Use that backup if you return to the earlier app."
+  },
+  "verification": [
+    "Local browser testing used a synthetic encrypted vault and observed classification results before completion. Pause and resume, opening a record, the narrow layout, encrypted saving, and locking were tested. The run recorded 720 results and checked exactly one new transcript after a second import."
+  ]
+}

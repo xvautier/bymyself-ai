@@ -37,21 +37,30 @@ final class BYMYSELFDelegate: NSObject, NSApplicationDelegate {
 }
 
 private struct DatasetWindow: View {
-    private enum Tab { case dataset, projects, localInference, inferenceLog }
+    private enum Tab: String, CaseIterable {
+        case dataset = "Dataset"
+        case classification = "Classification"
+        case projects = "Projects"
+    }
 
     @ObservedObject var model: DatasetModel
     @State private var manuallyCovered = false
     @State private var active = NSApp.isActive
     @State private var mirrored = displayIsMirrored()
     @State private var selectedTab: Tab = .dataset
-    @State private var showingInferenceMap = false
-    @State private var inferenceFullScreen = InferenceFullScreenController()
+    @State private var selectedSource: UUID?
+    @State private var selectedRecord: String?
+    @State private var datasetSearch = ""
+    @State private var selectedEvaluation: UUID?
+    @State private var selectedProject: UUID?
+
     private var automaticallyCovered: Bool {
         (model.contents?.coverWhenInactive ?? true) && (mirrored || (!active && model.contents != nil))
     }
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
+            header
             if manuallyCovered || automaticallyCovered {
                 coveredView
             } else if let contents = model.contents {
@@ -60,33 +69,11 @@ private struct DatasetWindow: View {
                 AuthenticationView(model: model)
             }
         }
-        .background {
-            WindowProtection(onWindowAttached: inferenceFullScreen.attach)
-                .frame(width: 0, height: 0)
-        }
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                if model.contents != nil {
-                    Button {
-                        model.lock()
-                    } label: {
-                        Label("Lock Vault", systemImage: "lock")
-                            .labelStyle(.iconOnly)
-                    }
-                    .keyboardShortcut("l", modifiers: [.command, .shift])
-                    .help("Lock the vault")
-                }
-                Button {
-                    manuallyCovered.toggle()
-                } label: {
-                    Label(manuallyCovered ? "Show Private Content" : "Cover Private Content",
-                          systemImage: manuallyCovered ? "eye" : "eye.slash")
-                        .labelStyle(.iconOnly)
-                }
-                .keyboardShortcut("p", modifiers: [.command, .shift])
-                .help(manuallyCovered ? "Show private content" : "Cover private content before sharing")
-            }
-        }
+        .foregroundStyle(WorkbenchTheme.ink)
+        .tint(WorkbenchTheme.blue)
+        .background(WorkbenchTheme.paper)
+        .preferredColorScheme(.light)
+        .background { WindowProtection().frame(width: 0, height: 0) }
         .task {
             await model.discoverStartupSources()
         }
@@ -104,18 +91,14 @@ private struct DatasetWindow: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
             mirrored = displayIsMirrored()
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) {
-            inferenceFullScreen.didEnter($0)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) {
-            if inferenceFullScreen.didExit($0) && showingInferenceMap {
-                showingInferenceMap = false
-            }
-        }
         .onChange(of: model.contents == nil) { _, locked in
             if locked {
-                closeInferenceMap()
                 selectedTab = .dataset
+                selectedSource = nil
+                selectedRecord = nil
+                datasetSearch = ""
+                selectedEvaluation = nil
+                selectedProject = nil
             }
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.sessionDidResignActiveNotification)) { _ in
@@ -126,134 +109,97 @@ private struct DatasetWindow: View {
         }
     }
 
-    private func workspace(_ contents: VaultContents) -> some View {
-        Group {
-            if showingInferenceMap {
-                FullScreenInferenceMap(
-                    model: model,
-                    contents: contents,
-                    stop: stopInference,
-                    close: closeInferenceMap
-                )
-            } else {
-                TabView(selection: $selectedTab) {
-                    LibraryView(model: model, contents: contents)
-                        .tabItem { Label("Dataset", systemImage: "square.stack.3d.up") }
-                        .tag(Tab.dataset)
-                    ProjectsTab(model: model, contents: contents, matchRecords: startInference)
-                        .tabItem { Label("Projects", systemImage: "folder") }
-                        .tag(Tab.projects)
-                    LocalInferenceTab(model: model, contents: contents, start: startInference, showMap: showInferenceMap)
-                        .tabItem { Label("Local Inference", systemImage: "tag") }
-                        .tag(Tab.localInference)
-                    InferenceHistoryTab(model: model, contents: contents)
-                        .tabItem { Label("Inference Log", systemImage: "list.bullet.rectangle") }
-                        .tag(Tab.inferenceLog)
+    private var header: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "asterisk")
+                    .font(.system(size: 14, weight: .heavy))
+                    .foregroundStyle(WorkbenchTheme.blue)
+                    .accessibilityHidden(true)
+                HStack(spacing: 0) {
+                    Text("bymyself")
+                    Text(".ai").foregroundStyle(WorkbenchTheme.blue)
                 }
+                .font(WorkbenchTheme.mono(21, bold: true))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("bymyself.ai")
+            }
+            Spacer()
+            Button {
+                manuallyCovered.toggle()
+            } label: {
+                Label(manuallyCovered ? "Show Content" : "Cover Screen",
+                      systemImage: manuallyCovered ? "eye" : "eye.slash")
+            }
+            .keyboardShortcut("p", modifiers: [.command, .shift])
+            .help(manuallyCovered ? "Show private content" : "Cover private content before sharing")
+            if model.contents != nil {
+                Button("Lock Vault", systemImage: "lock", action: model.lock)
+                    .keyboardShortcut("l", modifiers: [.command, .shift])
             }
         }
+        .buttonStyle(WorkbenchButtonStyle())
+        .frame(minHeight: 54)
+        .padding(.horizontal, 24)
     }
 
-    private func startInference() {
-        if model.startLocalInference() {
-            showInferenceMap()
+    private func workspace(_ contents: VaultContents) -> some View {
+        VStack(spacing: 14) {
+            HStack(spacing: 4) {
+                ForEach(Tab.allCases, id: \.self) { tab in
+                    Button { selectedTab = tab } label: {
+                        Text(tab.rawValue)
+                            .font(WorkbenchTheme.mono(14, bold: true))
+                            .foregroundStyle(selectedTab == tab ? WorkbenchTheme.ink : WorkbenchTheme.blue)
+                            .padding(.horizontal, 15)
+                            .padding(.vertical, 10)
+                            .background(selectedTab == tab ? WorkbenchTheme.panel : Color.clear)
+                            .overlay {
+                                if selectedTab == tab { Rectangle().strokeBorder(WorkbenchTheme.edge) }
+                            }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
+                }
+                Spacer(minLength: 0)
+            }
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(WorkbenchTheme.edge).frame(height: 1)
+            }
+            Group {
+                switch selectedTab {
+                case .dataset:
+                    LibraryView(model: model, contents: contents, selectedSource: $selectedSource,
+                                selectedRecord: $selectedRecord, search: $datasetSearch)
+                case .classification:
+                    ClassificationView(model: model, contents: contents, selectedEventID: $selectedEvaluation)
+                case .projects:
+                    ProjectsTab(model: model, contents: contents, selectedProjectID: $selectedProject)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-    }
-
-    private func showInferenceMap() {
-        selectedTab = .localInference
-        showingInferenceMap = true
-        inferenceFullScreen.show()
-    }
-
-    private func closeInferenceMap() {
-        showingInferenceMap = false
-        inferenceFullScreen.hide()
-    }
-
-    private func stopInference() {
-        model.stopLocalInference()
-        // Keep an existing mapped dataset open when a later tagging pass is canceled.
-        if model.contents?.localInferenceEnabled != true {
-            closeInferenceMap()
-        }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 20)
     }
 
     private var coveredView: some View {
-        ContentUnavailableView {
-            Label("Private content covered", systemImage: "eye.slash.fill")
-        } description: {
-            if automaticallyCovered && mirrored {
-                Text("bymyself.ai detected a mirrored display.")
-            } else if automaticallyCovered {
-                Text("Return to bymyself.ai to continue.")
-            } else {
-                Text("Keep this cover on while sharing your screen.")
-            }
-        } actions: {
+        let message = automaticallyCovered && mirrored
+            ? "Screen mirroring is active."
+            : automaticallyCovered ? "Return to bymyself.ai to continue." : nil
+        return VStack(spacing: 12) {
+            WorkbenchEmpty(title: "Private content covered", message: message, symbol: "eye.slash.fill")
+                .fixedSize(horizontal: false, vertical: true)
             if manuallyCovered && !automaticallyCovered {
                 Button("Show Content") { manuallyCovered = false }
+                    .buttonStyle(WorkbenchButtonStyle(prominent: true))
             }
         }
+        .padding(20)
+        .frame(width: 375)
+        .workbenchPanel()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
-    }
-}
-
-@MainActor
-private final class InferenceFullScreenController {
-    private enum Transition { case entering, exiting }
-    private weak var window: NSWindow?
-    private var requested = false
-    private var ownsFullScreen = false
-    private var transition: Transition?
-
-    func attach(_ window: NSWindow) {
-        self.window = window
-        reconcile()
-    }
-
-    func show() {
-        requested = true
-        reconcile()
-    }
-
-    func hide() {
-        requested = false
-        reconcile()
-    }
-
-    func didEnter(_ notification: Notification) {
-        guard notification.object as? NSWindow === window, transition == .entering else { return }
-        transition = nil
-        reconcile()
-    }
-
-    // Return true for a system-initiated exit so the dataset can return to its tab.
-    func didExit(_ notification: Notification) -> Bool {
-        guard notification.object as? NSWindow === window else { return false }
-        let initiatedByMap = transition == .exiting
-        transition = nil
-        ownsFullScreen = false
-        if initiatedByMap {
-            reconcile()
-            return false
-        }
-        requested = false
-        return true
-    }
-
-    private func reconcile() {
-        guard let window, transition == nil else { return }
-        let alreadyFullScreen = window.styleMask.contains(.fullScreen)
-        if requested && !alreadyFullScreen {
-            transition = .entering
-            ownsFullScreen = true
-            window.toggleFullScreen(nil)
-        } else if !requested && ownsFullScreen && alreadyFullScreen {
-            transition = .exiting
-            window.toggleFullScreen(nil)
-        }
     }
 }
 
@@ -266,27 +212,14 @@ private func displayIsMirrored() -> Bool {
 }
 
 struct WindowProtection: NSViewRepresentable {
-    var onWindowAttached: ((NSWindow) -> Void)?
-
-    func makeNSView(context: Context) -> ProtectedView {
-        let protected = ProtectedView()
-        protected.onWindowAttached = onWindowAttached
-        return protected
-    }
+    func makeNSView(context: Context) -> ProtectedView { ProtectedView() }
     func updateNSView(_ nsView: ProtectedView, context: Context) {}
 
     final class ProtectedView: NSView {
-        var onWindowAttached: ((NSWindow) -> Void)?
-
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             super.viewWillMove(toWindow: newWindow)
             newWindow?.sharingType = .none
             newWindow?.isRestorable = false
-        }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            if let window { onWindowAttached?(window) }
         }
     }
 }
@@ -308,41 +241,39 @@ private struct AuthenticationView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Image(systemName: "square.stack.3d.up.fill")
-                .font(.system(size: 36, weight: .medium))
-                .foregroundStyle(Color.accentColor)
-                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 7) {
                 Text(creating ? "Your personal dataset" : "Unlock your dataset")
-                    .font(.system(size: 34, weight: .semibold))
+                    .font(WorkbenchTheme.mono(29, bold: true))
                 Text(creating
                      ? "Make a private vault for the context you build with AI."
                      : "Enter your vault passphrase to browse your interactions.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(WorkbenchTheme.muted)
             }
             VStack(spacing: 9) {
                 SecureField("Vault passphrase", text: $passphrase)
                     .focused($focusPassphrase)
                     .accessibilityIdentifier("vault-passphrase")
+                    .workbenchField()
                 if creating {
                     SecureField("Confirm passphrase", text: $confirmation)
                         .accessibilityIdentifier("vault-confirmation")
+                        .workbenchField()
                 }
             }
-            .textFieldStyle(.roundedBorder)
+            .textFieldStyle(.plain)
             .controlSize(.large)
             .disabled(model.busy)
             if creating {
                 Text("Use a long, unique passphrase of at least \(Vault.minimumPassphraseLength) characters. bymyself.ai has no recovery key.")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(WorkbenchTheme.muted)
             }
             if let failure = model.failure {
-                Text(failure).font(.callout).foregroundStyle(.red)
+                Text(failure).font(.callout).foregroundStyle(WorkbenchTheme.error)
             }
             HStack {
                 Button(creating ? "Create Vault" : "Unlock Vault", action: submit)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(WorkbenchButtonStyle(prominent: true))
                     .controlSize(.large)
                     .keyboardShortcut(.defaultAction)
                     .disabled(!passphraseIsValid || model.busy)
@@ -357,9 +288,10 @@ private struct AuthenticationView: View {
                     .buttonStyle(.link)
             }
         }
-        .frame(width: 378)
+        .padding(27)
+        .frame(width: 435)
+        .workbenchPanel()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
         .sheet(isPresented: $openSharingPackage) { ShareReaderView() }
         .onAppear { focusPassphrase = true }
     }

@@ -15,7 +15,7 @@ struct ShareReaderView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Open encrypted share").font(.title2)
+            Text("Open encrypted share").font(WorkbenchTheme.mono(21, bold: true))
             if let decoded {
                 ScrollView {
                     Text(decoded).font(.body.monospaced()).textSelection(.enabled)
@@ -24,8 +24,11 @@ struct ShareReaderView: View {
             } else {
                 Button("Choose Sharing Package…", action: choose)
                 if let file { Text(file.lastPathComponent) }
-                SecureField("Recipient passphrase", text: $passphrase).textFieldStyle(.roundedBorder)
+                SecureField("Recipient passphrase", text: $passphrase)
+                    .textFieldStyle(.plain)
+                    .workbenchField()
                 Button("Open Package", action: unlock)
+                    .buttonStyle(WorkbenchButtonStyle(prominent: true))
                     .disabled(busy || file == nil || passphrase.isEmpty)
                 if busy { ProgressView().controlSize(.small) }
                 if let issue { Text(issue).foregroundStyle(.red) }
@@ -33,7 +36,9 @@ struct ShareReaderView: View {
             Spacer()
             Button("Close", role: .cancel) { clear(); dismiss() }
         }
+        .buttonStyle(WorkbenchButtonStyle())
         .padding(20).frame(width: 560, height: 440)
+        .background(WorkbenchTheme.panel)
         .background { WindowProtection().frame(width: 0, height: 0) }
         .onDisappear(perform: clear)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in

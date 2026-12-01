@@ -4,9 +4,9 @@ import SwiftUI
 struct LibraryView: View {
     @ObservedObject var model: DatasetModel
     let contents: VaultContents
-    @State private var selectedSource: UUID?
-    @State private var selectedRecord: String?
-    @State private var search = ""
+    @Binding var selectedSource: UUID?
+    @Binding var selectedRecord: String?
+    @Binding var search: String
     @State private var showAddSource = false
     @State private var showRemove = false
     @State private var showPrivacy = false
@@ -35,28 +35,29 @@ struct LibraryView: View {
 
     var body: some View {
         HSplitView {
-            sidebar.frame(minWidth: 200, idealWidth: 223, maxWidth: 285)
+            sidebar.frame(minWidth: 185, idealWidth: 215, maxWidth: 260)
+                .workbenchPanel()
             VStack(alignment: .leading, spacing: 0) {
                 libraryHeader
-                Divider()
+                Rectangle().fill(WorkbenchTheme.rule).frame(height: 1)
                 if contents.records.isEmpty {
                     emptyVault
                 } else {
                     browser
                 }
                 if let message = model.failure ?? model.status {
-                    Divider()
+                    Rectangle().fill(WorkbenchTheme.rule).frame(height: 1)
                     Text(message)
                         .font(.callout)
-                        .foregroundStyle(model.failure == nil ? Color.secondary : Color.red)
+                        .foregroundStyle(model.failure == nil ? WorkbenchTheme.muted : WorkbenchTheme.error)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(12)
                 }
             }
-            .frame(minWidth: 520, maxWidth: .infinity, maxHeight: .infinity)
+            .frame(minWidth: 495, maxWidth: .infinity, maxHeight: .infinity)
+            .workbenchPanel()
         }
-        .background(Color(nsColor: .windowBackgroundColor))
         .onChange(of: selectedSource) { selectedRecord = nil }
         .onChange(of: model.sourceSuggestions, initial: true) {
             if model.shouldOfferStartupSources(in: contents) { showAddSource = true }
@@ -85,8 +86,7 @@ struct LibraryView: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("Dataset", systemImage: "square.stack.3d.up")
-                    .font(.headline)
+                Text("Sources").font(WorkbenchTheme.mono(15, bold: true))
                 Spacer()
                 Button {
                     showAddSource = true
@@ -94,6 +94,7 @@ struct LibraryView: View {
                     Label("Review Local Sources", systemImage: "plus")
                         .labelStyle(.iconOnly)
                 }
+                .buttonStyle(WorkbenchButtonStyle())
                 .help("Review discovered AI histories and folders")
                 .disabled(model.busy)
             }
@@ -101,25 +102,23 @@ struct LibraryView: View {
             .padding(.top, 14)
 
             List(selection: $selectedSource) {
-                Section("Sources") {
-                    if contents.sources.isEmpty {
-                        Text("No connected sources")
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(contents.sources) { source in
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(source.name).lineLimit(1)
-                            if !source.isAutomatic {
-                                Text(source.kind.title)
-                                    .foregroundStyle(.secondary)
-                                    .font(.caption)
-                            }
+                if contents.sources.isEmpty {
+                    Text("No connected sources")
+                        .foregroundStyle(WorkbenchTheme.muted)
+                }
+                ForEach(contents.sources) { source in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(source.name).font(WorkbenchTheme.mono(12, bold: true)).lineLimit(1)
+                        if !source.isAutomatic {
+                            Text(source.kind.title)
+                                .font(.caption)
                         }
-                        .tag(source.id)
                     }
+                    .padding(.vertical, 3)
+                    .tag(source.id)
                 }
             }
-            .listStyle(.sidebar)
+            .listStyle(.plain)
             .scrollContentBackground(.hidden)
 
             VStack(alignment: .leading, spacing: 9) {
@@ -138,17 +137,18 @@ struct LibraryView: View {
                     .popover(isPresented: $showPrivacy) { privacySettings }
             }
             .buttonStyle(.plain)
+            .font(WorkbenchTheme.mono(11, bold: true))
+            .foregroundStyle(WorkbenchTheme.blue)
             .padding(14)
         }
         .frame(maxHeight: .infinity)
-        .background(.regularMaterial)
     }
 
     private var libraryHeader: some View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(source?.name ?? "Your personal dataset")
-                    .font(.system(size: 25, weight: .semibold))
+                    .font(WorkbenchTheme.mono(22, bold: true))
                     .lineLimit(1)
                 if let source {
                     let sourcePath = switch (source.isAutomatic, source.path) {
@@ -159,11 +159,14 @@ struct LibraryView: View {
                     Text(sourcePath)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .font(WorkbenchTheme.mono(11))
+                        .foregroundStyle(WorkbenchTheme.muted)
                 } else {
                     Text("\(contents.records.count) \(contents.records.count == 1 ? "interaction" : "interactions")")
+                        .font(WorkbenchTheme.mono(11))
+                        .foregroundStyle(WorkbenchTheme.muted)
                 }
             }
-            .foregroundStyle(.primary)
             Spacer()
             if model.busy {
                 ProgressView().controlSize(.small)
@@ -179,7 +182,7 @@ struct LibraryView: View {
                     .disabled(model.busy)
                 } else {
                     Button("Review Local Sources", systemImage: "plus") { showAddSource = true }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(WorkbenchButtonStyle(prominent: true))
                         .disabled(model.busy)
                 }
                 Button("Full Import…", systemImage: "folder.badge.plus", action: model.fullImport)
@@ -187,36 +190,32 @@ struct LibraryView: View {
                     .disabled(model.busy)
             }
         }
-        .padding(20)
+        .buttonStyle(WorkbenchButtonStyle())
+        .padding(16)
     }
 
     private var emptyVault: some View {
-        ContentUnavailableView {
-            Label("No imported interactions", systemImage: "tray")
-        } description: {
-            if contents.sources.isEmpty {
-                Text("Review local sources to add AI histories and files to your vault.")
-            } else {
-                Text("Select a source to check for new conversations.")
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        WorkbenchEmpty(title: "No imported interactions",
+                       message: contents.sources.isEmpty
+                            ? "Review local sources to add AI histories and files to your vault."
+                            : "Select a source to check for new conversations.",
+                       symbol: "tray")
     }
 
     private var browser: some View {
         let records = results
         return VStack(spacing: 0) {
             TextField("Search interactions or tags", text: $search)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
+                .workbenchField()
                 .padding(12)
-            Divider()
+            Rectangle().fill(WorkbenchTheme.rule).frame(height: 1)
             if records.isEmpty {
-                ContentUnavailableView(
-                    "No matching interactions",
-                    systemImage: "magnifyingglass",
-                    description: Text("Try a different search or source.")
+                WorkbenchEmpty(
+                    title: "No matching interactions",
+                    message: "Try a different search or source.",
+                    symbol: "magnifyingglass"
                 )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 HSplitView {
                     List(records, selection: $selectedRecord) { record in
@@ -224,35 +223,36 @@ struct LibraryView: View {
                             Text(record.text)
                                 .lineLimit(2)
                             Text("\(record.role.capitalized) · \(record.sourceName)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .font(WorkbenchTheme.mono(11))
                                 .lineLimit(1)
                         }
                         .padding(.vertical, 3)
                         .tag(record.id)
                     }
-                    .frame(minWidth: 214, idealWidth: 250, maxWidth: 330)
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .frame(minWidth: 196, idealWidth: 250, maxWidth: 330)
                     if let record = records.first(where: { $0.id == selectedRecord }) {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 14) {
                                 Text(record.role.capitalized)
-                                    .font(.title2.weight(.semibold))
+                                    .font(WorkbenchTheme.mono(19, bold: true))
                                 Text(record.relativePath)
                                     .font(.callout)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(WorkbenchTheme.muted)
                                 if let date = record.timestamp {
                                     Text(date.formatted())
                                         .font(.callout)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(WorkbenchTheme.muted)
                                 }
                                 if let labels = contents.recordTags?[record.id], !labels.isEmpty {
                                     Label(labels.joined(separator: ", "), systemImage: "tag")
                                         .font(.callout.weight(.medium))
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(WorkbenchTheme.blue)
                                         .textSelection(.enabled)
                                         .accessibilityLabel("Tags: " + labels.joined(separator: ", "))
                                 }
-                                Divider()
+                                Rectangle().fill(WorkbenchTheme.rule).frame(height: 1)
                                 Text(record.text)
                                     .textSelection(.enabled)
                             }
@@ -261,7 +261,7 @@ struct LibraryView: View {
                         }
                         .frame(minWidth: 290, maxWidth: .infinity, maxHeight: .infinity)
                     } else {
-                        ContentUnavailableView("Select an interaction", systemImage: "text.alignleft")
+                        WorkbenchEmpty(title: "Select an interaction", symbol: "text.alignleft")
                             .frame(minWidth: 290, maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
@@ -286,6 +286,7 @@ struct LibraryView: View {
         }
         .padding(16)
         .frame(width: 310)
+        .background(WorkbenchTheme.panel)
     }
 }
 
@@ -301,7 +302,7 @@ private struct SourceReviewPicker: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Review Local Sources")
-                        .font(.title2.weight(.semibold))
+                        .font(WorkbenchTheme.mono(20, bold: true))
                     Text("Select the sources you want to include in your encrypted vault.")
                         .foregroundStyle(.secondary)
                 }
@@ -314,6 +315,7 @@ private struct SourceReviewPicker: View {
                     }
                 }
                 .labelStyle(.iconOnly)
+                .buttonStyle(WorkbenchButtonStyle())
                 .help("Check again for local AI histories and folders")
                 .disabled(checkingAgain)
             }
@@ -336,6 +338,7 @@ private struct SourceReviewPicker: View {
                     model.recordReviewedSources(model.sourceSuggestions?.reviewIDs ?? [])
                 }
                 .keyboardShortcut(.cancelAction)
+                .buttonStyle(WorkbenchButtonStyle())
                 Button("Import Selected") {
                     guard let suggestions = model.sourceSuggestions else { return }
                     let providers = suggestions.providers.filter { selectedProviders.contains($0.kind) }
@@ -346,11 +349,14 @@ private struct SourceReviewPicker: View {
                     }
                 }
                 .keyboardShortcut(.defaultAction)
+                .buttonStyle(WorkbenchButtonStyle(prominent: true))
                 .disabled(!hasSelection || model.busy || checkingAgain)
             }
         }
         .padding(22)
         .frame(width: 560)
+        .background(WorkbenchTheme.paper)
+        .background { WindowProtection().frame(width: 0, height: 0) }
     }
 
     private var hasSelection: Bool {
@@ -444,7 +450,7 @@ private struct SourceReviewPicker: View {
             }
         }
         .padding(8)
-        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 7))
+        .workbenchPanel(shadow: false)
     }
 
     private func chooseFolder(_ kind: SourceKind) {

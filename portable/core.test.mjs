@@ -413,12 +413,12 @@ test("aliases cover listing, question and records while passwords stay masked", 
   assert.ok(!JSON.stringify(payload).includes("futureOwnerField"));
 });
 
-test("map browsing and share drafts clear decrypted content when the vault locks", async () => {
+test("live classification, manual projects, and share drafts clear decrypted content when the vault locks", async () => {
   const nodes = new Map();
   let focused;
   const blobs = new Map();
   const downloads = [];
-  const posted = [];
+  let lastSaved;
   const inferenceTicks = [];
   class Element {
     constructor() {
@@ -463,8 +463,6 @@ test("map browsing and share drafts clear decrypted content when the vault locks
   document.getElementById = element;
   document.createElement = () => new Element();
   const window = new Element();
-  const frame = { postMessage: message => posted.push(message) };
-  element("inference-map-frame").contentWindow = frame;
   const records = Array.from({ length: 50 }, (_, index) => ({
     id: String(index), sourceID, sourceName: "Fixture", role: "assistant",
     relativePath: "fixture-" + (index === 2 ? 2 : index + 1), text: "Private text " + (index + 1),
@@ -482,8 +480,14 @@ test("map browsing and share drafts clear decrypted content when the vault locks
     setTimeout: (handler, milliseconds) => { if (milliseconds === 0) inferenceTicks.push(handler); },
     localInference: {
       ...inference,
-      evaluate: (_, projects) => ({ tags: ["Engineering"], projectIDs: projects.map(project => project.id), inputTokens: 2 }),
-      mapDocument: () => "Local HTML fixture",
+      evaluate: (text, ...otherArguments) => {
+        assert.equal(otherArguments.length, 0, "classification must not supply project matching inputs");
+        return { tags: text === "Private text 3" ? [] : ["Engineering"], inputTokens: 2 };
+      },
+      projectEvidence: (...arguments_) => {
+        assert.equal(arguments_.at(-1).explain, false, "manual review must not score legacy matches");
+        return inference.projectEvidence(...arguments_);
+      },
     },
     vaultCore: {
       ...core,
@@ -492,9 +496,17 @@ test("map browsing and share drafts clear decrypted content when the vault locks
       newVault: async password => {
         const vault = await core.newVault(password);
         vault.data.records = records;
+        vault.data.projects = [{ id: sourceID, name: "Legacy Project", description: "Saved project" }];
+        vault.data.recordProjects = { "0": [sourceID] };
+        vault.data.recordTags = { "0": ["Engineering"] };
+        vault.data.inferenceEvents = [{ id: sourceID, recordID: "0", timestamp: 0,
+          inputTokens: 3, tags: ["Engineering"], projectNames: ["Legacy Project"] }];
         return vault;
       },
-      sealVault: (data, key, salt) => core.sealVault(data, key, salt, reader),
+      sealVault: (data, key, salt) => {
+        lastSaved = normalized(data);
+        return core.sealVault(data, key, salt, reader);
+      },
     },
   });
   element("action").value = "create";
@@ -529,102 +541,79 @@ test("map browsing and share drafts clear decrypted content when the vault locks
   element("project-name").value = "Fixture Project";
   element("project-description").value = "Synthetic description";
   await element("project-form").dispatch("submit");
-  assert.equal(element("projects-list").children[0].children[0].textContent, "Fixture Project");
-  element("local-inference-tab").dispatch("click");
+  assert.equal(element("projects-list").children[1].children[0].textContent, "Fixture Project");
+  assert.deepEqual(lastSaved.recordProjects, { "0": [sourceID] });
+  element("classification-tab").dispatch("click");
   const pause = element("pause-inference");
-  const map = () => posted.filter(message => message.type === "bymyself-inference-map").at(-1).snapshot;
+  const progress = element("classification-progress");
+  const ledger = element("inference-log-entries");
+  const outcomes = () => ledger.children.flatMap(row => row.children[1].children.map(tag => tag.textContent));
   const tick = async () => {
     assert.ok(inferenceTicks.length);
     inferenceTicks.shift()();
     await new Promise(resolve => setImmediate(resolve));
   };
+  assert.deepEqual(outcomes(), ["Engineering", "Previous project results · Legacy Project"]);
   const stopped = element("enable-inference").dispatch("click");
   await tick();
-  assert.equal(map().taggedRecords, 24);
-  assert.ok(map().labels.some(label => label.name === "Project: Fixture Project"));
+  assert.equal(progress.value, 24);
+  assert.ok(outcomes().includes("Unclassified"));
+  assert.ok(outcomes().includes("Engineering"));
   pause.dispatch("click");
   await tick();
+  assert.equal(pause.textContent, "Resume");
+  assert.equal(progress.value, 24);
   element("cancel-inference").dispatch("click");
   await stopped;
-  assert.equal(map().taggedRecords, 0);
-  assert.equal(element("inference-state").textContent, "Local inference is off.");
-  element("close-inference-map").dispatch("click");
-  element("inference-log-tab").dispatch("click");
-  assert.equal(element("inference-log-count").textContent, "24");
-  assert.equal(element("inference-log-tokens").textContent, "48");
-  element("local-inference-tab").dispatch("click");
+  assert.equal(element("inference-state").textContent, "Classification is off.");
+  assert.equal(element("inference-log-count").textContent, "25");
+  assert.equal(element("inference-log-tokens").textContent, "51");
+  assert.deepEqual(lastSaved.recordTags, { "0": ["Engineering"] });
+  assert.deepEqual(lastSaved.recordProjects, { "0": [sourceID] });
 
   const pass = element("enable-inference").dispatch("click");
   await tick();
-  assert.equal(map().taggedRecords, 24);
   pause.dispatch("click");
   await tick();
-  assert.equal(map().isPaused, true);
-  assert.equal(map().taggedRecords, 24);
-  assert.equal(pause.textContent, "Resume Tagging");
+  assert.equal(progress.value, 24);
+  assert.match(element("inference-progress").textContent, /^Paused/);
   assert.equal(inferenceTicks.length, 0);
-  assert.equal(element("inference-state").textContent, "Local inference is off.");
-
-  const request = {
-    type: "bymyself-inference-conversation-request", requestID: "example-1", recordIndex: 1, pageStart: 1, page: 0,
-  };
-  const count = posted.length;
-  window.dispatch("message", { source: {}, data: request });
-  window.dispatch("message", { source: frame, data: { ...request, pageStart: 241 } });
-  assert.equal(posted.length, count);
-  window.dispatch("message", { source: frame, data: request });
-  assert.deepEqual(normalized(posted.at(-1)), {
-    type: "bymyself-inference-conversation", conversation: {
-      requestID: "example-1", title: "fixture-2", page: 0, totalPages: 1, totalMessages: 2,
-      messages: [
-        { role: "assistant", text: "Private text 2" },
-        { role: "assistant", text: "Private text 3" },
-      ],
-    },
-  });
-  const projectRequest = {
-    type: "bymyself-inference-project-request", requestID: "evidence-1", name: "Fixture Project",
-    page: 0, mode: "matched", query: "",
-  };
-  const projectResponse = () => posted.filter(message => message.type === "bymyself-inference-project").at(-1)?.project;
-  window.dispatch("message", { source: {}, data: projectRequest });
-  assert.equal(projectResponse(), undefined);
-  window.dispatch("message", { source: frame, data: projectRequest });
-  assert.equal(projectResponse().canEdit, false);
-  const edit = {
-    ...projectRequest, type: "bymyself-inference-project-edit", requestID: "evidence-edit", recordIndex: 1, action: "exclude",
-  };
-  await window.dispatch("message", { source: frame, data: edit });
-  assert.match(projectResponse().error, /before changing evidence/);
-
   pause.dispatch("click");
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(pause.textContent, "Pause Tagging");
+  assert.equal(pause.textContent, "Pause");
   await tick();
   await pass;
-  assert.equal(map().taggedRecords, 50);
-  assert.equal(map().isTagging, false);
-  assert.equal(element("inference-state").textContent, "Local inference is on.");
-  await window.dispatch("message", { source: frame, data: edit });
-  assert.equal(projectResponse().canEdit, true);
-  assert.equal(projectResponse().totalMatches, 48);
-  assert.ok(!map().records[1].tags.includes("Project: Fixture Project"));
-  assert.ok(!map().records[2].tags.includes("Project: Fixture Project"));
-  const browse = { ...projectRequest, mode: "all", query: "Private text 3" };
-  window.dispatch("message", { source: frame, data: browse });
-  assert.equal(projectResponse().rows[0].origin, "excluded");
-  window.dispatch("message", { source: frame, data: {
-    ...projectRequest, type: "bymyself-inference-project-conversation-request", recordIndex: 1,
-  } });
-  assert.equal(posted.at(-1).conversation.totalMessages, 2);
-  await window.dispatch("message", { source: frame, data: { ...edit, action: "include" } });
-  assert.equal(projectResponse().totalMatches, 49);
-  assert.equal(projectResponse().rows[1].origin, "included");
-  element("close-inference-map").dispatch("click");
-  const closedCount = posted.length;
-  window.dispatch("message", { source: frame, data: request });
-  window.dispatch("message", { source: frame, data: projectRequest });
-  assert.equal(posted.length, closedCount);
+  assert.equal(progress.value, 49);
+  assert.match(element("inference-progress").textContent, /^Classification complete/);
+  assert.equal(element("inference-log-count").textContent, "74");
+  assert.equal(element("inference-log-tokens").textContent, "149");
+  assert.equal(lastSaved.recordTags["2"].length, 0);
+  assert.deepEqual(lastSaved.recordProjects, { "0": [sourceID] });
+  assert.ok(lastSaved.inferenceEvents.slice(1).every(event => event.projectNames.length === 0));
+
+  element("projects-tab").dispatch("click");
+  const projects = element("projects-list");
+  assert.match(projects.children[0].children[2].textContent, /1 included conversation/);
+  assert.match(projects.children[1].children[2].textContent, /0 included conversations/);
+  projects.children[0].children[3].children[0].dispatch("click");
+  assert.match(element("project-evidence-entries").children[0].children[1].textContent, /Previous project match/);
+  projects.children[1].children[3].children[0].dispatch("click");
+  element("project-evidence-search").value = "fixture-2";
+  element("project-evidence-search").dispatch("input");
+  const evidence = element("project-evidence-entries");
+  assert.equal(evidence.children[0].children[0].textContent, "fixture-2");
+  const actions = () => evidence.children[0].children[3].children;
+  actions()[0].dispatch("click");
+  assert.equal(element("project-conversation").open, true);
+  assert.deepEqual(element("project-conversation-messages").children.map(row => row.children[1].textContent),
+    ["Private text 2", "Private text 3"]);
+  element("project-conversation-close").dispatch("click");
+  assert.equal(element("project-conversation-messages").children.length, 0);
+  await actions()[1].dispatch("click");
+  assert.match(element("project-evidence-summary").textContent, /1 included/);
+  assert.deepEqual(lastSaved.recordProjects, { "0": [sourceID] });
+  await actions()[1].dispatch("click");
+  assert.match(element("project-evidence-summary").textContent, /0 included/);
   element("dataset-tab").dispatch("click");
 
   element("prepare-share").dispatch("click");
@@ -689,10 +678,11 @@ test("map browsing and share drafts clear decrypted content when the vault locks
   const recipientFile = downloads.at(-1);
   assert.equal(recipientFile.name, "share.bymyself.json");
   element("lock").dispatch("click");
-  assert.equal(element("inference-dialog").open, false);
-  const lockedCount = posted.length;
-  window.dispatch("message", { source: frame, data: request });
-  assert.equal(posted.length, lockedCount);
+  assert.equal(element("classification-panel").hidden, true);
+  assert.equal(element("inference-log-entries").children.length, 0);
+  assert.equal(element("project-evidence-entries").children.length, 0);
+  assert.equal(element("project-evidence-search").value, "");
+  assert.equal(element("project-conversation-messages").children.length, 0);
   assert.equal(element("share-dialog").open, false);
   assert.equal(element("share-choices").children.length, 0);
   assert.equal(element("share-editors").children.length, 0);

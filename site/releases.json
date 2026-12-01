@@ -2,36 +2,38 @@
   "platforms": {
     "macos": {
       "status": "available",
-      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.5.0/bymyself.ai-macOS.zip",
-      "version": "0.5.0",
-      "sha256": "828f8f9f9ed90e758c0adf25a594e310d60db929c36c34ddba749a3afcb4a99f"
+      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.6.0/bymyself.ai-macOS.zip",
+      "version": "0.6.0",
+      "sha256": "bc85fd22c4cf3af00be250a5612e6cac292085baa07c3c7c4d798d26265433dd"
     },
     "windows": {
       "status": "unavailable"
     },
     "linux": {
       "status": "available",
-      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.5.0/bymyself.ai-Linux-x64.zip",
-      "version": "0.5.0",
-      "sha256": "ea9c7cb8e42be6d15fd45c72a840dc2f712e9cebbb0d7e948723eaa75a1bad4f",
+      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.6.0/bymyself.ai-Linux-x64.zip",
+      "version": "0.6.0",
+      "sha256": "77cddfc22efdd2e9938993545171dc4cbb09ad81b4844c1a2cd04168f23fd858",
       "distribution": "desktop",
       "architecture": "x64"
     }
   },
   "review": {
     "repository": "https://github.com/xvautier/bymyself-ai",
-    "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.5.0",
-    "comparison": "https://github.com/xvautier/bymyself-ai/compare/af89020b62740df450c6a3d3cb96d53475fce102...caa089ca055afd23c3837736a4a392a1c2002d13",
-    "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/af89020b62740df450c6a3d3cb96d53475fce102",
-    "toRevision": "https://github.com/xvautier/bymyself-ai/tree/caa089ca055afd23c3837736a4a392a1c2002d13",
-    "version": "0.5.0",
+    "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.6.0",
+    "comparison": "https://github.com/xvautier/bymyself-ai/compare/caa089ca055afd23c3837736a4a392a1c2002d13...aa89e68eba5abd9c60939786bdeb27a4adcd3325",
+    "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/caa089ca055afd23c3837736a4a392a1c2002d13",
+    "toRevision": "https://github.com/xvautier/bymyself-ai/tree/aa89e68eba5abd9c60939786bdeb27a4adcd3325",
+    "version": "0.6.0",
     "summary": [
-      "The installed app has no startup update request, release helper, donation link or browser handoff to a website. Use the public website yourself to review releases.",
-      "Share a local encrypted package with its own passphrase. Optional consistent aliases keep their correspondence table inside your encrypted owner vault. Review the exact listing and records before export."
+      "The desktop vault and portable app use the website’s pale green and cream colors, navy controls, and monospaced headings.",
+      "Classification shows results as the app checks records. Review topic tags or an Unclassified result, open the record, and pause, resume, or stop the run.",
+      "Use Projects to manage which conversations belong to each project. Classification assigns topic tags, and Projects offers manual evidence review."
     ],
     "reviewQuestions": [
-      "Inspect the signed app and Linux launcher. Which Internet socket operations did the packaged OS probes actually deny? What remains available to local IPC and to a separate browser?",
-      "Trace privacy-sensitive values through preview, encrypted recipient package, private correspondence table, lock, and advanced plaintext export. Check the exact source against the distributed ZIP checksums."
+      "Trace a classification run from Start classification through the live results, pause, resume, stop, and encrypted save. Check how the model handles a record with no confident topic match.",
+      "Check which fields classification writes to the encrypted vault. Trace manual project evidence, existing associations, and how results are cleared when the vault locks.",
+      "Compare the packaged platform checks with the listed download digests. Check the signed Mac entitlements and the Linux launcher boundary at the exact release revision."
     ]
   },
   "reviews": {
@@ -153,6 +155,24 @@
       "reviewQuestions": [
         "Inspect the signed app and Linux launcher. Which Internet socket operations did the packaged OS probes actually deny? What remains available to local IPC and to a separate browser?",
         "Trace privacy-sensitive values through preview, encrypted recipient package, private correspondence table, lock, and advanced plaintext export. Check the exact source against the distributed ZIP checksums."
+      ]
+    },
+    "0.6.0": {
+      "repository": "https://github.com/xvautier/bymyself-ai",
+      "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.6.0",
+      "comparison": "https://github.com/xvautier/bymyself-ai/compare/caa089ca055afd23c3837736a4a392a1c2002d13...aa89e68eba5abd9c60939786bdeb27a4adcd3325",
+      "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/caa089ca055afd23c3837736a4a392a1c2002d13",
+      "toRevision": "https://github.com/xvautier/bymyself-ai/tree/aa89e68eba5abd9c60939786bdeb27a4adcd3325",
+      "version": "0.6.0",
+      "summary": [
+        "The desktop vault and portable app use the website’s pale green and cream colors, navy controls, and monospaced headings.",
+        "Classification shows results as the app checks records. Review topic tags or an Unclassified result, open the record, and pause, resume, or stop the run.",
+        "Use Projects to manage which conversations belong to each project. Classification assigns topic tags, and Projects offers manual evidence review."
+      ],
+      "reviewQuestions": [
+        "Trace a classification run from Start classification through the live results, pause, resume, stop, and encrypted save. Check how the model handles a record with no confident topic match.",
+        "Check which fields classification writes to the encrypted vault. Trace manual project evidence, existing associations, and how results are cleared when the vault locks.",
+        "Compare the packaged platform checks with the listed download digests. Check the signed Mac entitlements and the Linux launcher boundary at the exact release revision."
       ]
     }
   }

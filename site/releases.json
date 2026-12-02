@@ -2,38 +2,38 @@
   "platforms": {
     "macos": {
       "status": "available",
-      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.6.0/bymyself.ai-macOS.zip",
-      "version": "0.6.0",
-      "sha256": "bc85fd22c4cf3af00be250a5612e6cac292085baa07c3c7c4d798d26265433dd"
+      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.7.0/bymyself.ai-macOS.zip",
+      "version": "0.7.0",
+      "sha256": "0f62165f1e90b99c8af43ccb7e94ae429cbb9b4935aa1ea7e5387cd0686c0fd1"
     },
     "windows": {
       "status": "unavailable"
     },
     "linux": {
       "status": "available",
-      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.6.0/bymyself.ai-Linux-x64.zip",
-      "version": "0.6.0",
-      "sha256": "77cddfc22efdd2e9938993545171dc4cbb09ad81b4844c1a2cd04168f23fd858",
+      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.7.0/bymyself.ai-Linux-x64.zip",
+      "version": "0.7.0",
+      "sha256": "7ed937b117a6cba407f1adfd00217d8c519ef5a300f9391462b697730ccea892",
       "distribution": "desktop",
       "architecture": "x64"
     }
   },
   "review": {
     "repository": "https://github.com/xvautier/bymyself-ai",
-    "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.6.0",
-    "comparison": "https://github.com/xvautier/bymyself-ai/compare/caa089ca055afd23c3837736a4a392a1c2002d13...aa89e68eba5abd9c60939786bdeb27a4adcd3325",
-    "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/caa089ca055afd23c3837736a4a392a1c2002d13",
-    "toRevision": "https://github.com/xvautier/bymyself-ai/tree/aa89e68eba5abd9c60939786bdeb27a4adcd3325",
-    "version": "0.6.0",
+    "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.7.0",
+    "comparison": "https://github.com/xvautier/bymyself-ai/compare/aa89e68eba5abd9c60939786bdeb27a4adcd3325...0f033c6c610281be57b56e03f201556671bc639b",
+    "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/aa89e68eba5abd9c60939786bdeb27a4adcd3325",
+    "toRevision": "https://github.com/xvautier/bymyself-ai/tree/0f033c6c610281be57b56e03f201556671bc639b",
+    "version": "0.7.0",
     "summary": [
-      "The desktop vault and portable app use the website’s pale green and cream colors, navy controls, and monospaced headings.",
-      "Classification shows results as the app checks records. Review topic tags or an Unclassified result, open the record, and pause, resume, or stop the run.",
-      "Use Projects to manage which conversations belong to each project. Classification assigns topic tags, and Projects offers manual evidence review."
+      "Try a fictional library before creating a vault or choosing files. Search the community garden conversations to find the agreed watering schedule.",
+      "Open a search result in its original conversation. Add the whole conversation to a project directly from Library.",
+      "The website includes a searchable sample and explains which local transcripts you can import, which systems can run the app, and how to check each download."
     ],
     "reviewQuestions": [
-      "Trace a classification run from Start classification through the live results, pause, resume, stop, and encrypted save. Check how the model handles a record with no confident topic match.",
-      "Check which fields classification writes to the encrypted vault. Trace manual project evidence, existing associations, and how results are cleared when the vault locks.",
-      "Compare the packaged platform checks with the listed download digests. Check the signed Mac entitlements and the Linux launcher boundary at the exact release revision."
+      "Does the sample read or persist any personal files? Trace when local source discovery begins.",
+      "Check how Open conversation identifies the source and file, and how adding one message to a project affects the other messages in that conversation.",
+      "Compare the published platform checks and file digests with the verified release archives."
     ]
   },
   "reviews": {
@@ -173,6 +173,24 @@
         "Trace a classification run from Start classification through the live results, pause, resume, stop, and encrypted save. Check how the model handles a record with no confident topic match.",
         "Check which fields classification writes to the encrypted vault. Trace manual project evidence, existing associations, and how results are cleared when the vault locks.",
         "Compare the packaged platform checks with the listed download digests. Check the signed Mac entitlements and the Linux launcher boundary at the exact release revision."
+      ]
+    },
+    "0.7.0": {
+      "repository": "https://github.com/xvautier/bymyself-ai",
+      "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.7.0",
+      "comparison": "https://github.com/xvautier/bymyself-ai/compare/aa89e68eba5abd9c60939786bdeb27a4adcd3325...0f033c6c610281be57b56e03f201556671bc639b",
+      "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/aa89e68eba5abd9c60939786bdeb27a4adcd3325",
+      "toRevision": "https://github.com/xvautier/bymyself-ai/tree/0f033c6c610281be57b56e03f201556671bc639b",
+      "version": "0.7.0",
+      "summary": [
+        "Try a fictional library before creating a vault or choosing files. Search the community garden conversations to find the agreed watering schedule.",
+        "Open a search result in its original conversation. Add the whole conversation to a project directly from Library.",
+        "The website includes a searchable sample and explains which local transcripts you can import, which systems can run the app, and how to check each download."
+      ],
+      "reviewQuestions": [
+        "Does the sample read or persist any personal files? Trace when local source discovery begins.",
+        "Check how Open conversation identifies the source and file, and how adding one message to a project affects the other messages in that conversation.",
+        "Compare the published platform checks and file digests with the verified release archives."
       ]
     }
   }

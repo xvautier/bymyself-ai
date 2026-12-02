@@ -2,38 +2,36 @@
   "platforms": {
     "macos": {
       "status": "available",
-      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.7.0/bymyself.ai-macOS.zip",
-      "version": "0.7.0",
-      "sha256": "0f62165f1e90b99c8af43ccb7e94ae429cbb9b4935aa1ea7e5387cd0686c0fd1"
+      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.7.1/bymyself.ai-macOS.zip",
+      "version": "0.7.1",
+      "sha256": "fe422e501bab5b73755c8d252837a06b821d56a5e75703707e6861f95dbcf04d"
     },
     "windows": {
       "status": "unavailable"
     },
     "linux": {
       "status": "available",
-      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.7.0/bymyself.ai-Linux-x64.zip",
-      "version": "0.7.0",
-      "sha256": "7ed937b117a6cba407f1adfd00217d8c519ef5a300f9391462b697730ccea892",
+      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.7.1/bymyself.ai-Linux-x64.zip",
+      "version": "0.7.1",
+      "sha256": "b96ad7416a0d84376b3ab98b3d8d71ac8345e31e3978b9ca70fc4f06bd810135",
       "distribution": "desktop",
       "architecture": "x64"
     }
   },
   "review": {
     "repository": "https://github.com/xvautier/bymyself-ai",
-    "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.7.0",
-    "comparison": "https://github.com/xvautier/bymyself-ai/compare/aa89e68eba5abd9c60939786bdeb27a4adcd3325...0f033c6c610281be57b56e03f201556671bc639b",
-    "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/aa89e68eba5abd9c60939786bdeb27a4adcd3325",
-    "toRevision": "https://github.com/xvautier/bymyself-ai/tree/0f033c6c610281be57b56e03f201556671bc639b",
-    "version": "0.7.0",
+    "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.7.1",
+    "comparison": "https://github.com/xvautier/bymyself-ai/compare/0f033c6c610281be57b56e03f201556671bc639b...84698495f2a4115c5f4797b2d2dfc997796d3612",
+    "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/0f033c6c610281be57b56e03f201556671bc639b",
+    "toRevision": "https://github.com/xvautier/bymyself-ai/tree/84698495f2a4115c5f4797b2d2dfc997796d3612",
+    "version": "0.7.1",
     "summary": [
-      "Try a fictional library before creating a vault or choosing files. Search the community garden conversations to find the agreed watering schedule.",
-      "Open a search result in its original conversation. Add the whole conversation to a project directly from Library.",
-      "The website includes a searchable sample and explains which local transcripts you can import, which systems can run the app, and how to check each download."
+      "The website and app use the compact mint, cream and navy design, with monospaced headings, thin borders and square controls.",
+      "The app opens your personal dataset with an interaction count and Dataset, Classification and Projects tabs. You can still explore the fictional sample, open matching conversations and add them to projects."
     ],
     "reviewQuestions": [
-      "Does the sample read or persist any personal files? Trace when local source discovery begins.",
-      "Check how Open conversation identifies the source and file, and how adding one message to a project affects the other messages in that conversation.",
-      "Compare the published platform checks and file digests with the verified release archives."
+      "Which changes affect the dataset layout, visual styles or labels?",
+      "Check that the sample works before unlock and that search, classification and project decisions still use the existing local data and permissions."
     ]
   },
   "reviews": {
@@ -191,6 +189,22 @@
         "Does the sample read or persist any personal files? Trace when local source discovery begins.",
         "Check how Open conversation identifies the source and file, and how adding one message to a project affects the other messages in that conversation.",
         "Compare the published platform checks and file digests with the verified release archives."
+      ]
+    },
+    "0.7.1": {
+      "repository": "https://github.com/xvautier/bymyself-ai",
+      "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.7.1",
+      "comparison": "https://github.com/xvautier/bymyself-ai/compare/0f033c6c610281be57b56e03f201556671bc639b...84698495f2a4115c5f4797b2d2dfc997796d3612",
+      "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/0f033c6c610281be57b56e03f201556671bc639b",
+      "toRevision": "https://github.com/xvautier/bymyself-ai/tree/84698495f2a4115c5f4797b2d2dfc997796d3612",
+      "version": "0.7.1",
+      "summary": [
+        "The website and app use the compact mint, cream and navy design, with monospaced headings, thin borders and square controls.",
+        "The app opens your personal dataset with an interaction count and Dataset, Classification and Projects tabs. You can still explore the fictional sample, open matching conversations and add them to projects."
+      ],
+      "reviewQuestions": [
+        "Which changes affect the dataset layout, visual styles or labels?",
+        "Check that the sample works before unlock and that search, classification and project decisions still use the existing local data and permissions."
       ]
     }
   }

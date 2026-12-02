@@ -455,7 +455,7 @@
         status.textContent = "Paused · OS network isolation pending";
         continue;
       }
-      if (defaultReview?.version !== "0.7.0" || entry?.version !== defaultReview.version ||
+      if (defaultReview?.version !== "0.7.1" || entry?.version !== defaultReview.version ||
           !["available", "ready"].includes(entry.status) || entry.distribution === "portable") continue;
       const review = reviews.get(entry.version);
       const url = review && artifactUrl(entry.url, review);

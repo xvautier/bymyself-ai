@@ -18,6 +18,7 @@
   const revisions = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
   const checksum = /^[a-f0-9]{64}$/;
 
+  const siteOverview = document.getElementById("site-overview");
   const siteTabs = document.getElementById("site-tabs");
   const tabs = [...siteTabs.querySelectorAll('[role="tab"]')].map(tab => ({
     name: tab.hash.slice(1),
@@ -74,7 +75,7 @@
     const reset = document.getElementById("sample-reset");
     const conversations = [...document.querySelectorAll("#sample-records details")].map(details => ({
       details,
-      text: [...details.querySelectorAll("summary span, summary small, dd")]
+      text: [...details.querySelectorAll("summary span, summary small, .sample-answer p")]
         .map(part => part.textContent).join(" ").toLowerCase()
     }));
 
@@ -309,6 +310,7 @@
   }
 
   function showPanel(name) {
+    siteOverview.hidden = name !== "download";
     for (const { name: tabName, tab, panel } of tabs) {
       const active = tabName === name;
       tab.setAttribute("aria-selected", String(active));
@@ -366,7 +368,7 @@
       focusInPanel(reviewTitle);
     }
     const detail = document.getElementById(fragment.slice(1));
-    if (detail?.tagName === "DETAILS" && activePanel.contains(detail)) {
+    if (detail?.tagName === "DETAILS" && (activePanel.contains(detail) || (!siteOverview.hidden && siteOverview.contains(detail)))) {
       detail.open = true;
       focusInPanel(detail.querySelector("summary"));
     }

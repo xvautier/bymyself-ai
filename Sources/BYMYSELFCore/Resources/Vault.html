@@ -4,34 +4,40 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Eigo5dashJDBojzSHsRoF0+srbJftV68XiMEXgsoF/U='; style-src 'sha256-TmpcYHzdfCPFnqPq9O492k87H9f2vtp523tiPFt7w2s='; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-cJA9whjlSzccoKAQkSGVZyBZKhFrvabb8y27/vbyzOo='; style-src 'sha256-1R2NHROEFyYha/KH+7EGjH2ma4iyJXoqd03rFHKw6Ck='; base-uri 'none'; form-action 'none'">
   <title>bymyself.ai · Your Professional Dataset</title>
   <style>
-    :root { color-scheme: light dark; --ink: #19251f; --muted: #4d6255; --paper: #f5f7f0; --panel: #fff; --line: #d4ded1; --accent: #17563a; --selected: #e1f1e1; --negative: #9d2a26; }
+    :root {
+      color-scheme: light dark; --ink: #132b3e; --muted: #36505b; --paper: #e4f0ea; --panel: #fbf9ef;
+      --line: #a5bbb1; --edge: #587286; --accent: #174290; --selected: #e6eef8; --negative: #8f2924;
+      --shadow: #b5c9bd; --field: #fff; --mono: "Courier New", Courier, monospace;
+      --page-width: 68rem; --gutter: clamp(1rem, 4vw, 2.2rem);
+    }
     @media (prefers-color-scheme: dark) {
-      :root { --ink: #edf5ea; --muted: #a9c1b1; --paper: #111a15; --panel: #19261d; --line: #34483a; --accent: #a3e9b4; --selected: #233c2a; --negative: #ffaba7; }
+      :root { --ink: #ecf2f4; --muted: #bdccd1; --paper: #16232b; --panel: #1d2c35; --line: #51656b; --edge: #899ea5; --accent: #a4c7ff; --selected: #283e50; --negative: #ffb2ad; --shadow: #101920; --field: #16232b; }
     }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
-    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.55 system-ui, sans-serif; }
-    header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem max(1.25rem, calc((100vw - 76rem) / 2)); border-bottom: 1px solid var(--line); }
-    .wordmark { margin: 0; font-weight: 760; letter-spacing: -.04em; font-size: 1.35rem; }
-    main { max-width: 78.5rem; margin: auto; padding: 2rem 1.25rem 4rem; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: .94rem/1.48 Tahoma, Verdana, sans-serif; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-height: 3.55rem; padding: .58rem max(var(--gutter), calc((100vw - var(--page-width)) / 2)); border-bottom: 1px solid var(--edge); }
+    .wordmark { margin: 0; font: 700 1.34rem/1 var(--mono); letter-spacing: -.035em; }
+    .wordmark span { color: var(--accent); }
+    main { width: min(calc(100% - 2 * var(--gutter)), var(--page-width)); margin: auto; padding: 1.4rem 0 3rem; }
     h1, h2, h3, p { margin: 0; }
-    h1 { font-size: clamp(2rem, 6vw, 3.5rem); letter-spacing: -.065em; line-height: 1.08; }
-    h2 { font-size: 1.35rem; line-height: 1.28; letter-spacing: -.03em; }
-    h3 { font-size: 1.05rem; line-height: 1.4; }
+    h1 { font: 700 clamp(1.65rem, 3.6vw, 2.4rem)/1.1 var(--mono); letter-spacing: -.055em; }
+    h2 { font: 700 1.32rem/1.2 var(--mono); letter-spacing: -.035em; }
+    h3 { font: 700 1.02rem/1.3 var(--mono); }
     .note, .metadata { color: var(--muted); }
     .lock-panel { max-width: 35rem; margin: clamp(2rem, 9vh, 6rem) auto; padding: clamp(1.25rem, 5vw, 2.5rem); }
-    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 1rem; }
+    .panel { background: var(--panel); border: 1px solid var(--edge); box-shadow: 3px 3px 0 var(--shadow); }
     .lock-panel p { margin-top: 1rem; }
     .lock-panel .note { font-size: .875rem; }
     form { margin-top: 1.5rem; }
     label { display: block; font-weight: 650; margin-bottom: .25rem; }
     button, input, select { font: inherit; }
-    button, input, select { border: 1px solid var(--line); border-radius: .5rem; color: var(--ink); background: var(--panel); }
+    button, input, select { border: 1px solid var(--edge); border-radius: 0; color: var(--ink); background: var(--field); }
     input, select { min-width: 0; padding: .55rem .7rem; width: 100%; }
-    button { cursor: pointer; padding: .5rem .8rem; font-weight: 650; }
+    button { cursor: pointer; padding: .42rem .68rem; color: var(--accent); background: var(--panel); font: 700 .9rem/1.25 var(--mono); }
     button:hover:not(:disabled), button[aria-current="true"] { background: var(--selected); }
     button:disabled { cursor: default; opacity: .6; }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -47,7 +53,7 @@
     .library h2, .detail h2 { margin-bottom: .65rem; }
     #record-list, #source-list { list-style: none; margin: 0; padding: 0; }
     #record-list li + li, #source-list li + li { margin-top: .4rem; }
-    #record-list button { text-align: left; border: 1px solid transparent; display: block; width: 100%; padding: .55rem .6rem; }
+    #record-list button { font: inherit; color: var(--ink); text-align: left; border: 1px solid transparent; display: block; width: 100%; padding: .55rem .6rem; }
     #record-list button[aria-current="true"] { border-color: var(--line); }
     .snippet { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
     .metadata { font-size: .875rem; overflow-wrap: anywhere; }
@@ -68,7 +74,7 @@
     #thread-messages li[aria-current] { background: var(--selected); border-color: var(--accent); }
     #thread-paging { border-top: 1px solid var(--line); }
     details { margin-top: 1rem; }
-    summary { cursor: pointer; font-weight: 650; }
+    summary { cursor: pointer; color: var(--accent); font: 700 .95rem/1.4 var(--mono); }
     #source-list:not(:empty) { margin-top: .6rem; }
     @media (max-width: 44rem) { .workspace { grid-template-columns: 1fr; } #record-list { max-height: 17rem; overflow: auto; } }
     @media (max-width: 23rem) { .filters { grid-template-columns: 1fr; } }
@@ -76,7 +82,7 @@
 </head>
 <body>
   <header>
-    <p class="wordmark">bymyself.ai</p>
+    <p class="wordmark"><span aria-hidden="true">✳</span> bymyself.ai</p>
     <button type="button" id="lock" hidden>Lock vault</button>
   </header>
   <main>
@@ -95,7 +101,7 @@
 
     <section id="unlocked" hidden aria-labelledby="dataset-heading">
       <div class="dataset-header">
-        <h1 id="dataset-heading" tabindex="-1">Your conversation library</h1>
+        <h1 id="dataset-heading" tabindex="-1">Your personal dataset</h1>
         <p id="total" class="note"></p>
       </div>
       <div class="filters">
@@ -296,7 +302,7 @@
           list.append(item);
         }
         byId('no-sources').hidden = dataset.sources.length !== 0;
-        byId('total').textContent = `${count('message', dataset.records.length)} · ${count('source', sourceNames.size)}`;
+        byId('total').textContent = `${count('interaction', dataset.records.length)} · ${count('source', sourceNames.size)}`;
         byId('locked').hidden = true;
         byId('unlocked').hidden = false;
         byId('lock').hidden = false;

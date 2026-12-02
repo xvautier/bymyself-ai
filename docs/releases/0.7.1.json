@@ -1,0 +1,45 @@
+{
+  "summary": [
+    "The website and app use the compact mint, cream and navy design, with monospaced headings, thin borders and square controls.",
+    "The app opens your personal dataset with an interaction count and Dataset, Classification and Projects tabs. You can still explore the fictional sample, open matching conversations and add them to projects."
+  ],
+  "changes": [
+    {
+      "title": "Restore the familiar dataset workspace",
+      "reason": "The dataset title, count and tab layout make it easier to recognize the workspace you already know.",
+      "effect": "The native app and portable workspace use the compact setup and dataset layout. Classification progress and project controls remain available.",
+      "paths": [
+        "Sources/BYMYSELFApp/BYMYSELFApp.swift",
+        "portable/app.html",
+        "portable/app.js"
+      ]
+    },
+    {
+      "title": "Use the same visual design on the web and in the offline reader",
+      "reason": "The download page, dataset and saved reader should look like parts of one product.",
+      "effect": "The website presents the searchable sample in the familiar mint and cream layout. Newly saved vaults use the matching offline reader style.",
+      "paths": [
+        "site/index.html",
+        "site/styles.css",
+        "Sources/BYMYSELFCore/Resources/Vault.html"
+      ]
+    }
+  ],
+  "reviewQuestions": [
+    "Which changes affect the dataset layout, visual styles or labels?",
+    "Check that the sample works before unlock and that search, classification and project decisions still use the existing local data and permissions."
+  ],
+  "effects": {
+    "network": "The desktop app and reader use local styles and system fonts. Source discovery, search, classification and project filing run locally.",
+    "permissions": "The visual changes require no additional operating-system permission. You choose the files to import.",
+    "localData": "The presentation update uses the existing version 1 encrypted vault. Saving a vault writes the updated offline reader.",
+    "dependencies": "The release uses the same bundled classifier and pinned desktop runtime as 0.7.0."
+  },
+  "installation": {
+    "requirements": "Mac beta for Apple Silicon on macOS 14 or later and Ubuntu 24.04 x64. See the release build record for exact platform checks. Windows desktop downloads remain paused.",
+    "rollback": "Keep an encrypted backup before replacing the app. The 0.7.0 downloads and published checksums are available if you want to return to that version."
+  },
+  "verification": [
+    "The release build record lists the comparison to the reference screenshot, checks of the local sample and dataset features, and tests performed on the packaged builds."
+  ]
+}

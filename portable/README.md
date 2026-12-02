@@ -9,13 +9,13 @@ python3 portable/build.py --output dist/portable/bymyself.ai.html
 node --test portable/core.test.mjs
 ```
 
-Open the built `bymyself.ai.html` directly from your filesystem. Choose **Explore sample library** to search fictional community garden conversations. **Exit sample** returns you to vault setup. If you already have a locked session, you can resume it there.
+Open the built `bymyself.ai.html` directly from your filesystem. Choose **Explore sample dataset** to search fictional community garden conversations. **Exit sample** returns you to vault setup. If you already have a locked session, you can resume it there.
 
 Create a vault or open an existing `index.html` to work with your own files. Your browser grants access to the files you select. The default **Full Import** recognizes Codex, Claude Code, Gemini CLI, GitHub Copilot CLI, Antigravity, and generic transcripts among local TXT, Markdown, JSON, and JSONL files. Save the encrypted vault in a private local folder. Depending on your browser, you may need to choose a save location through the browser's download settings.
 
 The header shows the installed version so you can compare it with the public release notes before choosing to replace your local file.
 
-In **Library**, search by message text, source, file, role, tag, or project. Select a message and choose **Open conversation** to read the messages around it. Long conversations open on the page containing the selected message. When your vault has projects, **Add to project** files the whole conversation in the project you choose. Choose **Spatial** to browse the same results as a deck. Select a side card or use the left and right arrow keys to move. Locking the vault clears its messages and returns to the list.
+In **Dataset**, search **Interactions** by message text, source, file, role, tag, or project. Select a message and choose **Open conversation** to read the messages around it. Long conversations open on the page containing the selected message. When your vault has projects, **Add to project** files the whole conversation in the project you choose. Choose **Spatial** to browse the same results as a deck. Select a side card or use the left and right arrow keys to move. Locking the vault clears its messages and returns to the list.
 
 Choose **Start classification** in **Classification** to run the offline classifier. **Classification history** updates as each group of records is processed and shows the source text, tags, and input token counts. Records with no confident match appear as **Unclassified**. Use **Pause**, **Resume**, or **Stop** to control the run. Stopping or locking the vault discards unfinished tag changes and keeps completed evaluations in the history.
 

@@ -162,6 +162,7 @@ RELEASE_060_PUBLIC_SOURCE = RELEASE_050_PUBLIC_SOURCE | {
 PUBLIC_SOURCE = RELEASE_060_PUBLIC_SOURCE | {
     "Sources/BYMYSELFApp/LibraryBrowser.swift",
     "Sources/BYMYSELFApp/SampleLibraryView.swift",
+    "docs/releases/0.7.0.json",
     "Sources/BYMYSELFCore/LibrarySearch.swift",
     "Tests/BYMYSELFCoreTests/LibrarySearchTests.swift",
 }

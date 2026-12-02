@@ -38,7 +38,7 @@ final class BYMYSELFDelegate: NSObject, NSApplicationDelegate {
 
 private struct DatasetWindow: View {
     private enum Tab: String, CaseIterable {
-        case dataset = "Dataset"
+        case dataset = "Library"
         case classification = "Classification"
         case projects = "Projects"
     }
@@ -74,8 +74,8 @@ private struct DatasetWindow: View {
         .background(WorkbenchTheme.paper)
         .preferredColorScheme(.light)
         .background { WindowProtection().frame(width: 0, height: 0) }
-        .task {
-            await model.discoverStartupSources()
+        .task(id: model.contents != nil) {
+            if model.contents != nil { await model.discoverStartupSources() }
         }
         .onAppear {
             active = NSApp.isActive
@@ -229,6 +229,7 @@ private struct AuthenticationView: View {
     @State private var passphrase = ""
     @State private var confirmation = ""
     @State private var openSharingPackage = false
+    @State private var exploringSample = false
     @FocusState private var focusPassphrase: Bool
 
     private var creating: Bool { !model.vaultExists }
@@ -240,13 +241,57 @@ private struct AuthenticationView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        Group {
+            if exploringSample {
+                SampleLibraryView(exitLabel: creating ? "Back to vault setup" : "Back to unlock") {
+                    exploringSample = false
+                }
+            } else {
+                ScrollView {
+                    HStack(alignment: .center, spacing: 26) {
+                        if creating { introduction }
+                        vaultForm
+                    }
+                    .frame(maxWidth: 870)
+                    .padding(24)
+                }
+                .defaultScrollAnchor(.center)
+                .onAppear { focusPassphrase = true }
+            }
+        }
+        .sheet(isPresented: $openSharingPackage) { ShareReaderView() }
+    }
+
+    private var introduction: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Find a past AI conversation.")
+                .font(WorkbenchTheme.mono(31, bold: true))
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Keep conversations and notes from different tools in one searchable library on your Mac.")
+                .font(.title3)
+                .foregroundStyle(WorkbenchTheme.muted)
+            sampleButton
+        }
+        .frame(minWidth: 220, maxWidth: 365, alignment: .leading)
+    }
+
+    private var sampleButton: some View {
+        Button("Explore sample library", systemImage: "text.magnifyingglass") {
+            passphrase = ""
+            confirmation = ""
+            exploringSample = true
+        }
+        .buttonStyle(WorkbenchButtonStyle())
+        .disabled(model.busy)
+    }
+
+    private var vaultForm: some View {
+        VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 7) {
-                Text(creating ? "Your personal dataset" : "Unlock your dataset")
-                    .font(WorkbenchTheme.mono(29, bold: true))
-                Text(creating
-                     ? "Make a private vault for the context you build with AI."
-                     : "Enter your vault passphrase to browse your interactions.")
+                Text(creating ? "Create your vault" : "Unlock your vault")
+                    .font(WorkbenchTheme.mono(24, bold: true))
+                Text(creating ? "Your passphrase encrypts your library. Next, choose the files you want to import."
+                     : "Enter your passphrase to search and organize your saved conversations.")
                     .foregroundStyle(WorkbenchTheme.muted)
             }
             VStack(spacing: 9) {
@@ -264,9 +309,14 @@ private struct AuthenticationView: View {
             .controlSize(.large)
             .disabled(model.busy)
             if creating {
-                Text("Use a long, unique passphrase of at least \(Vault.minimumPassphraseLength) characters. bymyself.ai has no recovery key.")
+                Text("Use at least \(Vault.minimumPassphraseLength) characters. Keep your passphrase somewhere safe. It cannot be reset.")
                     .font(.callout)
                     .foregroundStyle(WorkbenchTheme.muted)
+            }
+            if creating && !confirmation.isEmpty && confirmation != passphrase {
+                Text("The passphrases differ. Enter the same passphrase in both fields.")
+                    .font(.callout)
+                    .foregroundStyle(WorkbenchTheme.error)
             }
             if let failure = model.failure {
                 Text(failure).font(.callout).foregroundStyle(WorkbenchTheme.error)
@@ -284,16 +334,14 @@ private struct AuthenticationView: View {
             Button("Open Encrypted Share…") { openSharingPackage = true }
                 .buttonStyle(.link)
             if model.vaultExists {
+                sampleButton
                 Button("Open Local HTML Index", action: model.openIndex)
                     .buttonStyle(.link)
             }
         }
-        .padding(27)
-        .frame(width: 435)
+        .padding(22)
+        .frame(minWidth: 315, maxWidth: 400, alignment: .leading)
         .workbenchPanel()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .sheet(isPresented: $openSharingPackage) { ShareReaderView() }
-        .onAppear { focusPassphrase = true }
     }
 
     private func submit() {

@@ -1,0 +1,68 @@
+{
+  "summary": [
+    "Try a fictional library before creating a vault or choosing files. Search the community garden conversations to find the agreed watering schedule.",
+    "Open a search result in its original conversation. Add the whole conversation to a project directly from Library.",
+    "The website includes a searchable sample and explains which local transcripts you can import, which systems can run the app, and how to check each download."
+  ],
+  "changes": [
+    {
+      "title": "Explore before importing",
+      "reason": "You can try a realistic search before selecting personal files.",
+      "effect": "Choose Explore sample library on the opening screen. Source discovery begins after you open your own vault.",
+      "paths": [
+        "Sources/BYMYSELFApp/SampleLibraryView.swift",
+        "Sources/BYMYSELFApp/BYMYSELFApp.swift",
+        "desktop/main.cjs",
+        "portable/app.js"
+      ]
+    },
+    {
+      "title": "Read a result in context",
+      "reason": "The messages around a search hit often explain a decision.",
+      "effect": "Choose Open conversation to jump to the selected message. The offline reader also supports conversation navigation in vaults saved by this build.",
+      "paths": [
+        "Sources/BYMYSELFApp/LibraryBrowser.swift",
+        "Sources/BYMYSELFCore/Resources/Vault.html",
+        "portable/inference.js"
+      ]
+    },
+    {
+      "title": "File a conversation while reading",
+      "reason": "You can organize useful context without repeating a search in Projects.",
+      "effect": "Choose Add to project on a message to file its entire conversation in an existing project. The choice is stored in the encrypted vault.",
+      "paths": [
+        "Sources/BYMYSELFApp/DatasetModel.swift",
+        "Sources/BYMYSELFCore/ProjectEvidence.swift",
+        "portable/app.js"
+      ]
+    },
+    {
+      "title": "Try a search on the website",
+      "reason": "A concrete example shows what a vault is useful for before you download.",
+      "effect": "Explore the searchable fictional sample, read the supported sources, and review the release for your operating system.",
+      "paths": [
+        "site/index.html",
+        "site/app.js",
+        "site/styles.css"
+      ]
+    }
+  ],
+  "reviewQuestions": [
+    "Does the sample read or persist any personal files? Trace when local source discovery begins.",
+    "Check how Open conversation identifies the source and file, and how adding one message to a project affects the other messages in that conversation.",
+    "Compare the published platform checks and file digests with the verified release archives."
+  ],
+  "effects": {
+    "network": "Sample search, the conversation reader and project filing run locally. The desktop beta keeps its existing network restrictions.",
+    "permissions": "The sample needs no passphrase or source permission. Open a vault to review discovered locations, then select which sources to import.",
+    "localData": "This build uses the existing version 1 encrypted vault. Project filing uses existing conversation-level decisions. Save the vault to keep changes in the Ubuntu and portable editions.",
+    "dependencies": "The offline classifier and pinned Electron runtime are unchanged. The native app, web preview and offline reader use locally available resources."
+  },
+  "installation": {
+    "requirements": "Mac beta for Apple Silicon on macOS 14 or later and Ubuntu 24.04 x64. See the release build record for exact platform checks. Windows desktop downloads remain paused.",
+    "rollback": "Keep an encrypted backup of your vault before replacing the app. The 0.6.0 release and its checksums remain available if you need to return to that build."
+  },
+  "verification": [
+    "The feature branch passed 38 Swift tests and 18 JavaScript tests. Synthetic data exercised the sample, conversation navigation, project persistence, encrypted saving and reopening. The public build record describes checks performed on the distributed archives and the scope of native UI testing."
+  ]
+}

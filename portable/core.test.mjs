@@ -186,6 +186,10 @@ test("map conversation pages keep complete messages from the selected source and
   assert.equal(oversized.messages[0].text, "文".repeat(100_000));
   const final = normalized(inference.conversation(records, records[0], 2));
   assert.deepEqual(final.messages, [{ role: "user", text: "Message 31" }]);
+  const selected = normalized(inference.conversation(records, records.at(-1), null));
+  assert.equal(selected.page, 2);
+  assert.equal(selected.selectedIndex, 0);
+  assert.equal(inference.conversation(records, records.at(-1), 0).selectedIndex, -1);
   assert.match(inference.conversation(records, records[0], 3).error, /unavailable/);
 });
 
@@ -413,7 +417,8 @@ test("aliases cover listing, question and records while passwords stay masked", 
   assert.ok(!JSON.stringify(payload).includes("futureOwnerField"));
 });
 
-test("live classification, manual projects, and share drafts clear decrypted content when the vault locks", async () => {
+function workspaceFixture({ desktop = false } = {}) {
+  const calls = { discoveries: 0, vaults: 0 };
   const nodes = new Map();
   let focused;
   const blobs = new Map();
@@ -437,7 +442,11 @@ test("live classification, manual projects, and share drafts clear decrypted con
     replaceChildren(...children) { this.children = children; }
     setAttribute(name, value) { this.attributes[name] = String(value); }
     removeAttribute(name) { delete this.attributes[name]; }
-    querySelector() { return element("resume"); }
+    querySelector(selector) {
+      if (selector === '[aria-current="true"]') return this.children.find(item => item.attributes["aria-current"] === "true");
+      return element("resume");
+    }
+    querySelectorAll() { return []; }
     focus() { focused = this; }
     showModal() { this.open = true; }
     close() { this.open = false; this.dispatch("close"); }
@@ -469,6 +478,7 @@ test("live classification, manual projects, and share drafts clear decrypted con
   }));
   vm.runInNewContext(readFileSync(file("app.js"), "utf8"), {
     document, location: { protocol: "file:" }, window, crypto: webcrypto,
+    bymyselfAIHistories: desktop ? { discover: async () => { calls.discoveries += 1; return {}; } } : undefined,
     Blob, URL: {
       createObjectURL(blob) {
         const url = "blob:fixture-" + blobs.size;
@@ -494,6 +504,7 @@ test("live classification, manual projects, and share drafts clear decrypted con
       decode: new TextDecoder(),
       fromBase64: () => new Uint8Array(),
       newVault: async password => {
+        calls.vaults += 1;
         const vault = await core.newVault(password);
         vault.data.records = records;
         vault.data.projects = [{ id: sourceID, name: "Legacy Project", description: "Saved project" }];
@@ -509,6 +520,111 @@ test("live classification, manual projects, and share drafts clear decrypted con
       },
     },
   });
+  return { element, document, calls, downloads, blobs, inferenceTicks, get focused() { return focused; },
+    get lastSaved() { return lastSaved; } };
+}
+
+test("the fictional library searches and reads in context while keeping a locked vault resumable", async () => {
+  const fixture = workspaceFixture({ desktop: true });
+  const { element, calls, downloads } = fixture;
+  element("action").value = "open";
+  element("action").dispatch("change");
+  element("explore-sample").dispatch("click");
+  assert.equal(element("workspace-title").textContent, "Sample library");
+  assert.equal(element("import-panel").hidden, true);
+  assert.equal(element("vault-actions").hidden, true);
+  element("sample-search").dispatch("click");
+  assert.equal(element("empty").textContent, "2 matching messages.");
+  element("results").children[1].children[0].dispatch("click");
+  assert.equal(element("add-to-project").hidden, true);
+  element("read-conversation").dispatch("click");
+  const messages = element("project-conversation-messages");
+  assert.equal(messages.children.length, 4);
+  assert.equal(messages.children[1], fixture.focused);
+  assert.match(messages.children[3].children[1].textContent, /gloves/);
+  element("project-conversation-close").dispatch("click");
+  await element("detect-ai").dispatch("click");
+  await element("importer").dispatch("submit");
+  await element("save").dispatch("click");
+  await element("authenticate").dispatch("submit");
+  assert.deepEqual(calls, { discoveries: 0, vaults: 0 });
+  assert.equal(downloads.length, 0);
+  assert.equal(fixture.lastSaved, undefined);
+  element("exit-sample").dispatch("click");
+  assert.equal(element("results").children.length, 0);
+  assert.equal(element("search").value, "");
+  assert.equal(element("gate").hidden, false);
+  assert.equal(element("action").value, "open");
+  assert.equal(element("open-fields").hidden, false);
+  assert.equal(fixture.focused, element("explore-sample"));
+
+  element("action").value = "create";
+  element("passphrase").value = element("confirm").value = passphrase;
+  await element("authenticate").dispatch("submit");
+  assert.deepEqual(calls, { discoveries: 1, vaults: 1 });
+  assert.equal(element("import-panel").hidden, false);
+  assert.equal(element("vault-actions").hidden, false);
+  assert.equal(fixture.lastSaved.records.length, 50);
+  assert.ok(fixture.lastSaved.records.every(record => record.sourceName === "Fixture"));
+  element("search").value = "Private text 3";
+  element("search").dispatch("input");
+  element("results").children[0].children[0].dispatch("click");
+  element("read-conversation").dispatch("click");
+  assert.equal(messages.children.length, 2);
+  assert.equal(fixture.focused, messages.children[1]);
+  assert.equal(messages.children[0].children[1].textContent, "Private text 2");
+  fixture.document.hidden = true;
+  fixture.document.dispatch("visibilitychange");
+  assert.equal(element("project-conversation").open, false);
+  assert.equal(messages.children.length, 0);
+  assert.equal(element("action").value, "resume");
+  fixture.document.hidden = false;
+  element("explore-sample").dispatch("click");
+  element("search").value = "Private text";
+  element("search").dispatch("input");
+  assert.equal(element("results").children.length, 0);
+  element("exit-sample").dispatch("click");
+  assert.equal(element("action").value, "resume");
+  assert.equal(calls.discoveries, 1);
+  element("passphrase").value = passphrase;
+  await element("authenticate").dispatch("submit");
+  assert.equal(element("workspace-title").textContent, "Your conversation library");
+  assert.equal(element("summary").textContent, "50 saved messages");
+  assert.equal(calls.discoveries, 2);
+});
+
+test("filing a library result adds its whole conversation to the project and survives locking", async () => {
+  const { element } = workspaceFixture();
+  element("action").value = "create";
+  element("passphrase").value = element("confirm").value = passphrase;
+  await element("authenticate").dispatch("submit");
+  const selectMessage = query => {
+    element("search").value = query;
+    element("search").dispatch("input");
+    element("results").children[0].children[0].dispatch("click");
+  };
+  selectMessage("Private text 3");
+  assert.equal(element("add-to-project").hidden, false);
+  await element("library-projects").children[0].dispatch("click");
+  assert.equal(element("detail-text").textContent, "Private text 3");
+  assert.equal(element("library-projects").children[0].disabled, true);
+  assert.match(element("status").textContent, /Conversation added to Legacy Project/);
+  selectMessage("Private text 2"); // Another message from the same source file.
+  assert.equal(element("detail-projects").textContent, "Project: Legacy Project");
+  element("lock").dispatch("click");
+  assert.deepEqual(element("library-projects").children, []);
+  assert.equal(element("detail-projects").textContent, "");
+  element("passphrase").value = passphrase;
+  await element("authenticate").dispatch("submit");
+  selectMessage("Private text 2");
+  assert.equal(element("library-projects").children[0].disabled, true);
+  selectMessage("Private text 4");
+  assert.equal(element("library-projects").children[0].disabled, false);
+});
+
+test("live classification, manual projects, and share drafts clear decrypted content when the vault locks", async () => {
+  const fixture = workspaceFixture();
+  const { element, downloads, blobs, inferenceTicks } = fixture;
   element("action").value = "create";
   element("passphrase").value = element("confirm").value = passphrase;
   await element("authenticate").dispatch("submit");
@@ -520,7 +636,7 @@ test("live classification, manual projects, and share drafts clear decrypted con
   assert.equal(element("spatial-position").textContent, "1 of 50");
   deck.children[1].dispatch("click");
   assert.equal(element("spatial-position").textContent, "2 of 50");
-  assert.equal(focused, front());
+  assert.equal(fixture.focused, front());
   deck.dispatch("keydown", { key: "End" });
   front().dispatch("click");
   assert.equal(element("detail-text").textContent, "Private text 50");
@@ -542,7 +658,7 @@ test("live classification, manual projects, and share drafts clear decrypted con
   element("project-description").value = "Synthetic description";
   await element("project-form").dispatch("submit");
   assert.equal(element("projects-list").children[1].children[0].textContent, "Fixture Project");
-  assert.deepEqual(lastSaved.recordProjects, { "0": [sourceID] });
+  assert.deepEqual(fixture.lastSaved.recordProjects, { "0": [sourceID] });
   element("classification-tab").dispatch("click");
   const pause = element("pause-inference");
   const progress = element("classification-progress");
@@ -568,8 +684,8 @@ test("live classification, manual projects, and share drafts clear decrypted con
   assert.equal(element("inference-state").textContent, "Classification is off.");
   assert.equal(element("inference-log-count").textContent, "25");
   assert.equal(element("inference-log-tokens").textContent, "51");
-  assert.deepEqual(lastSaved.recordTags, { "0": ["Engineering"] });
-  assert.deepEqual(lastSaved.recordProjects, { "0": [sourceID] });
+  assert.deepEqual(fixture.lastSaved.recordTags, { "0": ["Engineering"] });
+  assert.deepEqual(fixture.lastSaved.recordProjects, { "0": [sourceID] });
 
   const pass = element("enable-inference").dispatch("click");
   await tick();
@@ -587,9 +703,9 @@ test("live classification, manual projects, and share drafts clear decrypted con
   assert.match(element("inference-progress").textContent, /^Classification complete/);
   assert.equal(element("inference-log-count").textContent, "74");
   assert.equal(element("inference-log-tokens").textContent, "149");
-  assert.equal(lastSaved.recordTags["2"].length, 0);
-  assert.deepEqual(lastSaved.recordProjects, { "0": [sourceID] });
-  assert.ok(lastSaved.inferenceEvents.slice(1).every(event => event.projectNames.length === 0));
+  assert.equal(fixture.lastSaved.recordTags["2"].length, 0);
+  assert.deepEqual(fixture.lastSaved.recordProjects, { "0": [sourceID] });
+  assert.ok(fixture.lastSaved.inferenceEvents.slice(1).every(event => event.projectNames.length === 0));
 
   element("projects-tab").dispatch("click");
   const projects = element("projects-list");
@@ -611,7 +727,7 @@ test("live classification, manual projects, and share drafts clear decrypted con
   assert.equal(element("project-conversation-messages").children.length, 0);
   await actions()[1].dispatch("click");
   assert.match(element("project-evidence-summary").textContent, /1 included/);
-  assert.deepEqual(lastSaved.recordProjects, { "0": [sourceID] });
+  assert.deepEqual(fixture.lastSaved.recordProjects, { "0": [sourceID] });
   await actions()[1].dispatch("click");
   assert.match(element("project-evidence-summary").textContent, /0 included/);
   element("dataset-tab").dispatch("click");

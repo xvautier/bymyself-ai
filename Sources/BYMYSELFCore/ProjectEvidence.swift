@@ -72,7 +72,20 @@ public enum ProjectEvidence {
     public static func effectiveProjectIDs(
         for record: InteractionRecord, in contents: VaultContents, inferredAssignments: [String: [UUID]]? = nil
     ) -> [UUID] {
-        effectiveProjectAssignments(in: contents, inferredAssignments: inferredAssignments)[record.id] ?? []
+        guard let projects = contents.projects, !projects.isEmpty,
+              let saved = contents.records.first(where: { $0.id == record.id }) else { return [] }
+        let key = conversationKey(for: saved)
+        let inferred = inferredAssignments ?? contents.recordProjects ?? [:]
+        var matches = Set<UUID>()
+        if !inferred.isEmpty {
+            for message in contents.conversation(containing: saved) {
+                matches.formUnion(inferred[message.id] ?? [])
+            }
+        }
+        return projects.compactMap { project in
+            let decision = contents.projectEvidenceOverrides?[project.id.uuidString.lowercased()]?[key]
+            return (decision ?? matches.contains(project.id)) ? project.id : nil
+        }
     }
 
     /// Every message shares its conversation's effective project membership.

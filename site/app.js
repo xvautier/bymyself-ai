@@ -18,16 +18,17 @@
   const revisions = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
   const checksum = /^[a-f0-9]{64}$/;
 
-  const siteContent = document.getElementById("site-content");
   const siteTabs = document.getElementById("site-tabs");
   const tabs = [...siteTabs.querySelectorAll('[role="tab"]')].map(tab => ({
     name: tab.hash.slice(1),
     tab,
     panel: document.getElementById(tab.getAttribute("aria-controls"))
   }));
-  const principleHashes = new Set(["#principles", "#security", "#offline", "#personal", "#independence"]);
+  const principleHashes = new Set(["#principles", "#sources", "#security", "#offline", "#personal", "#independence"]);
   const reviewTitle = document.getElementById("review-title");
   const reviewIntro = document.getElementById("review-intro");
+  const reviewEvidence = document.getElementById("review-evidence");
+  const sampleSearch = document.getElementById("sample-search");
   const prompt = document.getElementById("prompt-text");
   const preview = document.getElementById("prompt-preview");
   const copyButton = document.getElementById("copy-prompt");
@@ -68,6 +69,39 @@
   let activePanel = null;
   let shownFragment = null;
 
+  function enableSampleSearch() {
+    const status = document.getElementById("sample-status");
+    const reset = document.getElementById("sample-reset");
+    const conversations = [...document.querySelectorAll("#sample-records details")].map(details => ({
+      details,
+      text: [...details.querySelectorAll("summary span, summary small, dd")]
+        .map(part => part.textContent).join(" ").toLowerCase()
+    }));
+
+    function updateResults() {
+      const words = sampleSearch.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const matches = [];
+      for (const { details, text } of conversations) {
+        details.hidden = !words.every(word => text.includes(word));
+        if (!details.hidden) matches.push(details);
+      }
+      if (matches.length && !matches.some(details => details.open)) matches[0].open = true;
+      reset.hidden = !sampleSearch.value;
+      status.textContent = matches.length
+        ? matches.length + (matches.length === 1 ? " conversation" : " conversations")
+        : "No matches. Try “watering” or “tools”.";
+    }
+
+    sampleSearch.addEventListener("input", updateResults);
+    reset.addEventListener("click", () => {
+      sampleSearch.value = "";
+      updateResults();
+      sampleSearch.focus();
+    });
+    document.getElementById("sample-search-controls").hidden = false;
+    updateResults();
+  }
+
   function detectDesktopOS({ userAgentData, userAgent, platform, maxTouchPoints }) {
     const hint = userAgentData?.platform?.toLowerCase();
     const legacy = (userAgent || "") + " " + (platform || "");
@@ -93,7 +127,7 @@
   }
 
   function setPrimaryDownload(download) {
-    primaryDownload.textContent = "Review & download for " + names[download.platform];
+    primaryDownload.textContent = "Review " + names[download.platform] + " download";
     primaryDownload.href = downloadReviewLink(download.platform, download.review.version);
     primaryDownload.hidden = false;
     osChoiceLabel.textContent = "Choose another OS";
@@ -231,10 +265,12 @@
   }
 
   function renderReview(review, download) {
-    reviewTitle.textContent = review ? "Ask your AI about " + review.version : "Ask your AI";
+    reviewTitle.textContent = review ? "Review " + productName + " " + review.version : "Review the desktop app";
     reviewIntro.textContent = review
-      ? "Review the exact release and its source before installing."
+      ? "Check what changed and read the source for this version."
       : initialIntro;
+    reviewEvidence.replaceChildren();
+    if (review) reviewEvidence.append(releaseDetails(review));
     preview.open = false;
     prompt.textContent = review ? buildPrompt(review) : initialPrompt;
     updateAssistantDrafts(prompt.textContent);
@@ -284,11 +320,8 @@
 
   function focusInPanel(target) {
     target.focus({ preventScroll: true });
-    const viewport = siteContent.getBoundingClientRect();
     const bounds = target.getBoundingClientRect();
-    if (bounds.top < viewport.top || bounds.bottom > viewport.bottom) {
-      siteContent.scrollTop += bounds.top - viewport.top;
-    }
+    if (bounds.top < 0 || bounds.bottom > window.innerHeight) target.scrollIntoView({ block: "center" });
   }
 
   function routeSite() {
@@ -325,7 +358,8 @@
     }
     showPanel(tab);
     if (shownFragment !== fragment) {
-      siteContent.scrollTop = 0;
+      if (fragment === "#sample") focusInPanel(sampleSearch);
+      else window.scrollTo(0, 0);
       shownFragment = fragment;
     }
     if (exactReview) {
@@ -432,9 +466,7 @@
       if (platform === "macos") status.textContent += " · Apple Silicon beta";
       if (desktop) status.textContent += " · " + desktop.system;
       action.addEventListener("click", () => {
-        setPrimaryDownload(offer);
-        osChoices.open = false;
-        focusInPanel(primaryDownload);
+        location.hash = downloadReviewLink(platform, review.version);
       });
       row.hidden = false;
     }
@@ -454,8 +486,9 @@
       } else {
         downloadNote.textContent = detected
           ? "There is no verified download for this platform in the current release."
-          : "Choose the computer on which you will use the app.";
-        osChoices.open = true;
+          : "Desktop downloads are available for Apple Silicon Macs and Ubuntu 24.04 x64.";
+        osChoiceLabel.textContent = "Choose a desktop download";
+        osChoices.open = false;
       }
     }
     routeSite();
@@ -471,7 +504,7 @@
     if (!selection) return;
     history.replaceState(history.state, "", versionReviewLink(selection.review.version));
     routeSite();
-    copyStatus.textContent = "You can keep using your current version offline.";
+    copyStatus.textContent = "Download skipped.";
   });
 
   async function copyReviewPrompt(copiedMessage) {
@@ -558,6 +591,7 @@
   });
 
   copyButton.hidden = false;
+  enableSampleSearch();
   window.addEventListener("hashchange", routeSite);
   document.documentElement.classList.add("tabs-ready");
   routeSite();

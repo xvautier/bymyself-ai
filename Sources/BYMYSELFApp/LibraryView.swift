@@ -17,22 +17,6 @@ struct LibraryView: View {
         contents.sources.first { $0.id == selectedSource }
     }
 
-    private var results: [InteractionRecord] {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let tags = contents.recordTags ?? [:]
-        return contents.records.filter { record in
-            (selectedSource == nil || record.sourceID == selectedSource)
-                && (query.isEmpty || record.text.localizedCaseInsensitiveContains(query)
-                    || record.relativePath.localizedCaseInsensitiveContains(query)
-                    || record.role.localizedCaseInsensitiveContains(query)
-                    || tags[record.id]?.contains { $0.localizedCaseInsensitiveContains(query) } == true)
-        }.sorted { lhs, rhs in
-            let left = lhs.timestamp ?? .distantPast
-            let right = rhs.timestamp ?? .distantPast
-            return left == right ? lhs.id < rhs.id : left > right
-        }
-    }
-
     var body: some View {
         HSplitView {
             sidebar.frame(minWidth: 185, idealWidth: 215, maxWidth: 260)
@@ -43,7 +27,9 @@ struct LibraryView: View {
                 if contents.records.isEmpty {
                     emptyVault
                 } else {
-                    browser
+                    LibraryBrowser(contents: contents, sourceID: selectedSource, selectedRecord: $selectedRecord,
+                                   search: $search, canEditProjects: !model.busy,
+                                   addToProject: model.addConversation)
                 }
                 if let message = model.failure ?? model.status {
                     Rectangle().fill(WorkbenchTheme.rule).frame(height: 1)
@@ -147,7 +133,7 @@ struct LibraryView: View {
     private var libraryHeader: some View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(source?.name ?? "Your personal dataset")
+                Text(source?.name ?? "Your library")
                     .font(WorkbenchTheme.mono(22, bold: true))
                     .lineLimit(1)
                 if let source {
@@ -195,78 +181,11 @@ struct LibraryView: View {
     }
 
     private var emptyVault: some View {
-        WorkbenchEmpty(title: "No imported interactions",
+        WorkbenchEmpty(title: "Add your first conversations",
                        message: contents.sources.isEmpty
-                            ? "Review local sources to add AI histories and files to your vault."
-                            : "Select a source to check for new conversations.",
+                            ? "Choose Review Local Sources for AI histories, or Full Import for a folder of transcripts and notes."
+                            : "Select a source, then scan or refresh it to save its messages here.",
                        symbol: "tray")
-    }
-
-    private var browser: some View {
-        let records = results
-        return VStack(spacing: 0) {
-            TextField("Search interactions or tags", text: $search)
-                .textFieldStyle(.plain)
-                .workbenchField()
-                .padding(12)
-            Rectangle().fill(WorkbenchTheme.rule).frame(height: 1)
-            if records.isEmpty {
-                WorkbenchEmpty(
-                    title: "No matching interactions",
-                    message: "Try a different search or source.",
-                    symbol: "magnifyingglass"
-                )
-            } else {
-                HSplitView {
-                    List(records, selection: $selectedRecord) { record in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(record.text)
-                                .lineLimit(2)
-                            Text("\(record.role.capitalized) · \(record.sourceName)")
-                                .font(WorkbenchTheme.mono(11))
-                                .lineLimit(1)
-                        }
-                        .padding(.vertical, 3)
-                        .tag(record.id)
-                    }
-                    .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
-                    .frame(minWidth: 196, idealWidth: 250, maxWidth: 330)
-                    if let record = records.first(where: { $0.id == selectedRecord }) {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 14) {
-                                Text(record.role.capitalized)
-                                    .font(WorkbenchTheme.mono(19, bold: true))
-                                Text(record.relativePath)
-                                    .font(.callout)
-                                    .foregroundStyle(WorkbenchTheme.muted)
-                                if let date = record.timestamp {
-                                    Text(date.formatted())
-                                        .font(.callout)
-                                        .foregroundStyle(WorkbenchTheme.muted)
-                                }
-                                if let labels = contents.recordTags?[record.id], !labels.isEmpty {
-                                    Label(labels.joined(separator: ", "), systemImage: "tag")
-                                        .font(.callout.weight(.medium))
-                                        .foregroundStyle(WorkbenchTheme.blue)
-                                        .textSelection(.enabled)
-                                        .accessibilityLabel("Tags: " + labels.joined(separator: ", "))
-                                }
-                                Rectangle().fill(WorkbenchTheme.rule).frame(height: 1)
-                                Text(record.text)
-                                    .textSelection(.enabled)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(22)
-                        }
-                        .frame(minWidth: 290, maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        WorkbenchEmpty(title: "Select an interaction", symbol: "text.alignleft")
-                            .frame(minWidth: 290, maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                }
-            }
-        }
     }
 
     private var privacySettings: some View {
@@ -303,7 +222,7 @@ private struct SourceReviewPicker: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Review Local Sources")
                         .font(WorkbenchTheme.mono(20, bold: true))
-                    Text("Select the sources you want to include in your encrypted vault.")
+                    Text("Choose the AI histories and folders to copy into your vault. Your original files stay in place.")
                         .foregroundStyle(.secondary)
                 }
                 Spacer()

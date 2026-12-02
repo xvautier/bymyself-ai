@@ -530,11 +530,11 @@ test("the fictional library searches and reads in context while keeping a locked
   element("action").value = "open";
   element("action").dispatch("change");
   element("explore-sample").dispatch("click");
-  assert.equal(element("workspace-title").textContent, "Sample library");
+  assert.equal(element("workspace-title").textContent, "Sample dataset");
   assert.equal(element("import-panel").hidden, true);
   assert.equal(element("vault-actions").hidden, true);
   element("sample-search").dispatch("click");
-  assert.equal(element("empty").textContent, "2 matching messages.");
+  assert.equal(element("empty").textContent, "2 matching interactions.");
   element("results").children[1].children[0].dispatch("click");
   assert.equal(element("add-to-project").hidden, true);
   element("read-conversation").dispatch("click");
@@ -588,8 +588,8 @@ test("the fictional library searches and reads in context while keeping a locked
   assert.equal(calls.discoveries, 1);
   element("passphrase").value = passphrase;
   await element("authenticate").dispatch("submit");
-  assert.equal(element("workspace-title").textContent, "Your conversation library");
-  assert.equal(element("summary").textContent, "50 saved messages");
+  assert.equal(element("workspace-title").textContent, "Your personal dataset");
+  assert.equal(element("summary").textContent, "50 interactions");
   assert.equal(calls.discoveries, 2);
 });
 

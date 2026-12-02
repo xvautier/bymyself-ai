@@ -6,7 +6,7 @@
     return;
   }
   panel.hidden = false;
-  byId("sample-invitation").hidden = false;
+  byId("explore-sample").hidden = false;
 
   const reader = vaultCore.decode.decode(vaultCore.fromBase64("{{READER}}"));
   const aiHistories = globalThis.bymyselfAIHistories;
@@ -74,7 +74,7 @@
     const pending = data?.records.some(record => !hasTags(data.recordTags, record));
     const running = Boolean(inferenceRun);
     byId("inference-state").textContent = running ? "Running on this device." :
-      !data?.records.length ? "Import a transcript in Library to start." :
+      !data?.records.length ? "Import a transcript in Dataset to start." :
       enabled ? pending ? "New records are ready to classify." : "All imported records have been checked." :
         "Classification is off.";
     byId("enable-inference").hidden = enabled || running;
@@ -577,7 +577,7 @@
 
   function setSampleMode(enabled) {
     browsingSample = enabled;
-    byId("workspace-title").textContent = enabled ? "Sample library" : "Your conversation library";
+    byId("workspace-title").textContent = enabled ? "Sample dataset" : "Your personal dataset";
     for (const id of ["workspace-tabs", "import-panel", "vault-actions"]) byId(id).hidden = enabled;
     for (const id of ["sample-guide", "exit-sample"]) byId(id).hidden = !enabled;
   }
@@ -602,7 +602,9 @@
       button.type = "button";
       const meta = document.createElement("span");
       meta.className = "result-meta";
-      meta.textContent = [record.sourceName, record.relativePath, record.role].filter(Boolean).join(" · ");
+      const sourceMatches = query && record.sourceName.toLocaleLowerCase().includes(query);
+      meta.textContent = [record.role, record.relativePath || record.sourceName,
+        sourceMatches && record.relativePath ? record.sourceName : ""].filter(Boolean).join(" · ") + " · ";
       const snippet = document.createElement("span");
       snippet.className = "result-snippet";
       const match = query ? record.text.toLocaleLowerCase().indexOf(query) : 0;
@@ -683,10 +685,10 @@
     filtered = query ? records.filter(record => [record.text, record.role, record.relativePath, record.sourceName,
       ...tagsForRecord(record), ...projectNamesForRecord(record, projects)]
       .some(value => value.toLocaleLowerCase().includes(query))) : records;
-    const count = records.length.toLocaleString() + (records.length === 1 ? " saved message" : " saved messages");
+    const count = records.length.toLocaleString() + (records.length === 1 ? " interaction" : " interactions");
     byId("summary").textContent = browsingSample ? count + " · Fictional conversations" : count;
     byId("empty").textContent = query ? (filtered.length
-      ? filtered.length.toLocaleString() + (filtered.length === 1 ? " matching message." : " matching messages.")
+      ? filtered.length.toLocaleString() + (filtered.length === 1 ? " matching interaction." : " matching interactions.")
       : "No matches. Try another word or clear the search.") : records.length ? "" : "Import a transcript to see its messages here.";
     updateView(view);
     if (view === "spatial") renderSpatial();

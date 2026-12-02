@@ -10,7 +10,6 @@ struct LibraryView: View {
     @State private var showAddSource = false
     @State private var showRemove = false
     @State private var showPrivacy = false
-    @State private var showShareDraft = false
     @State private var openSharingPackage = false
 
     private var source: ScanSource? {
@@ -50,9 +49,6 @@ struct LibraryView: View {
         }
         .sheet(isPresented: $showAddSource) { SourceReviewPicker(model: model) }
         .sheet(isPresented: $openSharingPackage) { ShareReaderView() }
-        .sheet(isPresented: $showShareDraft) {
-            ShareDraftView(model: model, records: contents.records)
-        }
         .confirmationDialog(
             "Remove source and its imported interactions?",
             isPresented: $showRemove,
@@ -115,9 +111,6 @@ struct LibraryView: View {
                 }
                 Button("Open HTML Index", systemImage: "doc.richtext", action: model.openIndex)
                 Button("Show Vault Folder", systemImage: "folder", action: model.showFolder)
-                Button("Prepare to Share…", systemImage: "square.and.arrow.up") { showShareDraft = true }
-                    .help("Review and save a local sharing draft")
-                    .disabled(model.busy)
                 Button("Open Encrypted Share…", systemImage: "doc.badge.ellipsis") { openSharingPackage = true }
                 Button("Screen Privacy", systemImage: "eye.slash") { showPrivacy = true }
                     .popover(isPresented: $showPrivacy) { privacySettings }
@@ -133,8 +126,8 @@ struct LibraryView: View {
     private var libraryHeader: some View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(source?.name ?? "Your library")
-                    .font(WorkbenchTheme.mono(22, bold: true))
+                Text(source?.name ?? "All interactions")
+                    .font(WorkbenchTheme.mono(17, bold: true))
                     .lineLimit(1)
                 if let source {
                     let sourcePath = switch (source.isAutomatic, source.path) {
@@ -145,10 +138,6 @@ struct LibraryView: View {
                     Text(sourcePath)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .font(WorkbenchTheme.mono(11))
-                        .foregroundStyle(WorkbenchTheme.muted)
-                } else {
-                    Text("\(contents.records.count) \(contents.records.count == 1 ? "interaction" : "interactions")")
                         .font(WorkbenchTheme.mono(11))
                         .foregroundStyle(WorkbenchTheme.muted)
                 }

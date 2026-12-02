@@ -2,7 +2,7 @@
 
 bymyself.ai is a free, open-source app for finding answers in your past AI conversations. Import the chats and notes you choose into an encrypted vault on your computer. Search across tools, read a message in context, and collect related conversations in a project.
 
-Choose **Explore sample library** on the opening screen to try it. Search for **watering**, choose a message, and use **Open conversation** to read the community garden’s plan. The sample uses fictional messages and needs no passphrase or imported files.
+Choose **Explore sample dataset** on the opening screen to try it. Search for **watering**, choose a message, and use **Open conversation** to read the community garden’s plan. The sample uses fictional messages and needs no passphrase or imported files.
 
 ## Self-hosted Server edition
 
@@ -31,7 +31,7 @@ The universal archive includes Apple Silicon and Intel builds. See [public relea
 
 ## Desktop edition for Windows and Linux
 
-The Linux edition lets you review local AI histories and suggested context folders in the **Library** tab. Windows desktop packaging is paused while its OS network boundary is under development. Select the sources you want to import, then save the encrypted vault to keep them. [Desktop usage and verification](desktop/README.md)
+The Linux edition lets you review local AI histories and suggested context folders in the **Dataset** tab. Windows desktop packaging is paused while its OS network boundary is under development. Select the sources you want to import, then save the encrypted vault to keep them. [Desktop usage and verification](desktop/README.md)
 
 ## Portable edition for Windows, Linux, and macOS
 
@@ -79,7 +79,7 @@ Use **Pause**, **Resume**, or **Stop** to control a run. Use **Classify new reco
 
 ## Projects
 
-Create a project in **Projects**. When you find a useful message in **Library**, choose **Add to project** to include the whole conversation. Open the project to review or remove its conversations. Save the encrypted vault to keep your changes in the portable and Ubuntu editions.
+Create a project in **Projects**. When you find a useful message in **Dataset**, choose **Add to project** to include the whole conversation. Open the project to review or remove its conversations. Save the encrypted vault to keep your changes in the portable and Ubuntu editions.
 
 ## Privacy
 

@@ -159,7 +159,7 @@ RELEASE_060_PUBLIC_SOURCE = RELEASE_050_PUBLIC_SOURCE | {
     "server/verify.py",
 }
 
-PUBLIC_SOURCE = RELEASE_060_PUBLIC_SOURCE | {
+RELEASE_070_PUBLIC_SOURCE = RELEASE_060_PUBLIC_SOURCE | {
     "Sources/BYMYSELFApp/LibraryBrowser.swift",
     "Sources/BYMYSELFApp/SampleLibraryView.swift",
     "docs/releases/0.7.0.json",
@@ -167,6 +167,8 @@ PUBLIC_SOURCE = RELEASE_060_PUBLIC_SOURCE | {
     "Tests/BYMYSELFCoreTests/LibrarySearchTests.swift",
 }
 
+
+PUBLIC_SOURCE = RELEASE_070_PUBLIC_SOURCE | {"docs/releases/0.7.1.json"}
 
 def checked_file(path, repo=None):
     if repo and path.resolve() != path:
@@ -205,7 +207,7 @@ def verify_source(blob, *, allow_legacy=False):
     if allow_legacy:
         for layout in (
             PRE_UPDATE_PUBLIC_SOURCE, RELEASE_040_PUBLIC_SOURCE, RELEASE_050_PUBLIC_SOURCE, RELEASE_060_PUBLIC_SOURCE,
-            RELEASE_040_PUBLIC_SOURCE | {"site/trust.html", "SECURITY.md"},
+            RELEASE_070_PUBLIC_SOURCE, RELEASE_040_PUBLIC_SOURCE | {"site/trust.html", "SECURITY.md"},
         ):
             if files == {f"{SOURCE_ROOT}/{name}" for name in layout}:
                 permitted = files

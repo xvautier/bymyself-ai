@@ -38,7 +38,7 @@ final class BYMYSELFDelegate: NSObject, NSApplicationDelegate {
 
 private struct DatasetWindow: View {
     private enum Tab: String, CaseIterable {
-        case dataset = "Library"
+        case dataset = "Dataset"
         case classification = "Classification"
         case projects = "Projects"
     }
@@ -48,6 +48,7 @@ private struct DatasetWindow: View {
     @State private var active = NSApp.isActive
     @State private var mirrored = displayIsMirrored()
     @State private var selectedTab: Tab = .dataset
+    @State private var showShareDraft = false
     @State private var selectedSource: UUID?
     @State private var selectedRecord: String?
     @State private var datasetSearch = ""
@@ -94,6 +95,7 @@ private struct DatasetWindow: View {
         .onChange(of: model.contents == nil) { _, locked in
             if locked {
                 selectedTab = .dataset
+                showShareDraft = false
                 selectedSource = nil
                 selectedRecord = nil
                 datasetSearch = ""
@@ -144,7 +146,21 @@ private struct DatasetWindow: View {
     }
 
     private func workspace(_ contents: VaultContents) -> some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 12) {
+            HStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Your personal dataset").font(WorkbenchTheme.mono(29, bold: true))
+                        .accessibilityAddTraits(.isHeader)
+                    Text("\(contents.records.count.formatted()) \(contents.records.count == 1 ? "interaction" : "interactions")")
+                        .font(.callout)
+                        .foregroundStyle(WorkbenchTheme.muted)
+                }
+                Spacer()
+                Button("Prepare to Share…", systemImage: "square.and.arrow.up") { showShareDraft = true }
+                    .buttonStyle(WorkbenchButtonStyle())
+                    .disabled(model.busy)
+                    .help("Review and save a local sharing draft")
+            }
             HStack(spacing: 4) {
                 ForEach(Tab.allCases, id: \.self) { tab in
                     Button { selectedTab = tab } label: {
@@ -182,6 +198,9 @@ private struct DatasetWindow: View {
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 20)
+        .sheet(isPresented: $showShareDraft) {
+            ShareDraftView(model: model, records: contents.records)
+        }
     }
 
     private var coveredView: some View {
@@ -248,12 +267,9 @@ private struct AuthenticationView: View {
                 }
             } else {
                 ScrollView {
-                    HStack(alignment: .center, spacing: 26) {
-                        if creating { introduction }
-                        vaultForm
-                    }
-                    .frame(maxWidth: 870)
-                    .padding(24)
+                    vaultForm
+                        .padding(24)
+                        .frame(maxWidth: .infinity)
                 }
                 .defaultScrollAnchor(.center)
                 .onAppear { focusPassphrase = true }
@@ -262,36 +278,13 @@ private struct AuthenticationView: View {
         .sheet(isPresented: $openSharingPackage) { ShareReaderView() }
     }
 
-    private var introduction: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Find a past AI conversation.")
-                .font(WorkbenchTheme.mono(31, bold: true))
-                .fixedSize(horizontal: false, vertical: true)
-            Text("Keep conversations and notes from different tools in one searchable library on your Mac.")
-                .font(.title3)
-                .foregroundStyle(WorkbenchTheme.muted)
-            sampleButton
-        }
-        .frame(minWidth: 220, maxWidth: 365, alignment: .leading)
-    }
-
-    private var sampleButton: some View {
-        Button("Explore sample library", systemImage: "text.magnifyingglass") {
-            passphrase = ""
-            confirmation = ""
-            exploringSample = true
-        }
-        .buttonStyle(WorkbenchButtonStyle())
-        .disabled(model.busy)
-    }
-
     private var vaultForm: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 7) {
-                Text(creating ? "Create your vault" : "Unlock your vault")
-                    .font(WorkbenchTheme.mono(24, bold: true))
-                Text(creating ? "Your passphrase encrypts your library. Next, choose the files you want to import."
-                     : "Enter your passphrase to search and organize your saved conversations.")
+                Text(creating ? "Your personal dataset" : "Unlock your dataset")
+                    .font(WorkbenchTheme.mono(29, bold: true))
+                Text(creating ? "Create a private vault for the conversations and notes you want to keep on this Mac."
+                     : "Enter your vault passphrase to browse your saved interactions.")
                     .foregroundStyle(WorkbenchTheme.muted)
             }
             VStack(spacing: 9) {
@@ -331,16 +324,22 @@ private struct AuthenticationView: View {
                     ProgressView().controlSize(.small)
                 }
             }
+            Button("Explore sample dataset") {
+                passphrase = ""
+                confirmation = ""
+                exploringSample = true
+            }
+            .buttonStyle(.link)
+            .disabled(model.busy)
             Button("Open Encrypted Share…") { openSharingPackage = true }
                 .buttonStyle(.link)
             if model.vaultExists {
-                sampleButton
                 Button("Open Local HTML Index", action: model.openIndex)
                     .buttonStyle(.link)
             }
         }
-        .padding(22)
-        .frame(minWidth: 315, maxWidth: 400, alignment: .leading)
+        .padding(27)
+        .frame(width: 435, alignment: .leading)
         .workbenchPanel()
     }
 

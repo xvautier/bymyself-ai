@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Keep the AI conversations you choose in an encrypted vault on your computer. Try a searchable sample, then review the offline desktop app for Mac or Ubuntu.">
-  <meta name="theme-color" content="#f7f8f3">
+  <meta name="theme-color" content="#e4f0ea">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
   <title>bymyself.ai — A private library for your AI chats</title>
@@ -17,13 +17,55 @@
   <a class="skip-link" href="#site-content">Skip to content</a>
   <header class="site-header shell">
     <a class="wordmark" href="#download" aria-label="bymyself.ai desktop app">
-      <img src="icon.png" width="38" height="38" alt="">
+      <span class="spark" aria-hidden="true">✳</span>
       <span>bymyself<span class="wordmark-domain">.ai</span></span>
     </a>
+    <span class="release-scope">Desktop beta · v0.7.0</span>
     <nav class="header-links" aria-label="Project"><a href="/trust">Privacy</a><a class="button donation-button" href="https://ko-fi.com/xavierv" target="_blank" rel="noopener noreferrer">Donate</a></nav>
   </header>
 
   <main id="main">
+    <div class="site-overview shell" id="site-overview">
+      <div class="overview-title">
+        <h1 id="hero-title">Your AI chats, saved locally</h1>
+        <p>Keep the conversations you choose in an encrypted vault. Search across tools like Codex and Claude Code to find the message behind a decision.</p>
+      </div>
+      <div class="download-controls" id="download">
+        <div class="hero-actions">
+          <a class="button sample-link" href="#sample">Try the sample</a>
+          <a class="button download-button" id="primary-download" aria-describedby="download-note" hidden>Review download</a>
+        </div>
+        <p class="download-note" id="download-note">Available for Apple Silicon Macs and Ubuntu 24.04 x64.</p>
+        <div class="download-options">
+          <details class="platform-chooser" id="os-choices">
+            <summary id="os-choice-label">Choose your operating system</summary>
+            <ul class="platform-list" id="platform-list" aria-label="Desktop platforms" hidden>
+              <li data-platform="macos" hidden>
+                <button class="platform-action" data-platform-action type="button">macOS</button>
+                <span data-platform-status></span>
+              </li>
+              <li data-platform="windows" hidden>
+                <span class="platform-label">Windows</span>
+                <span data-platform-status></span>
+              </li>
+              <li data-platform="linux" hidden>
+                <button class="platform-action" data-platform-action type="button">Linux</button>
+                <span data-platform-status></span>
+              </li>
+            </ul>
+            <p id="platform-fallback"><a href="https://github.com/xvautier/bymyself-ai/releases" target="_blank" rel="noopener noreferrer">Browse releases on GitHub</a></p>
+          </details>
+          <details class="source-build" id="build-from-source">
+            <summary>Build from source</summary>
+            <div class="source-body">
+              <a class="source-link" id="source-link" href="/source/BYMYSELF.ai-source.zip">Get the source code</a>
+              <p>On macOS, open the source folder in Terminal and run <code>./install.sh</code>. Requires macOS 14 or later, Xcode 16 or later, and Python 3.</p>
+              <a href="https://github.com/xvautier/bymyself-ai/blob/0f033c6c610281be57b56e03f201556671bc639b/desktop/README.md" target="_blank" rel="noopener noreferrer">Linux build instructions</a>
+            </div>
+          </details>
+        </div>
+      </div>
+    </div>
     <div class="site-tabs shell" id="site-tabs" role="tablist" aria-label="Website sections">
       <a id="tab-download" role="tab" aria-selected="true" aria-controls="panel-download" href="#download">Desktop app</a>
       <a id="tab-principles" role="tab" aria-selected="false" aria-controls="panel-principles" href="#principles">How it works</a>
@@ -35,87 +77,39 @@
 
     <div class="site-content" id="site-content" tabindex="-1">
       <section class="site-panel download-panel shell" id="panel-download" role="tabpanel" aria-labelledby="tab-download" tabindex="0">
-        <div class="hero-copy">
-          <p class="release-scope">Free offline desktop beta <span>v0.7.0</span></p>
-          <h1 id="hero-title">Your AI chats,<br><em>in one place.</em></h1>
-          <p class="hero-description">Bring the conversations you choose into an encrypted vault on your computer. Search across tools like Codex and Claude Code to find the message behind a decision.</p>
-          <div class="download-controls" id="download">
-            <div class="hero-actions">
-              <a class="button download-button" id="primary-download" aria-describedby="download-note" hidden>Review download</a>
-              <a class="button sample-link" href="#sample">Try the sample</a>
-            </div>
-            <p class="download-note" id="download-note">Available for Apple Silicon Macs and Ubuntu 24.04 x64.</p>
-            <div class="download-options">
-              <details class="platform-chooser" id="os-choices">
-                <summary id="os-choice-label">Choose your operating system</summary>
-                <ul class="platform-list" id="platform-list" aria-label="Desktop platforms" hidden>
-                  <li data-platform="macos" hidden>
-                    <button class="platform-action" data-platform-action type="button">macOS</button>
-                    <span data-platform-status></span>
-                  </li>
-                  <li data-platform="windows" hidden>
-                    <span class="platform-label">Windows</span>
-                    <span data-platform-status></span>
-                  </li>
-                  <li data-platform="linux" hidden>
-                    <button class="platform-action" data-platform-action type="button">Linux</button>
-                    <span data-platform-status></span>
-                  </li>
-                </ul>
-                <p id="platform-fallback"><a href="https://github.com/xvautier/bymyself-ai/releases" target="_blank" rel="noopener noreferrer">Browse releases on GitHub</a></p>
-              </details>
-              <details class="source-build" id="build-from-source">
-                <summary>Build from source</summary>
-                <div class="source-body">
-                  <a class="source-link" id="source-link" href="/source/BYMYSELF.ai-source.zip">Get the source code</a>
-                  <p>On macOS, open the source folder in Terminal and run <code>./install.sh</code>. Requires macOS 14 or later, Xcode 16 or later, and Python 3.</p>
-                  <a href="https://github.com/xvautier/bymyself-ai/blob/0f033c6c610281be57b56e03f201556671bc639b/desktop/README.md" target="_blank" rel="noopener noreferrer">Linux build instructions</a>
-                </div>
-              </details>
-            </div>
-          </div>
-        </div>
+        <p class="sample-notice">This sample uses fictional conversations. Your own files stay in the desktop app.</p>
         <section class="sample-board" id="sample" aria-labelledby="sample-title">
-          <div class="sample-folder">
-            <p class="folder-tab">Sample vault</p>
-            <div class="folder-sheet">
-              <h2 id="sample-title" tabindex="-1">Community garden</h2>
-              <p class="sample-intro">Explore three fictional conversations.</p>
-              <div id="sample-search-controls" hidden>
-                <label class="visually-hidden" for="sample-search">Search the sample conversations</label>
-                <div class="sample-search-box">
-                  <span class="search-icon" aria-hidden="true"></span>
-                  <input id="sample-search" type="search" placeholder="Try “watering” or “tools”" autocomplete="off" spellcheck="false" aria-controls="sample-records">
-                </div>
-              </div>
-              <div class="sample-records" id="sample-records">
-                <details name="sample-record" open>
-                  <summary><span>Watering plan</span><small>Claude Code</small></summary>
-                  <dl>
-                    <dt>You</dt><dd>What watering schedule did we agree on?</dd>
-                    <dt>Assistant</dt><dd>Monday and Thursday mornings. After rain, check the soil first and skip the visit if it’s still damp.</dd>
-                  </dl>
-                </details>
-                <details name="sample-record">
-                  <summary><span>Seed swap signup</span><small>Codex</small></summary>
-                  <dl>
-                    <dt>You</dt><dd>What should we put on the seed swap signup sheet?</dd>
-                    <dt>Assistant</dt><dd>Leave space for the plant variety, how many packets someone can bring, and which seeds they’d like to take home.</dd>
-                  </dl>
-                </details>
-                <details name="sample-record">
-                  <summary><span>Tool shed inventory</span><small>Text transcript</small></summary>
-                  <dl>
-                    <dt>You</dt><dd>Which tools should we bring to the next workday?</dd>
-                    <dt>Assistant</dt><dd>We have three spades in the shed. Bring extra gloves and a wheelbarrow for the compost.</dd>
-                  </dl>
-                </details>
-              </div>
-              <div class="sample-footer">
-                <p id="sample-status" role="status">3 conversations</p>
-                <button id="sample-reset" type="button" hidden>Clear search</button>
-              </div>
-            </div>
+          <h2 id="sample-title" tabindex="-1">Community garden</h2>
+          <p class="sample-intro">Search this sample library, then open a conversation to read the saved reply.</p>
+          <div class="sample-toolbar" id="sample-search-controls" hidden>
+            <label for="sample-search">Search conversations</label>
+            <input id="sample-search" type="search" placeholder="Try “watering” or “tools”" autocomplete="off" spellcheck="false" aria-controls="sample-records">
+            <button class="button" id="sample-reset" type="button" hidden>Clear search</button>
+          </div>
+          <h3>Saved conversations</h3>
+          <p class="sample-status" id="sample-status" role="status">3 conversations</p>
+          <div class="sample-records" id="sample-records">
+            <details name="sample-record" open>
+              <summary>
+                <span class="record-title">Watering plan</span><small>Claude Code</small>
+                <span class="record-question">What watering schedule did we agree on?</span>
+              </summary>
+              <div class="sample-answer"><strong>Assistant</strong><p>Monday and Thursday mornings. After rain, check the soil first and skip the visit if it’s still damp.</p></div>
+            </details>
+            <details name="sample-record">
+              <summary>
+                <span class="record-title">Seed swap signup</span><small>Codex</small>
+                <span class="record-question">What should we put on the seed swap signup sheet?</span>
+              </summary>
+              <div class="sample-answer"><strong>Assistant</strong><p>Leave space for the plant variety, how many packets someone can bring, and which seeds they’d like to take home.</p></div>
+            </details>
+            <details name="sample-record">
+              <summary>
+                <span class="record-title">Tool shed inventory</span><small>Text transcript</small>
+                <span class="record-question">Which tools should we bring to the next workday?</span>
+              </summary>
+              <div class="sample-answer"><strong>Assistant</strong><p>We have three spades in the shed. Bring extra gloves and a wheelbarrow for the compost.</p></div>
+            </details>
           </div>
         </section>
         <section class="vault-guide" aria-labelledby="guide-title">

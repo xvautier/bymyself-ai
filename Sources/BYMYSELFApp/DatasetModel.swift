@@ -39,7 +39,7 @@ final class DatasetModel: ObservableObject {
     private var pendingLock: Task<Void, Never>?
     private var localInferenceResume: CheckedContinuation<Void, Never>?
     private var generation = 0
-    private var checkingSourceSuggestions = false
+    private var sourceDiscovery: Task<Void, Never>?
     private var presentedStartupSuggestions = false
     let indexURL: URL
 
@@ -76,6 +76,11 @@ final class DatasetModel: ObservableObject {
         releaseLocalInferencePause()
         operation = nil
         contents = nil
+        sourceDiscovery?.cancel()
+        sourceDiscovery = nil
+        sourceSuggestions = nil
+        sourceDiscoveryFailure = nil
+        presentedStartupSuggestions = false
         canStopImport = false
         localInferenceProgress = nil
         localInferenceWorkingHistory = nil
@@ -184,20 +189,28 @@ final class DatasetModel: ObservableObject {
     }
 
     func discoverStartupSources() async {
-        guard !checkingSourceSuggestions else { return }
-        checkingSourceSuggestions = true
-        defer { checkingSourceSuggestions = false }
-        sourceDiscoveryFailure = nil
-        do {
-            let providers = try await discoverProviders(SourceKind.automaticProviders)
-            let folders = try LocalScanner.suggestedContextFolders()
-            try Task.checkCancellation()
-            sourceSuggestions = SourceSuggestions(providers: providers, folders: folders)
-        } catch is CancellationError {
+        guard contents != nil else { return }
+        if let sourceDiscovery {
+            await sourceDiscovery.value
             return
-        } catch {
-            sourceDiscoveryFailure = error.localizedDescription
         }
+        let session = generation
+        sourceDiscoveryFailure = nil
+        let discovery = Task {
+            do {
+                let providers = try await discoverProviders(SourceKind.automaticProviders)
+                try Task.checkCancellation()
+                let folders = try LocalScanner.suggestedContextFolders()
+                guard generation == session, !Task.isCancelled else { return }
+                sourceSuggestions = SourceSuggestions(providers: providers, folders: folders)
+            } catch {
+                guard generation == session, !Task.isCancelled else { return }
+                sourceDiscoveryFailure = error.localizedDescription
+            }
+        }
+        sourceDiscovery = discovery
+        await discovery.value
+        if generation == session { sourceDiscovery = nil }
     }
 
     func shouldOfferStartupSources(in contents: VaultContents) -> Bool {
@@ -331,6 +344,18 @@ final class DatasetModel: ObservableObject {
                 return remaining.isEmpty ? nil : remaining
             }
             ProjectEvidence.removeDecisions(forProject: id, in: &contents)
+        }
+    }
+
+    func addConversation(_ record: InteractionRecord, to project: LocalProject) {
+        guard let contents else { return }
+        guard let index = contents.records.firstIndex(where: { $0.id == record.id }) else {
+            failure = "This conversation is no longer in the vault."
+            return
+        }
+        setProjectEvidence(true, projectID: project.id, recordIndex: index, record: record) { error in
+            self.failure = error
+            self.status = error == nil ? "Conversation added to \(project.name)." : nil
         }
     }
 

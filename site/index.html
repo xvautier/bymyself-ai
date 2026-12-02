@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Your context is your edge in the age of AI agents. Keep the conversations you choose in a private, searchable dataset. Use the offline desktop vault. BYMYSELF Server is coming soon.">
-  <meta name="theme-color" content="#e4f0ea">
+  <meta name="description" content="Keep the AI conversations you choose in an encrypted vault on your computer. Try a searchable sample, then review the offline desktop app for Mac or Ubuntu.">
+  <meta name="theme-color" content="#f7f8f3">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>bymyself.ai — Your personal dataset</title>
+  <title>bymyself.ai — A private library for your AI chats</title>
   <link rel="canonical" href="https://bymyself.ai/">
   <link rel="icon" type="image/png" href="icon.png">
   <link rel="stylesheet" href="styles.css">
@@ -16,62 +16,120 @@
 <body id="top">
   <a class="skip-link" href="#site-content">Skip to content</a>
   <header class="site-header shell">
-    <span class="wordmark">
-      <span class="spark" aria-hidden="true"></span>
+    <a class="wordmark" href="#download" aria-label="bymyself.ai desktop app">
+      <img src="icon.png" width="38" height="38" alt="">
       <span>bymyself<span class="wordmark-domain">.ai</span></span>
-    </span>
+    </a>
     <nav class="header-links" aria-label="Project"><a href="/trust">Privacy</a><a class="button donation-button" href="https://ko-fi.com/xavierv" target="_blank" rel="noopener noreferrer">Donate</a></nav>
   </header>
 
   <main id="main">
     <div class="site-tabs shell" id="site-tabs" role="tablist" aria-label="Website sections">
-      <a id="tab-download" role="tab" aria-selected="true" aria-controls="panel-download" href="#download">Download</a>
-      <a id="tab-server" role="tab" aria-selected="false" aria-controls="panel-server" href="#server">Server <small>Coming soon</small></a>
-      <a id="tab-review" role="tab" aria-selected="false" aria-controls="panel-review" href="#review">Ask your AI</a>
+      <a id="tab-download" role="tab" aria-selected="true" aria-controls="panel-download" href="#download">Desktop app</a>
       <a id="tab-principles" role="tab" aria-selected="false" aria-controls="panel-principles" href="#principles">How it works</a>
-      <a id="tab-why" role="tab" aria-selected="false" aria-controls="panel-why" href="#why">Why?</a>
+      <a id="tab-review" role="tab" aria-selected="false" aria-controls="panel-review" href="#review">Release review</a>
       <a id="tab-updates" role="tab" aria-selected="false" aria-controls="panel-updates" href="#updates">Updates</a>
+      <a id="tab-why" role="tab" aria-selected="false" aria-controls="panel-why" href="#why">About</a>
+      <a id="tab-server" role="tab" aria-selected="false" aria-controls="panel-server" href="#server">Server <small>Coming soon</small></a>
     </div>
 
     <div class="site-content" id="site-content" tabindex="-1">
       <section class="site-panel download-panel shell" id="panel-download" role="tabpanel" aria-labelledby="tab-download" tabindex="0">
         <div class="hero-copy">
-          <h1 id="hero-title">Your context is <em>your edge.</em></h1>
-          <p>As AI agents take on more work, your judgment matters more. Keep the conversations you choose in a private, searchable vault. Free and <a href="https://github.com/xvautier/bymyself-ai" target="_blank" rel="noopener noreferrer">open source</a>.</p>
-        </div>
-        <div class="download-controls" id="download">
-          <p class="release-scope"><strong>Offline desktop beta · v0.6.0</strong><br>For Apple Silicon Macs and Ubuntu x64. Keep your vault and topic classification on your device. Visit the website for releases. <a href="/trust#editions">Platform details</a></p>
-          <a class="button download-button" id="primary-download" aria-describedby="download-note" hidden>Download</a>
-          <p class="download-note" id="download-note">Review the release before downloading.</p>
-          <div class="download-options">
-            <details class="platform-chooser" id="os-choices">
-              <summary id="os-choice-label">Choose your operating system</summary>
-              <ul class="platform-list" id="platform-list" aria-label="Desktop platforms" hidden>
-                <li data-platform="macos" hidden>
-                  <button class="platform-action" data-platform-action type="button">macOS</button>
-                  <span data-platform-status></span>
-                </li>
-                <li data-platform="windows" hidden>
-                  <span class="platform-label">Windows</span>
-                  <span data-platform-status></span>
-                </li>
-                <li data-platform="linux" hidden>
-                  <button class="platform-action" data-platform-action type="button">Linux</button>
-                  <span data-platform-status></span>
-                </li>
-              </ul>
-              <p id="platform-fallback"><a href="https://github.com/xvautier/bymyself-ai/releases" target="_blank" rel="noopener noreferrer">Browse releases on GitHub</a></p>
-            </details>
-            <details class="source-build" id="build-from-source">
-              <summary>Build it yourself</summary>
-              <div class="source-body">
-                <a class="source-link" id="source-link" href="/source/BYMYSELF.ai-source.zip">Get the source code</a>
-                <p>On macOS, open the source folder in Terminal and run <code>./install.sh</code>. Requires macOS 14 or later, Xcode 16 or later, and Python 3.</p>
-                <a href="https://github.com/xvautier/bymyself-ai/blob/aa89e68eba5abd9c60939786bdeb27a4adcd3325/desktop/README.md" target="_blank" rel="noopener noreferrer">Linux build instructions</a>
-              </div>
-            </details>
+          <p class="release-scope">Free offline desktop beta <span>v0.6.0</span></p>
+          <h1 id="hero-title">Your AI chats,<br><em>in one place.</em></h1>
+          <p class="hero-description">Bring the conversations you choose into an encrypted vault on your computer. Search across tools like Codex and Claude Code to find the message behind a decision.</p>
+          <div class="download-controls" id="download">
+            <div class="hero-actions">
+              <a class="button download-button" id="primary-download" aria-describedby="download-note" hidden>Review download</a>
+              <a class="button sample-link" href="#sample">Try the sample</a>
+            </div>
+            <p class="download-note" id="download-note">Available for Apple Silicon Macs and Ubuntu 24.04 x64.</p>
+            <div class="download-options">
+              <details class="platform-chooser" id="os-choices">
+                <summary id="os-choice-label">Choose your operating system</summary>
+                <ul class="platform-list" id="platform-list" aria-label="Desktop platforms" hidden>
+                  <li data-platform="macos" hidden>
+                    <button class="platform-action" data-platform-action type="button">macOS</button>
+                    <span data-platform-status></span>
+                  </li>
+                  <li data-platform="windows" hidden>
+                    <span class="platform-label">Windows</span>
+                    <span data-platform-status></span>
+                  </li>
+                  <li data-platform="linux" hidden>
+                    <button class="platform-action" data-platform-action type="button">Linux</button>
+                    <span data-platform-status></span>
+                  </li>
+                </ul>
+                <p id="platform-fallback"><a href="https://github.com/xvautier/bymyself-ai/releases" target="_blank" rel="noopener noreferrer">Browse releases on GitHub</a></p>
+              </details>
+              <details class="source-build" id="build-from-source">
+                <summary>Build from source</summary>
+                <div class="source-body">
+                  <a class="source-link" id="source-link" href="/source/BYMYSELF.ai-source.zip">Get the source code</a>
+                  <p>On macOS, open the source folder in Terminal and run <code>./install.sh</code>. Requires macOS 14 or later, Xcode 16 or later, and Python 3.</p>
+                  <a href="https://github.com/xvautier/bymyself-ai/blob/aa89e68eba5abd9c60939786bdeb27a4adcd3325/desktop/README.md" target="_blank" rel="noopener noreferrer">Linux build instructions</a>
+                </div>
+              </details>
+            </div>
           </div>
         </div>
+        <section class="sample-board" id="sample" aria-labelledby="sample-title">
+          <div class="sample-folder">
+            <p class="folder-tab">Sample vault</p>
+            <div class="folder-sheet">
+              <h2 id="sample-title" tabindex="-1">Community garden</h2>
+              <p class="sample-intro">Explore three fictional conversations.</p>
+              <div id="sample-search-controls" hidden>
+                <label class="visually-hidden" for="sample-search">Search the sample conversations</label>
+                <div class="sample-search-box">
+                  <span class="search-icon" aria-hidden="true"></span>
+                  <input id="sample-search" type="search" placeholder="Try “watering” or “tools”" autocomplete="off" spellcheck="false" aria-controls="sample-records">
+                </div>
+              </div>
+              <div class="sample-records" id="sample-records">
+                <details name="sample-record" open>
+                  <summary><span>Watering plan</span><small>Claude Code</small></summary>
+                  <dl>
+                    <dt>You</dt><dd>What watering schedule did we agree on?</dd>
+                    <dt>Assistant</dt><dd>Monday and Thursday mornings. After rain, check the soil first and skip the visit if it’s still damp.</dd>
+                  </dl>
+                </details>
+                <details name="sample-record">
+                  <summary><span>Seed swap signup</span><small>Codex</small></summary>
+                  <dl>
+                    <dt>You</dt><dd>What should we put on the seed swap signup sheet?</dd>
+                    <dt>Assistant</dt><dd>Leave space for the plant variety, how many packets someone can bring, and which seeds they’d like to take home.</dd>
+                  </dl>
+                </details>
+                <details name="sample-record">
+                  <summary><span>Tool shed inventory</span><small>Text transcript</small></summary>
+                  <dl>
+                    <dt>You</dt><dd>Which tools should we bring to the next workday?</dd>
+                    <dt>Assistant</dt><dd>We have three spades in the shed. Bring extra gloves and a wheelbarrow for the compost.</dd>
+                  </dl>
+                </details>
+              </div>
+              <div class="sample-footer">
+                <p id="sample-status" role="status">3 conversations</p>
+                <button id="sample-reset" type="button" hidden>Clear search</button>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="vault-guide" aria-labelledby="guide-title">
+          <div class="guide-heading">
+            <h2 id="guide-title">Start your own vault</h2>
+            <a href="#principles">How it works</a>
+          </div>
+          <ol class="guide-steps">
+            <li><h3>Create a vault</h3><p>Choose a passphrase to protect your local library. Keep it somewhere you can recover it.</p></li>
+            <li><h3>Choose your sources</h3><p>Select the <a href="#sources">AI histories or transcript files</a> you have permission to keep.</p></li>
+            <li><h3>Find a conversation</h3><p>Search for a phrase you remember. Gather related conversations into a project.</p></li>
+          </ol>
+          <p class="guide-links">Free and <a href="https://github.com/xvautier/bymyself-ai" target="_blank" rel="noopener noreferrer">open source</a>. <a href="/trust#editions">Read about privacy on your platform</a>.</p>
+        </section>
       </section>
 
       <section class="site-panel shell" id="panel-server" role="tabpanel" aria-labelledby="tab-server" tabindex="0">
@@ -83,10 +141,20 @@
 
       <section class="site-panel shell" id="panel-review" role="tabpanel" aria-labelledby="tab-review" tabindex="0">
         <section class="review-card" id="review" aria-labelledby="review-title">
-          <h2 id="review-title" tabindex="-1">Ask your AI</h2>
+          <h2 id="review-title" tabindex="-1">Review the desktop app</h2>
           <div class="review-body">
             <p class="review-archive" id="review-archive" hidden><span id="review-availability"></span> <a id="archived-notes">Read the release notes.</a></p>
-            <p class="review-intro" id="review-intro">Get an independent explanation of what bymyself.ai does, what it reads, and what stays on your device.</p>
+            <p class="review-intro" id="review-intro">Inspect the published release notes and source before choosing a download.</p>
+            <div id="review-evidence"></div>
+            <details class="download-details" id="download-details" hidden>
+              <summary>Installation and file checksum</summary>
+              <div class="file-details">
+                <p id="selected-install" hidden></p>
+                <p id="selected-install-guide" hidden><a>Desktop installation guide</a></p>
+                <p><strong>Download SHA-256</strong> <code id="selected-checksum"></code></p>
+                <p><strong>Local classification is built in.</strong> Choose Start classification to see topic tags appear while the app checks your records offline.</p>
+              </div>
+            </details>
             <div class="download-consent" id="download-consent" hidden>
               <div class="download-selection">
                 <p id="selected-download"></p>
@@ -94,12 +162,14 @@
               </div>
               <div class="consent-actions">
                 <a class="button copy-button" id="approved-download">Download</a>
-                <button class="button consent-decline" id="decline-download" type="button">Keep my version</button>
+                <button class="button consent-decline" id="decline-download" type="button">Skip download</button>
               </div>
               <p class="download-status" id="download-status" role="status"></p>
             </div>
+            <h3 class="review-assistant-title">Ask your AI about this release</h3>
+            <p class="review-intro">Copy a prompt with the public release links, or open it in an assistant below.</p>
             <div class="review-actions">
-              <button class="button copy-button" id="copy-prompt" type="button" hidden>Copy this prompt to your AI for ELI5</button>
+              <button class="button copy-button" id="copy-prompt" type="button" hidden>Copy release review prompt</button>
               <p class="copy-status" id="copy-status" role="status"></p>
               <details class="prompt-preview" id="prompt-preview">
                 <summary>Read the full prompt</summary>
@@ -256,15 +326,6 @@ Explain how to check the published downloads and whether build or signing eviden
                 </svg>
               </a>
             </nav>
-            <details class="download-details" id="download-details" hidden>
-              <summary>Download details</summary>
-              <div class="file-details">
-                <p id="selected-install" hidden></p>
-                <p id="selected-install-guide" hidden><a>Desktop installation guide</a></p>
-                <p><strong>Download SHA-256</strong> <code id="selected-checksum"></code></p>
-                <p><strong>Local classification is built in.</strong> Choose Start classification to see topic tags appear while the app checks your records offline.</p>
-              </div>
-            </details>
           </div>
         </section>
       </section>
@@ -273,11 +334,16 @@ Explain how to check the published downloads and whether build or signing eviden
         <div class="content-panel" id="principles">
           <h2 id="principles-title">How it works</h2>
           <div id="intro-how-it-works">
-            <p>Keep your AI conversations in an encrypted archive on your device.</p>
-            <p>Import the files you choose and search for past ideas and decisions.</p>
-            <p>Choose Start classification to see topic tags as the app checks your records. Use Projects to choose which conversations belong to each project.</p>
+            <p><strong>Import a conversation.</strong> Create a vault and review the local histories the desktop app finds. For a chat from a web account, choose a supported transcript you’ve already exported.</p>
+            <p><strong>Find a decision.</strong> Search for a phrase from the original message. You can group conversations in Projects or run Classification to add topic tags on your device.</p>
+            <p><strong>Share an excerpt.</strong> Use Prepare to Share to choose the material you can disclose. Review the text before saving a recipient package with its own passphrase.</p>
           </div>
           <div class="principle-list">
+            <details id="sources">
+              <summary>Which conversations can I import?</summary>
+              <p><strong>From a local AI tool.</strong> The desktop app can find histories from Codex, Claude Code, Gemini CLI, GitHub Copilot CLI, and Antigravity. Review the suggested sources and select the ones to import.</p>
+              <p><strong>From a file.</strong> Full Import reads plain text, Markdown, and supported JSON or JSONL transcripts. For a chat that lives in a web account, save the conversation as text or Markdown first.</p>
+            </details>
             <details id="security">
               <summary>Security</summary>
               <p>The vault is encrypted and protected by a passphrase. The macOS app uses App Sandbox with read access to supported AI history folders and folders you select. <a href="/trust">See what each edition can access.</a></p>

@@ -63,7 +63,7 @@ function handleAIHistories(window) {
     desktop: path.join(verificationFolder, "Desktop") } :
     { documents: app.getPath("documents"), desktop: app.getPath("desktop") };
   const histories = aiHistories(verificationFolder ?? os.homedir(), verifying ? {} : process.env, folders);
-  let detection = histories.discover();
+  let detection;
   let active;
   const cancel = () => {
     const prior = active;
@@ -218,9 +218,23 @@ async function runPageVerification(passphrase, fixture, savedVault) {
     if (!byId("inference-log-entries").textContent.includes("Engineering")) {
       throw new Error("The reopened vault lost its classification history.");
     }
+    byId("projects-tab").click();
+    if (!byId("projects-list").textContent.includes("1 included conversation")) {
+      throw new Error("The reopened project lost the conversation added from Library.");
+    }
     return;
   }
 
+  byId("explore-sample").click();
+  byId("sample-search").click();
+  byId("results").querySelector("button").click();
+  byId("read-conversation").click();
+  if (!byId("project-conversation").open || !byId("project-conversation-messages").textContent.includes("Thursday") ||
+      !byId("import-panel").hidden || !byId("add-to-project").hidden) {
+    throw new Error("The sample must show fictional conversation context in a read-only library.");
+  }
+  byId("project-conversation-close").click();
+  byId("exit-sample").click();
   byId("passphrase").value = byId("confirm").value = passphrase;
   byId("authenticate").requestSubmit();
   await waitFor(() => !byId("workspace").hidden && !byId("import").disabled, "fresh vault creation");
@@ -322,13 +336,19 @@ async function runPageVerification(passphrase, fixture, savedVault) {
   if (!byId("projects-list").textContent.includes("0 included conversations")) {
     throw new Error("The packaged classifier must leave project membership manual.");
   }
+  byId("dataset-tab").click();
+  byId("results").querySelector("button").click();
+  byId("add-to-project").open = true;
+  byId("library-projects").querySelector("button").click();
+  await waitFor(() => byId("detail-projects").textContent.includes("Swift compiler"), "filing a library conversation");
 
   // The hidden verification window cannot interact with native dialogs.
   // Test the same export blob while routing its save destination to the temporary profile.
   Object.defineProperty(window, "showSaveFilePicker", { value: undefined, configurable: true });
   byId("save").click();
   return { localInference: true, inferenceOffByDefault: true, networkBlocked, automaticHistoriesVerified: true,
-    liveClassificationVerified: true, liveResultsBeforeCompletion: liveCount, processedRecords, inputTokens };
+    liveClassificationVerified: true, sampleLibraryVerified: true, libraryProjectVerified: true,
+    liveResultsBeforeCompletion: liveCount, processedRecords, inputTokens };
 }
 
 function seedVerificationSources() {

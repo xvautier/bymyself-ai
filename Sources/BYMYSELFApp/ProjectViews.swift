@@ -77,8 +77,7 @@ struct ProjectsTab: View {
                 .background { WindowProtection().frame(width: 0, height: 0) }
         }
         .sheet(item: $conversation) { record in
-            conversationSheet(record)
-                .background { WindowProtection().frame(width: 0, height: 0) }
+            ConversationView(contents: contents, record: record)
         }
         .confirmationDialog("Remove this project?", isPresented: $confirmRemoval) {
             Button("Remove Project", role: .destructive) {
@@ -178,38 +177,6 @@ struct ProjectsTab: View {
         .padding(.vertical, 10)
     }
 
-    private func conversationSheet(_ record: InteractionRecord) -> some View {
-        let key = ProjectEvidence.conversationKey(for: record)
-        let thread = contents.records.filter { ProjectEvidence.conversationKey(for: $0) == key }
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(record.sourceName).font(WorkbenchTheme.mono(18, bold: true))
-                    Text(record.relativePath).font(WorkbenchTheme.mono(11)).foregroundStyle(WorkbenchTheme.muted)
-                }
-                Spacer()
-                Button("Close") { conversation = nil }
-                    .buttonStyle(WorkbenchButtonStyle())
-                    .keyboardShortcut(.cancelAction)
-            }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    ForEach(thread) { message in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(message.role.capitalized).font(WorkbenchTheme.mono(12, bold: true))
-                            Text(message.text).textSelection(.enabled)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-            }
-            .padding(12)
-            .workbenchPanel(shadow: false)
-        }
-        .padding(18)
-        .frame(minWidth: 550, minHeight: 410)
-        .background(WorkbenchTheme.paper)
-    }
 }
 
 private struct ProjectEditor: Identifiable {

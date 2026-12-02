@@ -30,6 +30,10 @@ import Testing
     #expect(curated[first.id] == [support.id])
     #expect(curated[second.id] == [support.id])
     #expect(curated[newMessage.id] == [support.id])
+    for record in contents.records {
+        #expect(ProjectEvidence.effectiveProjectIDs(for: record, in: contents, inferredAssignments: rerunAssignments)
+                == curated[record.id] ?? [])
+    }
     #expect(curated[samePathOtherSource.id] == [compiler.id])
 
     let updated = try #require(contents.projects?.first)

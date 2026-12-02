@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-k85dYBincj35FZWeh0ziOCtzivUFGsfcqwkMRrb0wtE='; style-src 'sha256-9U1sZfQFomP//raxsiYh8yNNDmJkPHx13y0mdqdlcY8='; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Eigo5dashJDBojzSHsRoF0+srbJftV68XiMEXgsoF/U='; style-src 'sha256-TmpcYHzdfCPFnqPq9O492k87H9f2vtp523tiPFt7w2s='; base-uri 'none'; form-action 'none'">
   <title>bymyself.ai · Your Professional Dataset</title>
   <style>
     :root { color-scheme: light dark; --ink: #19251f; --muted: #4d6255; --paper: #f5f7f0; --panel: #fff; --line: #d4ded1; --accent: #17563a; --selected: #e1f1e1; --negative: #9d2a26; }
@@ -54,7 +54,19 @@
     .paging { display: flex; gap: .5rem; align-items: center; justify-content: space-between; margin-top: .9rem; }
     .paging button { padding: .35rem .55rem; }
     .detail { min-height: 16rem; }
-    #message-text { margin: 1rem 0 0; padding-top: 1rem; border-top: 1px solid var(--line); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+    #message-text, .thread-text { margin: .5rem 0 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+    #open-conversation { margin-top: 1rem; }
+    dialog { width: min(42rem, calc(100% - 1.5rem)); max-height: 90vh; padding: 0; color: var(--ink); }
+    dialog[open] { display: flex; flex-direction: column; overflow: hidden; }
+    dialog::backdrop { background: rgb(10 20 15 / .58); }
+    .thread-header, #thread-paging { flex: none; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .6rem; padding: .9rem 1.1rem; }
+    .thread-header { border-bottom: 1px solid var(--line); }
+    .thread-header > div { flex: 1 1 12rem; min-width: 0; }
+    #thread-messages { margin: 0; padding: 1rem; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+    #thread-messages li { padding: .75rem; border-inline-start: 3px solid var(--line); }
+    #thread-messages li + li { margin-top: .85rem; }
+    #thread-messages li[aria-current] { background: var(--selected); border-color: var(--accent); }
+    #thread-paging { border-top: 1px solid var(--line); }
     details { margin-top: 1rem; }
     summary { cursor: pointer; font-weight: 650; }
     #source-list:not(:empty) { margin-top: .6rem; }
@@ -65,16 +77,16 @@
 <body>
   <header>
     <p class="wordmark">bymyself.ai</p>
-    <button type="button" id="lock" hidden>Lock dataset</button>
+    <button type="button" id="lock" hidden>Lock vault</button>
   </header>
   <main>
     <section id="locked" class="panel lock-panel" aria-labelledby="unlock-heading">
-      <h1 id="unlock-heading">Your professional<br>dataset.</h1>
-      <p>Unlock this encrypted file to browse the AI interactions you’ve collected.</p>
+      <h1 id="unlock-heading">Open your vault</h1>
+      <p>Enter your passphrase to search your saved AI conversations and read them offline.</p>
       <form id="unlock" autocomplete="off">
-        <label for="passphrase">Dataset passphrase</label>
+        <label for="passphrase">Vault passphrase</label>
         <input id="passphrase" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required>
-        <button class="primary" type="submit" id="unlock-button">Unlock dataset</button>
+        <button class="primary" type="submit" id="unlock-button">Unlock vault</button>
       </form>
       <p id="unlock-status" aria-live="polite"></p>
       <p class="note">This page opens offline. An unlocked browser window can appear in screen recordings.</p>
@@ -83,22 +95,22 @@
 
     <section id="unlocked" hidden aria-labelledby="dataset-heading">
       <div class="dataset-header">
-        <h1 id="dataset-heading" tabindex="-1">Your professional dataset.</h1>
+        <h1 id="dataset-heading" tabindex="-1">Your conversation library</h1>
         <p id="total" class="note"></p>
       </div>
       <div class="filters">
         <div>
-          <label for="search">Search interactions</label>
+          <label for="search">Search messages</label>
           <input id="search" type="search" placeholder="Message, role, or file" autocomplete="off" spellcheck="false">
         </div>
         <div>
-          <label for="source">Scan source</label>
+          <label for="source">Source</label>
           <select id="source"><option value="">All sources</option></select>
         </div>
       </div>
       <div class="workspace">
         <section class="panel library" aria-labelledby="interactions-heading">
-          <h2 id="interactions-heading">Interactions</h2>
+          <h2 id="interactions-heading">Messages</h2>
           <p id="empty" class="note" aria-live="polite" hidden></p>
           <ul id="record-list"></ul>
           <nav class="paging" id="paging" aria-label="Interaction pages" hidden>
@@ -111,8 +123,21 @@
           <h2 id="message-title" tabindex="-1">Interaction</h2>
           <p id="message-meta" class="metadata"></p>
           <pre id="message-text" hidden></pre>
+          <button type="button" id="open-conversation" aria-haspopup="dialog" hidden>Open conversation</button>
         </article>
       </div>
+      <dialog class="panel" id="thread" aria-labelledby="thread-title" aria-describedby="thread-source">
+        <div class="thread-header">
+          <div><h2 id="thread-title">Conversation</h2><p id="thread-source" class="metadata"></p></div>
+          <button type="button" id="close-thread">Close</button>
+        </div>
+        <ol id="thread-messages" aria-label="Conversation messages"></ol>
+        <nav id="thread-paging" aria-label="Conversation pages" hidden>
+          <button type="button" id="thread-previous">Previous</button>
+          <span id="thread-position" class="metadata" role="status"></span>
+          <button type="button" id="thread-next">Next</button>
+        </nav>
+      </dialog>
       <details class="panel" id="sources-panel">
         <summary>Configured scan sources</summary>
         <ul id="source-list"></ul>
@@ -132,6 +157,9 @@
       let contents = null;
       let results = [];
       let selection = null;
+      const conversations = new Map();
+      const threadPageSize = 8;
+      let threadPage = 0;
       let page = 0;
       let unlockAttempt = 0;
 
@@ -153,16 +181,55 @@
         return element;
       }
 
+      function conversationKey(record) {
+        return record.sourceID && record.relativePath
+          ? record.sourceID.toLowerCase() + ':path:' + record.relativePath : record;
+      }
+
+      function showThreadPage(page, focusMatch = false) {
+        const messages = conversations.get(conversationKey(selection));
+        threadPage = page;
+        const start = page * threadPageSize;
+        const end = Math.min(start + threadPageSize, messages.length);
+        const list = byId('thread-messages');
+        list.start = start + 1;
+        const rows = messages.slice(start, end).map(record => {
+          const row = document.createElement('li');
+          const current = record === selection;
+          if (current) row.setAttribute('aria-current', 'true');
+          row.tabIndex = -1;
+          const label = [record.role || 'Message', formattedDate(record.timestamp), current ? 'Selected message' : ''];
+          row.append(textElement('h3', '', label.filter(Boolean).join(' · ')), textElement('pre', 'thread-text', record.text));
+          return row;
+        });
+        list.replaceChildren(...rows);
+        byId('thread-paging').hidden = messages.length <= threadPageSize;
+        byId('thread-previous').disabled = start === 0;
+        byId('thread-next').disabled = end === messages.length;
+        byId('thread-position').textContent = `Messages ${start + 1}–${end} of ${messages.length}`;
+        const target = (focusMatch && list.querySelector('[aria-current]')) || rows[0];
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: 'start' });
+      }
+
+      function clearThread() {
+        threadPage = 0;
+        byId('thread-messages').replaceChildren();
+        byId('thread-source').textContent = '';
+        byId('thread-position').textContent = '';
+      }
+
       function showDetail(record) {
         const title = byId('message-title');
         const metadata = byId('message-meta');
         const text = byId('message-text');
-        title.textContent = record?.role || 'Interaction';
+        title.textContent = record?.role || 'Message';
         metadata.textContent = record
           ? [record.sourceName, record.relativePath, formattedDate(record.timestamp)].filter(Boolean).join(' · ')
-          : 'Select an interaction to read it.';
+          : 'Select a message to read it.';
         text.textContent = record?.text || '';
         text.hidden = !record;
+        byId('open-conversation').hidden = !record || conversations.get(conversationKey(record))?.length <= 1;
       }
 
       function renderPage() {
@@ -189,7 +256,7 @@
         list.replaceChildren(...items);
         const empty = byId('empty');
         empty.hidden = records.length !== 0;
-        empty.textContent = contents?.records.length ? 'No matching interactions.' : 'Your dataset has no interactions yet.';
+        empty.textContent = contents?.records.length ? 'No matches. Try another word or source.' : 'Your vault has no messages yet. Import a transcript in the app to get started.';
         const pageCount = Math.ceil(results.length / pageSize);
         byId('paging').hidden = pageCount < 2;
         byId('previous').disabled = page === 0;
@@ -212,6 +279,11 @@
 
       function showDataset(dataset) {
         contents = dataset;
+        for (const record of dataset.records) {
+          const key = conversationKey(record);
+          if (!conversations.has(key)) conversations.set(key, []);
+          conversations.get(key).push(record);
+        }
         const sourceNames = new Map(dataset.records.map(record => [record.sourceID, record.sourceName]));
         for (const source of dataset.sources) sourceNames.set(source.id, source.name);
         const selector = byId('source');
@@ -224,7 +296,7 @@
           list.append(item);
         }
         byId('no-sources').hidden = dataset.sources.length !== 0;
-        byId('total').textContent = `${count('interaction', dataset.records.length)} · ${count('scan source', dataset.sources.length)}`;
+        byId('total').textContent = `${count('message', dataset.records.length)} · ${count('source', sourceNames.size)}`;
         byId('locked').hidden = true;
         byId('unlocked').hidden = false;
         byId('lock').hidden = false;
@@ -237,6 +309,9 @@
         contents = null;
         results = [];
         selection = null;
+        if (byId('thread').open) byId('thread').close();
+        clearThread();
+        conversations.clear();
         page = 0;
         byId('unlocked').hidden = true;
         byId('lock').hidden = true;
@@ -250,6 +325,8 @@
         byId('sources-panel').open = false;
         byId('record-list').replaceChildren();
         byId('total').textContent = '';
+        byId('page').textContent = '';
+        byId('empty').textContent = '';
         showDetail(null);
       }
 
@@ -312,6 +389,18 @@
       });
       byId('search').addEventListener('input', filterRecords);
       byId('source').addEventListener('change', filterRecords);
+      byId('open-conversation').addEventListener('click', () => {
+        if (!selection) return;
+        const messages = conversations.get(conversationKey(selection));
+        const index = messages.indexOf(selection);
+        byId('thread-source').textContent = [selection.sourceName, selection.relativePath, count('message', messages.length)].filter(Boolean).join(' · ');
+        byId('thread').showModal();
+        showThreadPage(Math.floor(index / threadPageSize), true);
+      });
+      byId('close-thread').addEventListener('click', () => byId('thread').close());
+      byId('thread').addEventListener('close', () => { if (!byId('thread').open) clearThread(); });
+      byId('thread-previous').addEventListener('click', () => showThreadPage(threadPage - 1));
+      byId('thread-next').addEventListener('click', () => showThreadPage(threadPage + 1));
       byId('previous').addEventListener('click', () => { page -= 1; renderPage(); });
       byId('next').addEventListener('click', () => { page += 1; renderPage(); });
       document.addEventListener('visibilitychange', () => {

@@ -16,65 +16,79 @@
     </div>
   </header>
   <main>
-    <section id="gate" class="panel" aria-labelledby="gate-title">
-      <h1 id="gate-title">Your personal dataset</h1>
-      <p>Open an encrypted bymyself.ai vault or create one from the transcripts you choose.</p>
-      <button type="button" id="share-reader-open" hidden>Open an encrypted share</button>
-      <dialog id="share-reader" class="share-dialog" aria-labelledby="share-reader-title">
-        <h2 id="share-reader-title">Open an encrypted share</h2>
-        <form id="share-reader-form" autocomplete="off">
-          <label for="share-reader-file">Encrypted share file</label>
-          <input id="share-reader-file" type="file" accept=".json,application/json" required>
-          <label for="share-reader-password">Recipient passphrase</label>
-          <input id="share-reader-password" type="password" required>
-          <button type="submit">Read share</button>
-          <button type="button" id="share-reader-close">Close</button>
+    <section id="gate" aria-labelledby="gate-title">
+      <div class="gate-intro">
+        <h1 id="gate-title">Find answers in your past AI conversations.</h1>
+        <p>Bring the chats and notes you choose into a searchable library. Save them on your device in a vault protected by your passphrase.</p>
+        <div id="sample-invitation" hidden>
+          <button type="button" id="explore-sample">Explore sample library</button>
+          <p class="hint">Try a search using fictional conversations.</p>
+        </div>
+      </div>
+      <div class="panel gate-form">
+        <h2 id="vault-setup-title">Your vault</h2>
+        <dialog id="share-reader" class="share-dialog" aria-labelledby="share-reader-title">
+          <h2 id="share-reader-title">Open an encrypted share</h2>
+          <form id="share-reader-form" autocomplete="off">
+            <label for="share-reader-file">Encrypted share file</label>
+            <input id="share-reader-file" type="file" accept=".json,application/json" required>
+            <label for="share-reader-password">Recipient passphrase</label>
+            <input id="share-reader-password" type="password" required>
+            <button type="submit">Read share</button>
+            <button type="button" id="share-reader-close">Close</button>
+          </form>
+          <p id="share-reader-status" role="status"></p>
+          <pre id="share-reader-output"></pre>
+        </dialog>
+        <p id="unsupported" class="problem" hidden>{{UNSUPPORTED_MESSAGE}}</p>
+        <form id="authenticate" autocomplete="off" hidden>
+          <select id="action" aria-labelledby="vault-setup-title">
+            <option value="create">Create a vault</option>
+            <option value="open">Open a saved vault</option>
+            <option value="resume" hidden>Resume this session</option>
+          </select>
+          <div id="open-fields" hidden>
+            <label for="vault-file">Encrypted vault file (index.html)</label>
+            <input id="vault-file" type="file" accept=".html,text/html">
+          </div>
+          <label for="passphrase">Passphrase</label>
+          <input id="passphrase" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+          <div id="confirm-fields">
+            <label for="confirm">Confirm passphrase</label>
+            <input id="confirm" type="password" autocomplete="off" autocapitalize="none" spellcheck="false">
+            <p class="hint">Use at least 12 characters. You’ll need this passphrase each time you open your vault.</p>
+          </div>
+          <button type="submit" class="primary" id="authenticate-button">Create vault</button>
         </form>
-        <p id="share-reader-status" role="status"></p>
-        <pre id="share-reader-output"></pre>
-      </dialog>
-      <p id="unsupported" class="problem" hidden>{{UNSUPPORTED_MESSAGE}}</p>
-      <form id="authenticate" autocomplete="off" hidden>
-        <label for="action">Vault</label>
-        <select id="action">
-          <option value="create">Create a vault</option>
-          <option value="open">Open index.html</option>
-          <option value="resume" hidden>Resume this session</option>
-        </select>
-        <div id="open-fields" hidden>
-          <label for="vault-file">Encrypted index file</label>
-          <input id="vault-file" type="file" accept=".html,text/html">
-        </div>
-        <label for="passphrase">Passphrase</label>
-        <input id="passphrase" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required>
-        <div id="confirm-fields">
-          <label for="confirm">Confirm passphrase</label>
-          <input id="confirm" type="password" autocomplete="off" autocapitalize="none" spellcheck="false">
-          <p class="hint">A new vault needs a passphrase of at least 12 characters. Keep it somewhere you can recover it.</p>
-        </div>
-        <button type="submit" class="primary" id="authenticate-button">Create vault</button>
-      </form>
-      <p id="gate-status" role="status"></p>
+        <p id="gate-status" role="status"></p>
+        <button type="button" id="share-reader-open" hidden>Open an encrypted share</button>
+      </div>
     </section>
     <section id="workspace" hidden aria-labelledby="workspace-title">
       <section class="overview">
         <div>
-          <h1 id="workspace-title" tabindex="-1">Your personal dataset</h1>
+          <h1 id="workspace-title" tabindex="-1">Your conversation library</h1>
           <p id="summary"></p>
         </div>
-        <div class="workspace-actions">
+        <div class="workspace-actions" id="vault-actions">
           <button id="prepare-share" type="button">Prepare to share</button>
           <button id="save" type="button" class="primary">Save encrypted vault</button>
         </div>
+        <button id="exit-sample" type="button" hidden>Exit sample</button>
       </section>
-      <nav class="workspace-tabs" aria-label="Workspace">
-        <button id="dataset-tab" type="button" aria-pressed="true" aria-controls="dataset-panel">Dataset</button>
+      <nav class="workspace-tabs" id="workspace-tabs" aria-label="Workspace">
+        <button id="dataset-tab" type="button" aria-pressed="true" aria-controls="dataset-panel">Library</button>
         <button id="classification-tab" type="button" aria-pressed="false" aria-controls="classification-panel">Classification</button>
         <button id="projects-tab" type="button" aria-pressed="false" aria-controls="projects-panel">Projects</button>
       </nav>
       <p id="status" role="status"></p>
       <div class="grid" id="dataset-panel">
-        <section class="panel" aria-labelledby="import-title">
+        <aside id="sample-guide" class="panel" hidden aria-labelledby="sample-guide-title">
+          <h2 id="sample-guide-title">Find the watering plan</h2>
+          <p>Someone asked how to water the community garden. Search these fictional messages, then open a reply to see the conversation around it.</p>
+          <button id="sample-search" type="button">Search for “watering”</button>
+        </aside>
+        <section class="panel" id="import-panel" aria-labelledby="import-title">
           <h2 id="import-title">Import transcripts</h2>
           <form id="ai-histories" hidden>
             <fieldset id="ai-providers">
@@ -101,32 +115,43 @@
           <form id="importer">
             <label for="source-kind">Format</label>
             <select id="source-kind">
+              <option value="fullImport">Full Import (detect automatically)</option>
               <option value="codex">Codex JSONL</option>
               <option value="claudeCode">Claude Code JSONL</option>
               <option value="antigravity">Antigravity transcript JSONL</option>
               <option value="geminiCLI">Gemini CLI session</option>
               <option value="githubCopilotCLI">GitHub Copilot CLI JSONL</option>
               <option value="genericFolder">Generic text or conversation JSON</option>
-              <option value="fullImport">Full Import (detect formats)</option>
             </select>
             <label for="transcripts">Files to import</label>
             <input id="transcripts" type="file" multiple accept=".jsonl,.json,.txt,.md,.markdown" aria-describedby="transcript-formats" required>
-            <p class="hint" id="transcript-formats">Full Import detects supported formats in the files you choose.</p>
+            <p class="hint" id="transcript-formats">Choose TXT, Markdown, JSON, or JSONL files. Full Import detects the format of each file.</p>
             <button id="import" type="submit">Import files</button>
           </form>
           <p class="hint">Save the encrypted index in a private local folder you control.</p>
         </section>
         <section class="panel library" aria-labelledby="library-title">
           <div class="library-heading">
-            <h2 id="library-title">Interactions</h2>
-            <div class="view-switch" role="group" aria-label="Interaction view">
+            <h2 id="library-title">Saved messages</h2>
+            <div class="view-switch" role="group" aria-label="Message view">
               <button id="list-mode" type="button" aria-pressed="true">List</button>
               <button id="spatial-mode" type="button" aria-pressed="false">Spatial</button>
             </div>
           </div>
-          <label for="search">Search interactions</label>
-          <input id="search" type="search" autocomplete="off" placeholder="Message, role, or file">
-          <p id="empty" class="hint"></p>
+          <label for="search">Search messages</label>
+          <input id="search" type="search" autocomplete="off" placeholder="Words, source, file, tag, or project">
+          <p id="empty" class="hint" role="status"></p>
+          <article id="detail" hidden>
+            <h3 id="detail-title" tabindex="-1"></h3>
+            <p class="hint" id="detail-tags" hidden></p>
+            <p class="hint" id="detail-projects" hidden></p>
+            <button id="read-conversation" type="button">Open conversation</button>
+            <details id="add-to-project" hidden>
+              <summary id="add-to-project-label">Add to project</summary>
+              <fieldset id="library-projects" aria-labelledby="add-to-project-label"></fieldset>
+            </details>
+            <pre id="detail-text"></pre>
+          </article>
           <div id="list-view">
             <ul id="results"></ul>
             <div id="paging" hidden>
@@ -137,22 +162,16 @@
           </div>
           <div id="spatial-view" hidden>
             <div class="spatial-scene">
-              <div id="spatial-deck" class="spatial-deck" role="group" aria-label="Interaction cards" aria-describedby="spatial-help"></div>
+              <div id="spatial-deck" class="spatial-deck" role="group" aria-label="Message cards" aria-describedby="spatial-help"></div>
             </div>
             <div class="spatial-controls">
               <button id="spatial-previous" type="button">Previous</button>
               <p id="spatial-position" role="status"></p>
               <button id="spatial-next" type="button">Next</button>
-              <input id="spatial-jump" type="range" min="1" max="1" value="1" aria-label="Jump to an interaction">
+              <input id="spatial-jump" type="range" min="1" max="1" value="1" aria-label="Jump to a message">
             </div>
             <p id="spatial-help" class="hint">Select a side card to move. Use the left and right arrow keys on the cards, or select the front card to read it.</p>
           </div>
-          <article id="detail" hidden>
-            <h3 id="detail-title" tabindex="-1"></h3>
-            <p class="hint" id="detail-tags" hidden></p>
-            <p class="hint" id="detail-projects" hidden></p>
-            <pre id="detail-text"></pre>
-          </article>
         </section>
       </div>
       <section class="panel" id="projects-panel" aria-labelledby="projects-title" hidden>
@@ -188,19 +207,19 @@
             <button id="project-evidence-next" type="button">Next</button>
           </div>
         </section>
-        <dialog id="project-conversation" class="share-dialog" aria-labelledby="project-conversation-title">
-          <div class="share-heading">
-            <h2 id="project-conversation-title"></h2>
-            <button id="project-conversation-close" type="button">Close</button>
-          </div>
-          <ol class="workspace-items" id="project-conversation-messages"></ol>
-          <div class="inference-actions" id="project-conversation-paging" hidden>
-            <button id="project-conversation-previous" type="button">Previous</button>
-            <span id="project-conversation-page" role="status"></span>
-            <button id="project-conversation-next" type="button">Next</button>
-          </div>
-        </dialog>
       </section>
+      <dialog id="project-conversation" class="share-dialog" aria-labelledby="project-conversation-title">
+        <div class="share-heading">
+          <h2 id="project-conversation-title" tabindex="-1"></h2>
+          <button id="project-conversation-close" type="button">Close</button>
+        </div>
+        <ol class="workspace-items" id="project-conversation-messages"></ol>
+        <div class="inference-actions" id="project-conversation-paging" hidden>
+          <button id="project-conversation-previous" type="button">Previous</button>
+          <span id="project-conversation-page" role="status"></span>
+          <button id="project-conversation-next" type="button">Next</button>
+        </div>
+      </dialog>
       <section id="classification-panel" class="panel" aria-labelledby="classification-title" hidden>
         <div class="classification-heading">
           <div>

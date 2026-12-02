@@ -6,6 +6,7 @@
     return;
   }
   panel.hidden = false;
+  byId("sample-invitation").hidden = false;
 
   const reader = vaultCore.decode.decode(vaultCore.fromBase64("{{READER}}"));
   const aiHistories = globalThis.bymyselfAIHistories;
@@ -18,6 +19,8 @@
   let shareReaderAttempt = 0;
   let session = null;
   let lockedDraft = null;
+  let browsingSample = false;
+  let selectedRecord = null;
   let busy = false;
   let generation = 0;
   let filtered = [];
@@ -29,7 +32,7 @@
   let workspaceTab = "dataset";
   let editingProject = null;
   let projectEvidence = null;
-  let projectConversation = null;
+  let activeConversation = null;
   let inferenceLogPage = 0;
   let heldInferenceEvents = [];
   let availableHistories = {};
@@ -37,6 +40,20 @@
   const projectMembershipCache = new WeakMap();
   const recordsByID = new WeakMap();
   const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const sampleRecords = [
+    ["community-garden.jsonl", "user", "Can you help set a watering schedule for our community garden?"],
+    ["community-garden.jsonl", "assistant", "Set watering shifts for Monday and Thursday mornings. Check the soil first and skip the shift after heavy rain."],
+    ["community-garden.jsonl", "user", "What should volunteers bring to the first shift?"],
+    ["community-garden.jsonl", "assistant", "Bring gloves and a sun hat. The shed has a hose and two spare cans."],
+    ["seed-swap.jsonl", "user", "How should we organize the seed swap table?"],
+    ["seed-swap.jsonl", "assistant", "Group packets by planting season. Leave a few blank labels and pencils beside the trays."],
+  ].map(([relativePath, role, text], index) => ({
+    id: "sample-" + index, sourceID: "sample", sourceName: "Community garden", relativePath, role, text,
+  }));
+
+  function libraryRecords() {
+    return browsingSample ? sampleRecords : session?.data.records;
+  }
 
   function status(message, error = false, gate = false) {
     const node = byId(gate ? "gate-status" : "status");
@@ -46,7 +63,7 @@
 
   function setBusy(next) {
     busy = next;
-    for (const id of ["authenticate-button", "save", "import", "prepare-share", "project-save"]) byId(id).disabled = busy;
+    for (const id of ["authenticate-button", "explore-sample", "save", "import", "prepare-share", "project-save", "library-projects"]) byId(id).disabled = busy;
     renderAISources();
     refreshInferenceControls();
   }
@@ -57,7 +74,7 @@
     const pending = data?.records.some(record => !hasTags(data.recordTags, record));
     const running = Boolean(inferenceRun);
     byId("inference-state").textContent = running ? "Running on this device." :
-      !data?.records.length ? "Import records in Dataset to start." :
+      !data?.records.length ? "Import a transcript in Library to start." :
       enabled ? pending ? "New records are ready to classify." : "All imported records have been checked." :
         "Classification is off.";
     byId("enable-inference").hidden = enabled || running;
@@ -87,6 +104,7 @@
       byId(tab + "-tab").setAttribute("aria-pressed", tab === selected);
     }
     if (selected === "projects") renderProjects();
+    if (selected === "dataset") renderRecordProjects(selectedRecord);
     if (selected === "classification") renderInferenceLog();
     refreshInferenceControls();
   }
@@ -314,23 +332,19 @@
       const read = document.createElement("button");
       read.type = "button";
       read.textContent = "Read conversation";
-      read.addEventListener("click", () => {
-        projectConversation = { record: data.records[row.recordIndex], page: 0 };
-        renderProjectConversation();
-        byId("project-conversation").showModal();
-      });
+      read.addEventListener("click", () => openConversation(data.records[row.recordIndex]));
       const change = document.createElement("button");
       change.type = "button";
       change.textContent = row.matched ? "Remove" : "Include";
       change.disabled = busy;
-      change.addEventListener("click", () => editProjectEvidence(project, row.recordIndex, row.matched ? "exclude" : "include"));
+      change.addEventListener("click", () => editProjectEvidence(project, data.records[row.recordIndex], row.matched ? "exclude" : "include"));
       actions.append(read, change);
       if (row.origin === "included" || row.origin === "excluded") {
         const reset = document.createElement("button");
         reset.type = "button";
         reset.textContent = "Reset decision";
         reset.disabled = busy;
-        reset.addEventListener("click", () => editProjectEvidence(project, row.recordIndex, "automatic"));
+        reset.addEventListener("click", () => editProjectEvidence(project, data.records[row.recordIndex], "automatic"));
         actions.append(reset);
       }
       item.append(title, metadata, preview, actions);
@@ -338,25 +352,43 @@
     }));
   }
 
-  function renderProjectConversation() {
+  function openConversation(record, fromSearch = false) {
+    if (!record || !libraryRecords()) return;
+    activeConversation = { record, page: fromSearch ? null : 0, fromSearch };
+    renderConversation();
+    byId("project-conversation").showModal();
+    if (fromSearch) {
+      byId("project-conversation-messages").querySelector('[aria-current="true"]')?.focus();
+    }
+  }
+
+  function renderConversation() {
     const list = byId("project-conversation-messages");
-    if (!projectConversation || !session) {
+    const records = libraryRecords();
+    if (!activeConversation || !records) {
       byId("project-conversation-title").textContent = "";
       byId("project-conversation-page").textContent = "";
       list.replaceChildren();
       return;
     }
-    const { record, page } = projectConversation;
-    const conversation = localInference.conversation(session.data.records, record, page);
+    const { record, fromSearch } = activeConversation;
+    const conversation = localInference.conversation(records, record, activeConversation.page);
+    const { page } = conversation;
+    activeConversation.page = page;
     byId("project-conversation-title").textContent = conversation.title;
     byId("project-conversation-paging").hidden = conversation.totalPages <= 1;
     byId("project-conversation-previous").disabled = page === 0;
     byId("project-conversation-next").disabled = page >= conversation.totalPages - 1;
     byId("project-conversation-page").textContent = (page + 1) + " of " + conversation.totalPages;
-    list.replaceChildren(...conversation.messages.map(message => {
+    list.replaceChildren(...conversation.messages.map((message, index) => {
       const item = document.createElement("li");
       const role = document.createElement("strong");
       role.textContent = message.role;
+      if (fromSearch && index === conversation.selectedIndex) {
+        item.setAttribute("aria-current", "true");
+        item.tabIndex = -1;
+        role.textContent += " · Selected message";
+      }
       const text = document.createElement("pre");
       text.textContent = message.text;
       item.append(role, text);
@@ -364,25 +396,27 @@
     }));
   }
 
-  async function editProjectEvidence(project, index, action) {
+  async function editProjectEvidence(project, record, action) {
     if (busy || !session) return;
     const active = generation;
     const { data, key, salt } = session;
-    const record = data.records[index];
-    if (!record) return;
+    if (!data.records.includes(record) || !localInference.projectList(data).some(item => item.id === project.id)) return;
     setBusy(true);
     try {
       const next = localInference.withEvidenceDecision(data, project, record, action);
       const encrypted = await vaultCore.sealVault(next, key, salt, reader);
       if (active !== generation) return;
       session = { ...session, data: next, encrypted };
-      status("Project updated. Save the encrypted vault to keep the change.");
+      const message = action === "include" ? "Conversation added to " + project.name + "." : "Project updated.";
+      status(message + " Save the encrypted vault to keep the change.");
     } catch {
       if (active === generation) status("The project change could not be saved. Try again.", true);
     } finally {
       if (active === generation) {
         setBusy(false);
+        const current = selectedRecord;
         renderLibrary();
+        if (current && filtered.includes(current)) showRecord(current, workspaceTab === "dataset" && current === record);
         if (workspaceTab === "projects") renderProjects();
       }
     }
@@ -541,14 +575,41 @@
     byId("authenticate-button").textContent = mode === "create" ? "Create vault" : "Unlock vault";
   }
 
+  function setSampleMode(enabled) {
+    browsingSample = enabled;
+    byId("workspace-title").textContent = enabled ? "Sample library" : "Your conversation library";
+    for (const id of ["workspace-tabs", "import-panel", "vault-actions"]) byId(id).hidden = enabled;
+    for (const id of ["sample-guide", "exit-sample"]) byId(id).hidden = !enabled;
+  }
+
+  function exploreSample() {
+    if (session || busy || byId("share-reader").open) return;
+    clearGate();
+    setSampleMode(true);
+    byId("gate").hidden = true;
+    byId("workspace").hidden = false;
+    renderLibrary();
+    byId("workspace-title").focus();
+  }
+
   function renderList() {
     const pages = Math.max(1, Math.ceil(filtered.length / perPage));
     currentPage = Math.min(currentPage, pages - 1);
     const visible = filtered.slice(currentPage * perPage, (currentPage + 1) * perPage);
+    const query = byId("search").value.trim().toLocaleLowerCase();
     const buttons = visible.map(record => {
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = record.role + " · " + record.relativePath + " · " + record.text.slice(0, 140);
+      const meta = document.createElement("span");
+      meta.className = "result-meta";
+      meta.textContent = [record.sourceName, record.relativePath, record.role].filter(Boolean).join(" · ");
+      const snippet = document.createElement("span");
+      snippet.className = "result-snippet";
+      const match = query ? record.text.toLocaleLowerCase().indexOf(query) : 0;
+      const start = Math.max(0, match - 48);
+      snippet.textContent = (start ? "…" : "") + record.text.slice(start, start + 160) +
+        (record.text.length > start + 160 ? "…" : "");
+      button.append(meta, snippet);
       button.addEventListener("click", () => showRecord(record));
       const item = document.createElement("li");
       item.append(button);
@@ -615,22 +676,25 @@
   }
 
   function renderLibrary() {
-    if (!session) return;
+    const records = libraryRecords();
+    if (!records) return;
     const query = byId("search").value.trim().toLocaleLowerCase();
-    const records = session.data.records;
-    const projects = new Map(localInference.projectList(session.data).map(project => [project.id, project.name]));
-    filtered = query ? records.filter(record => [record.text, record.role, record.relativePath,
+    const projects = new Map(localInference.projectList(session?.data).map(project => [project.id, project.name]));
+    filtered = query ? records.filter(record => [record.text, record.role, record.relativePath, record.sourceName,
       ...tagsForRecord(record), ...projectNamesForRecord(record, projects)]
       .some(value => value.toLocaleLowerCase().includes(query))) : records;
-    byId("summary").textContent = records.length.toLocaleString() + (records.length === 1 ? " interaction" : " interactions");
-    byId("empty").textContent = filtered.length ? "" : query ? "No matching interactions." : "No transcripts imported yet.";
+    const count = records.length.toLocaleString() + (records.length === 1 ? " saved message" : " saved messages");
+    byId("summary").textContent = browsingSample ? count + " · Fictional conversations" : count;
+    byId("empty").textContent = query ? (filtered.length
+      ? filtered.length.toLocaleString() + (filtered.length === 1 ? " matching message." : " matching messages.")
+      : "No matches. Try another word or clear the search.") : records.length ? "" : "Import a transcript to see its messages here.";
     updateView(view);
     if (view === "spatial") renderSpatial();
     else renderList();
   }
 
   function changeView(next) {
-    if (!session || next === view) return;
+    if (!libraryRecords() || next === view) return;
     if (next === "spatial") {
       currentPosition = currentPage * perPage;
       byId("results").replaceChildren();
@@ -645,22 +709,41 @@
   }
 
   function navigateSpatial(index, focusCard = false) {
-    if (!session || view !== "spatial" || index < 0 || index >= filtered.length) return;
+    if (!libraryRecords() || view !== "spatial" || index < 0 || index >= filtered.length) return;
     currentPosition = index;
     renderSpatial(focusCard);
   }
 
-  function showRecord(record) {
+  function renderRecordProjects(record) {
+    const data = session?.data;
+    const projects = record && data ? localInference.projectList(data) : [];
+    const included = record && data ? projectMembership(data).get(localInference.conversationKey(record)) ?? [] : [];
+    const names = projects.filter(project => included.includes(project.id)).map(project => project.name);
+    byId("detail-projects").hidden = !names.length;
+    byId("detail-projects").textContent = names.map(name => "Project: " + name).join(" · ");
+    const picker = byId("add-to-project");
+    picker.hidden = projects.length === 0;
+    picker.open = false;
+    byId("library-projects").replaceChildren(...projects.map(project => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.disabled = included.includes(project.id);
+      button.textContent = project.name + (button.disabled ? " · Included" : "");
+      button.addEventListener("click", () => editProjectEvidence(project, record, "include"));
+      return button;
+    }));
+  }
+
+  function showRecord(record, focus = true) {
+    selectedRecord = record;
     byId("detail").hidden = !record;
     byId("detail-title").textContent = record ? record.role + " · " + record.relativePath : "";
     byId("detail-text").textContent = record?.text ?? "";
     const tags = record ? tagsForRecord(record) : [];
     byId("detail-tags").hidden = !tags.length;
     byId("detail-tags").textContent = tags.join(" · ");
-    const projects = record ? projectNamesForRecord(record) : [];
-    byId("detail-projects").hidden = !projects.length;
-    byId("detail-projects").textContent = projects.map(name => "Project: " + name).join(" · ");
-    if (record) byId("detail-title").focus();
+    renderRecordProjects(record);
+    if (record && focus) byId("detail-title").focus();
   }
 
   function tagsForRecord(record) {
@@ -965,6 +1048,7 @@
   }
 
   function lock(message = "Vault locked. Unlock to keep working.", retainDraft = true) {
+    setSampleMode(false);
     const previous = session;
     const pending = retainDraft && previous ? [...heldInferenceEvents, ...(inferenceRun?.events ?? [])] : [];
     generation += 1;
@@ -983,10 +1067,10 @@
     byId("classification-progress").value = 0;
     showWorkspaceTab("dataset");
     resetProjectForm();
-    projectEvidence = projectConversation = null;
+    projectEvidence = activeConversation = null;
     byId("project-evidence-search").value = "";
     if (byId("project-conversation").open) byId("project-conversation").close();
-    renderProjectConversation();
+    renderConversation();
     renderProjects();
     inferenceLogPage = 0;
     renderInferenceLog();
@@ -1034,7 +1118,7 @@
 
   async function authenticate(event) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || browsingSample || session) return;
     const attempt = ++generation;
     const mode = byId("action").value;
     const file = byId("vault-file").files[0];
@@ -1042,7 +1126,7 @@
     let passphrase = byId("passphrase").value;
     clearGate();
     setBusy(true);
-    status("Unlocking vault…", false, true);
+    status(mode === "create" ? "Creating vault…" : "Unlocking vault…", false, true);
     try {
       if (mode === "create" && (Array.from(passphrase).length < 12 || passphrase !== confirmation)) {
         throw new Error("Enter matching passphrases of at least 12 characters.");
@@ -1060,7 +1144,7 @@
       byId("gate").hidden = true;
       byId("workspace").hidden = false;
       byId("lock").hidden = false;
-      status(mode === "create" ? "Vault created. Save it when you’re ready." : "Vault unlocked.");
+      status(mode === "create" ? "Vault created. Import a transcript, then save your encrypted vault." : "Vault unlocked.");
       renderLibrary();
       detectAISources(true);
       byId("workspace-title").focus();
@@ -1397,6 +1481,24 @@
   }
 
   updateGate();
+  byId("explore-sample").addEventListener("click", exploreSample);
+  byId("exit-sample").addEventListener("click", () => {
+    if (!browsingSample) return;
+    const mode = byId("action").value;
+    lock("");
+    byId("action").value = mode;
+    updateGate();
+    byId("explore-sample").focus();
+  });
+  byId("sample-search").addEventListener("click", () => {
+    if (!browsingSample) return;
+    const search = byId("search");
+    search.value = "watering";
+    currentPage = currentPosition = 0;
+    renderLibrary();
+    search.focus();
+  });
+  byId("read-conversation").addEventListener("click", () => openConversation(selectedRecord, true));
   byId("action").addEventListener("change", () => { clearGate(); updateGate(); });
   panel.addEventListener("submit", authenticate);
   aiForm.addEventListener("submit", importAISources);
@@ -1418,18 +1520,19 @@
   byId("project-evidence-mode").addEventListener("change", () => changeProjectEvidencePage(0));
   byId("project-evidence-previous").addEventListener("click", () => changeProjectEvidencePage(-1));
   byId("project-evidence-next").addEventListener("click", () => changeProjectEvidencePage(1));
-  function changeProjectConversationPage(step) {
-    if (!projectConversation) return;
-    projectConversation.page = Math.max(0, projectConversation.page + step);
-    renderProjectConversation();
+  function changeConversationPage(step) {
+    if (!activeConversation) return;
+    activeConversation.page = Math.max(0, activeConversation.page + step);
+    renderConversation();
+    byId("project-conversation-title").focus();
   }
   byId("project-conversation-close").addEventListener("click", () => byId("project-conversation").close());
   byId("project-conversation").addEventListener("close", () => {
-    projectConversation = null;
-    renderProjectConversation();
+    activeConversation = null;
+    renderConversation();
   });
-  byId("project-conversation-previous").addEventListener("click", () => changeProjectConversationPage(-1));
-  byId("project-conversation-next").addEventListener("click", () => changeProjectConversationPage(1));
+  byId("project-conversation-previous").addEventListener("click", () => changeConversationPage(-1));
+  byId("project-conversation-next").addEventListener("click", () => changeConversationPage(1));
   byId("inference-log-previous").addEventListener("click", () => {
     inferenceLogPage = Math.max(0, inferenceLogPage - 1);
     renderInferenceLog();

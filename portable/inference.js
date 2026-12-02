@@ -319,30 +319,33 @@ const localInference = (() => {
     const messagesPerPage = 30;
     const bytesPerPage = 256 * 1024;
     const title = titleFor(selected);
-    const messages = [];
-    let totalMessages = 0;
-    let currentPage = 0;
-    let pageMessages = 0;
-    let pageBytes = 0;
     const thread = indexedConversations(records).get(conversationKey(selected))?.records ?? [];
-    for (const record of thread) {
-      const { role, text } = record;
+    const starts = [];
+    let selectedPage = 0;
+    let selectedPosition = -1;
+    let pageBytes = 0;
+    for (const [index, record] of thread.entries()) {
+      const { text } = record;
       const bytes = text.length > bytesPerPage
         ? bytesPerPage + 1
         : Math.min(bytesPerPage + 1, encode.encode(text).length);
-      if (pageMessages === messagesPerPage || (pageMessages > 0 && pageBytes + bytes > bytesPerPage)) {
-        currentPage += 1;
-        pageMessages = 0;
+      if (index === 0 || index - starts.at(-1) === messagesPerPage || pageBytes + bytes > bytesPerPage) {
+        starts.push(index);
         pageBytes = 0;
       }
-      if (currentPage === page) messages.push({ role, text });
-      pageMessages += 1;
       pageBytes += bytes;
-      totalMessages += 1;
+      if (record.id === selected.id) {
+        selectedPage = starts.length - 1;
+        selectedPosition = index - starts.at(-1);
+      }
     }
-    const totalPages = totalMessages ? currentPage + 1 : 0;
-    const result = { title, page, totalPages, totalMessages, messages };
-    return page < totalPages ? result : { ...result, error: "This conversation page is unavailable." };
+    page ??= selectedPage;
+    const totalPages = starts.length;
+    const result = { title, page, totalPages, totalMessages: thread.length, messages: [],
+      selectedIndex: page === selectedPage ? selectedPosition : -1 };
+    if (page < 0 || page >= totalPages) return { ...result, error: "This conversation page is unavailable." };
+    result.messages = thread.slice(starts[page], starts[page + 1]).map(({ role, text }) => ({ role, text }));
+    return result;
   }
 
   return {

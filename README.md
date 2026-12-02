@@ -1,8 +1,8 @@
 # bymyself.ai
 
-**You need a personal dataset.**
+bymyself.ai is a free, open-source app for finding answers in your past AI conversations. Import the chats and notes you choose into an encrypted vault on your computer. Search across tools, read a message in context, and collect related conversations in a project.
 
-bymyself.ai is a free, MIT-licensed app for keeping the professional context you build with AI. The judgment you develop at work has value. Choose material you have permission to retain, import it from local AI tools or transcript files, and search or organize it on your computer. The app prepares local drafts only. It has no marketplace, posting or payment service.
+Choose **Explore sample library** on the opening screen to try it. Search for **watering**, choose a message, and use **Open conversation** to read the community garden’s plan. The sample uses fictional messages and needs no passphrase or imported files.
 
 ## Self-hosted Server edition
 
@@ -31,7 +31,7 @@ The universal archive includes Apple Silicon and Intel builds. See [public relea
 
 ## Desktop edition for Windows and Linux
 
-The Linux edition lets you review local AI histories and suggested context folders in the **Dataset** tab. Windows desktop packaging is paused while its OS network boundary is under development. Select the sources you want to import, then save the encrypted vault to keep them. [Desktop usage and verification](desktop/README.md)
+The Linux edition lets you review local AI histories and suggested context folders in the **Library** tab. Windows desktop packaging is paused while its OS network boundary is under development. Select the sources you want to import, then save the encrypted vault to keep them. [Desktop usage and verification](desktop/README.md)
 
 ## Portable edition for Windows, Linux, and macOS
 
@@ -49,9 +49,9 @@ The portable edition imports files you choose. **Full Import** detects mixed for
 
 1. Create a vault with a long, unique passphrase. Keep the passphrase somewhere you can recover it.
 2. When **Review Local Sources** opens, select the AI histories and folders you want to include, then choose **Import Selected**. macOS asks you to confirm read access for selected context folders.
-3. Search the imported interactions or open **Open HTML Index** to browse the same archive in a browser with Web Crypto support.
+3. Search for a detail you remember. Choose a result and select **Open conversation** to read the surrounding messages. You can also open the saved `index.html` with your passphrase to search offline in a browser with Web Crypto support.
 
-bymyself.ai checks standard source locations at launch and offers new suggestions once the vault is open. This check finds paths and leaves conversation and document contents unread until you approve an import. Suggested folders include local Documents and Desktop. Select a connected AI source and choose **Refresh Conversations** to import new interactions. For exports and custom folders, use **Choose Folder** in the source picker, or **Full Import** to scan several folders for mixed transcripts and text files. Use an exported transcript for conversations available only in a web account.
+bymyself.ai checks standard source locations after you open your vault. This check finds paths and leaves conversation and document contents unread until you approve an import. Suggested folders include local Documents and Desktop. Select a connected AI source and choose **Refresh Conversations** to import new interactions. For exports and custom folders, use **Choose Folder** in the source picker, or **Full Import** to scan several folders for mixed transcripts and text files. Use an exported transcript for conversations available only in a web account.
 
 | Source | Standard local conversation location on macOS |
 | --- | --- |
@@ -79,7 +79,7 @@ Use **Pause**, **Resume**, or **Stop** to control a run. Use **Classify new reco
 
 ## Projects
 
-In **Projects**, choose the conversations you want to include. Each decision applies to the whole conversation. The project pane shows saved matches and stores your decisions in the encrypted vault.
+Create a project in **Projects**. When you find a useful message in **Library**, choose **Add to project** to include the whole conversation. Open the project to review or remove its conversations. Save the encrypted vault to keep your changes in the portable and Ubuntu editions.
 
 ## Privacy
 

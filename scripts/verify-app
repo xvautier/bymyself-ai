@@ -20,7 +20,12 @@ codesign --display --entitlements - --xml "$app" > "$verification/app.plist"
 if [[ -d "$release_check" ]]; then
     codesign --display --entitlements - --xml "$release_check" > "$verification/release-check.plist"
 fi
-core_resources="$app/Contents/Resources/BYMYSELF_BYMYSELFCore.bundle/Contents/Resources"
+core_resources="$app/Contents/Resources/BYMYSELF_BYMYSELFCore.bundle"
+# SwiftPM emits a flat resource bundle for single-architecture builds and
+# a macOS-style bundle when the universal build uses Xcode's build system.
+if [[ -d "$core_resources/Contents" ]]; then
+    core_resources="$core_resources/Contents/Resources"
+fi
 for resource in Vault.html LocalTagger.json InferenceMap.html; do
     test -r "$core_resources/$resource"
 done

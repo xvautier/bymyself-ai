@@ -19,6 +19,8 @@ Use the [STLs for revision v0.1.0](../stl/v0.1.0/). All are millimetres and face
 
 Check every sliced layer for features lost to line width or failed bridges. Allow time for cooling before removing large flat parts from the bed. [Prusa material guide](https://help.prusa3d.com/filament-material-guide) · [PETG](https://help.prusa3d.com/article/petg_2059) · [ASA](https://www.prusa3d.com/product/prusament-asa-filament/)
 
+Bambu Studio 2.9.1.70 sliced all five supplied meshes on a Bambu Lab A1 0.4 mm profile with generic PETG, textured PEI, 0.20 mm layers, four perimeters, five top and bottom layers, 25% gyroid, and supports off. All five had toolpaths within the build area. Estimated material is 510 g and printing time is about 19 hours 11 minutes for one of each part and four brackets, before failed-print allowance. These are slicer estimates based on slicing one copy of each STL independently. First-article printing and fit are still required.
+
 ## First-article fit
 
 1. Measure the unplugged Spark with calipers. Record maximum width, depth and height including feet; mark the rear face, feet, intake and exhaust; verify connector projection using the actual supplied USB-C power plug. Compare to the [source dimensions](../cad/parameters-v0.1.0.json). Keep a photo and the device revision in the local build record. Stop if the module exceeds the modeled envelope, the original feet cannot land flat, or shell contact differs from the plan. Revise the CAD and re-export instead of forcing a fit.

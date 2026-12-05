@@ -151,16 +151,16 @@ def build():
     parts = {
         "base": (base, base, dark, "Bench base"),
         "side-bracket": (bracket, bracket, dark, "Fit check side bracket"),
-        "shroud": (shroud, moved(shroud, z=base_height), light, "Lift-off shroud · UNPOWERED ONLY"),
+        "shroud": (shroud, moved(shroud, z=base_height), light, "Lift-off shroud - UNPOWERED ONLY"),
         "lid": (bed_orientation(lid, upside_down=True), moved(lid, z=base_height + height - lip_depth),
-                light, "Vented lift-off lid · UNPOWERED ONLY"),
+                light, "Vented lift-off lid - UNPOWERED ONLY"),
         "badge": (badge, upright_badge(badge, -depth / 2, base_height + 31.5), dark, "Decorative front badge"),
     }
 
     doc = App.newDocument("Bymyself_One_v0_1_0")
-    doc.Label = "Bymyself One v0.1.0 · unpowered fit assembly"
+    doc.Label = "Bymyself One v0.1.0 - unpowered fit assembly"
     assembly = doc.addObject("App::Part", "FitAssembly")
-    assembly.Label = "Unpowered concept assembly · remove shroud and brackets for operation"
+    assembly.Label = "Unpowered concept assembly - remove shroud and brackets for operation"
     components = []
     for key, (_, shape, color, label) in parts.items():
         if key != "side-bracket":
@@ -168,7 +168,7 @@ def build():
     for i, (x, y) in enumerate(bracket_centers, 1):
         components.append(feature(doc, assembly, f"Bracket{i}", f"Fit check side bracket {i}",
                                   moved(bracket, x, y, base_height), dark))
-    components.append(feature(doc, assembly, "SparkEnvelope", "DGX Spark nominal envelope · reference only",
+    components.append(feature(doc, assembly, "SparkEnvelope", "DGX Spark nominal envelope - reference only",
                               spark, gray, 35))
     doc.recompute()
 

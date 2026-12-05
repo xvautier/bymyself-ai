@@ -1,7 +1,7 @@
 ISO-10303-21;
 HEADER;
 FILE_DESCRIPTION(('FreeCAD Model'),'2;1');
-FILE_NAME('Open CASCADE Shape Model','2026-12-05T00:27:45',('Author'),(
+FILE_NAME('Open CASCADE Shape Model','2026-12-05T00:29:53',('Author'),(
     ''),'Open CASCADE STEP processor 7.9','FreeCAD','Unknown');
 FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));
 ENDSEC;
@@ -15,10 +15,9 @@ DATA;
 #5 = PRODUCT_DEFINITION('design','',#6,#9);
 #6 = PRODUCT_DEFINITION_FORMATION('','',#7);
 #7 = PRODUCT(
-'Unpowered concept assembly · remove shroud and brackets for operation'
-  ,
-'Unpowered concept assembly · remove shroud and brackets for operation'
-  ,'',(#8));
+'Unpowered concept assembly - remove shroud and brackets for operation',
+'Unpowered concept assembly - remove shroud and brackets for operation',
+  '',(#8));
 #8 = PRODUCT_CONTEXT('',#2,'mechanical');
 #9 = PRODUCT_DEFINITION_CONTEXT('part definition',#2,'design');
 #10 = SHAPE_REPRESENTATION('',(#11,#15,#19,#23,#27,#31,#35,#39,#43,#47),
@@ -1069,8 +1068,8 @@ SHAPE_REPRESENTATION_RELATIONSHIP() );
 #1039 = PRODUCT_DEFINITION_SHAPE('','',#1040);
 #1040 = PRODUCT_DEFINITION('design','',#1041,#1044);
 #1041 = PRODUCT_DEFINITION_FORMATION('','',#1042);
-#1042 = PRODUCT('Lift-off shroud · UNPOWERED ONLY',
-  'Lift-off shroud · UNPOWERED ONLY','',(#1043));
+#1042 = PRODUCT('Lift-off shroud - UNPOWERED ONLY',
+  'Lift-off shroud - UNPOWERED ONLY','',(#1043));
 #1043 = PRODUCT_CONTEXT('',#2,'mechanical');
 #1044 = PRODUCT_DEFINITION_CONTEXT('part definition',#2,'design');
 #1045 = ADVANCED_BREP_SHAPE_REPRESENTATION('',(#11,#1046),#9992);
@@ -10076,14 +10075,14 @@ SHAPE_REPRESENTATION_RELATIONSHIP() );
 #10000 = PRODUCT_DEFINITION_SHAPE('Placement','Placement of an item',
   #10001);
 #10001 = NEXT_ASSEMBLY_USAGE_OCCURRENCE('2',
-  'Lift-off shroud · UNPOWERED ONLY','',#5,#1040,$);
+  'Lift-off shroud - UNPOWERED ONLY','',#5,#1040,$);
 #10002 = PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#1042));
 #10003 = SHAPE_DEFINITION_REPRESENTATION(#10004,#10010);
 #10004 = PRODUCT_DEFINITION_SHAPE('','',#10005);
 #10005 = PRODUCT_DEFINITION('design','',#10006,#10009);
 #10006 = PRODUCT_DEFINITION_FORMATION('','',#10007);
-#10007 = PRODUCT('Vented lift-off lid · UNPOWERED ONLY',
-  'Vented lift-off lid · UNPOWERED ONLY','',(#10008));
+#10007 = PRODUCT('Vented lift-off lid - UNPOWERED ONLY',
+  'Vented lift-off lid - UNPOWERED ONLY','',(#10008));
 #10008 = PRODUCT_CONTEXT('',#2,'mechanical');
 #10009 = PRODUCT_DEFINITION_CONTEXT('part definition',#2,'design');
 #10010 = ADVANCED_BREP_SHAPE_REPRESENTATION('',(#11,#10011),#19709);
@@ -19912,7 +19911,7 @@ SHAPE_REPRESENTATION_RELATIONSHIP() );
 #19717 = PRODUCT_DEFINITION_SHAPE('Placement','Placement of an item',
   #19718);
 #19718 = NEXT_ASSEMBLY_USAGE_OCCURRENCE('3',
-  'Vented lift-off lid · UNPOWERED ONLY','',#5,#10005,$);
+  'Vented lift-off lid - UNPOWERED ONLY','',#5,#10005,$);
 #19719 = PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#10007));
 #19720 = SHAPE_DEFINITION_REPRESENTATION(#19721,#19727);
 #19721 = PRODUCT_DEFINITION_SHAPE('','',#19722);
@@ -21840,8 +21839,8 @@ SHAPE_REPRESENTATION_RELATIONSHIP() );
 #21578 = PRODUCT_DEFINITION_SHAPE('','',#21579);
 #21579 = PRODUCT_DEFINITION('design','',#21580,#21583);
 #21580 = PRODUCT_DEFINITION_FORMATION('','',#21581);
-#21581 = PRODUCT('DGX Spark nominal envelope · reference only',
-  'DGX Spark nominal envelope · reference only','',(#21582));
+#21581 = PRODUCT('DGX Spark nominal envelope - reference only',
+  'DGX Spark nominal envelope - reference only','',(#21582));
 #21582 = PRODUCT_CONTEXT('',#2,'mechanical');
 #21583 = PRODUCT_DEFINITION_CONTEXT('part definition',#2,'design');
 #21584 = ADVANCED_BREP_SHAPE_REPRESENTATION('',(#11,#21585),#21735);
@@ -22013,7 +22012,7 @@ SHAPE_REPRESENTATION_RELATIONSHIP() );
 #21743 = PRODUCT_DEFINITION_SHAPE('Placement','Placement of an item',
   #21744);
 #21744 = NEXT_ASSEMBLY_USAGE_OCCURRENCE('9',
-  'DGX Spark nominal envelope · reference only','',#5,#21579,$);
+  'DGX Spark nominal envelope - reference only','',#5,#21579,$);
 #21745 = PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#21581));
 ENDSEC;
 END-ISO-10303-21;

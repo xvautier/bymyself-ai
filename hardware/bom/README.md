@@ -19,7 +19,7 @@ Figures are internal planning estimates in Canadian dollars as of December 5, 20
 | Wall energy meter, probe thermometer, sound meter | 1 each | Use a local mains-rated meter and known/calibrated probes. Borrow for the first comparison if possible. | 0 if borrowed |
 | Tamper-evident seals and archival envelope | As needed | Serial-numbered seal, durable media envelope, and printed matching edition/receipt. Trial material only. Compare tracked sealed-mail rates for commercial rollout. | 5–15 trial allowance |
 
-At the Canadian price baseline, new bench parts and trial consumables are approximately **CAD 10,866–10,987 before tax, shipping, labour and unowned test equipment**. This includes full spools and media. The CAD check gives solid part volumes, whereas slicer volume with infill, brims and failed-print accounting will determine actual filament usage. Pay by documented supplier order only after founder approval.
+At the Canadian price baseline, new bench parts and trial consumables are approximately **CAD 10,866–10,987 before tax, shipping, labour and unowned test equipment**. This includes full spools and media. The [slicer check](../assembly/README.md#print-the-parts) estimates 510 g of PETG and about 19 hours 11 minutes for one mechanical set. Pay by documented supplier order only after founder approval.
 
 ## Manufacturing and ownership cost inputs
 

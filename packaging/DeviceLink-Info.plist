@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>bymyself-devices</string>
+    <key>CFBundleIdentifier</key>
+    <string>ai.bymyself.devices</string>
+    <key>CFBundleIconFile</key>
+    <string>bymyself</string>
+    <key>CFBundleDisplayName</key>
+    <string>Bymyself Devices</string>
+    <key>CFBundleName</key>
+    <string>Bymyself Devices</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Find Bymyself appliances you can pair with on your local network.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_bymyself._tcp</string>
+    </array>
+</dict>
+</plist>

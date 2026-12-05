@@ -5,3 +5,4 @@
 /.DS_Store
 *.xcuserstate
 /server/__pycache__/
+/device/__pycache__/

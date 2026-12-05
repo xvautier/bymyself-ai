@@ -13,12 +13,16 @@ if [[ $# -gt 1 || ${1:-} == --* ]]; then
 fi
 app=${1:-dist/bymyself.ai.app}
 release_check="$app/Contents/XPCServices/ReleaseCheck.xpc"
+device_link="$app/Contents/Helpers/Bymyself Devices.app"
 codesign --verify --strict --deep "$app"
 verification=$(mktemp -d)
 trap 'rm -rf "$verification"' EXIT
 codesign --display --entitlements - --xml "$app" > "$verification/app.plist"
 if [[ -d "$release_check" ]]; then
     codesign --display --entitlements - --xml "$release_check" > "$verification/release-check.plist"
+fi
+if [[ -d "$device_link" ]]; then
+    codesign --display --entitlements - --xml "$device_link" > "$verification/device-link.plist"
 fi
 core_resources="$app/Contents/Resources/BYMYSELF_BYMYSELFCore.bundle"
 # SwiftPM emits a flat resource bundle for single-architecture builds and
@@ -29,15 +33,15 @@ fi
 for resource in Vault.html LocalTagger.json InferenceMap.html; do
     test -r "$core_resources/$resource"
 done
-python3 - "$verification" "$app" "$release_check" "$allow_legacy" <<'PY'
+python3 - "$verification" "$app" "$release_check" "$device_link" "$allow_legacy" <<'PY'
 from pathlib import Path
 import plistlib
 import re
 import subprocess
 import sys
 
-verification, app, release_check = map(Path, sys.argv[1:4])
-allow_legacy = sys.argv[4] == "true"
+verification, app, release_check, device_link = map(Path, sys.argv[1:5])
+allow_legacy = sys.argv[5] == "true"
 
 def load_plist(path):
     with path.open("rb") as file:
@@ -88,6 +92,45 @@ if donation and not (allow_legacy and (legacy or version == "0.4.0")):
 if donation and not re.fullmatch(r"https://(?:(?:www\.)?buymeacoffee\.com|ko-fi\.com)/[A-Za-z0-9_-]+/?", donation):
     raise SystemExit("Unexpected donation URL.")
 
+def architectures(executable):
+    return set(subprocess.check_output(["lipo", "-archs", executable], text=True).split())
+
+helpers = set(device_link.parent.iterdir()) if device_link.parent.exists() else set()
+requires_device_link = (
+    isinstance(version, str) and len(version) <= 32
+    and re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", version)
+    and tuple(map(int, version.split("."))) >= (0, 8, 0)
+)
+if requires_device_link:
+    if helpers != {device_link} or device_link.is_symlink() or not device_link.is_dir():
+        raise SystemExit("Expected the bundled Bymyself Devices app.")
+    if release_check.parent.exists():
+        raise SystemExit("Unexpected XPC services alongside Bymyself Devices.")
+    device_config = load_plist(device_link / "Contents/Info.plist")
+    if (
+        device_config.get("CFBundleIdentifier") != "ai.bymyself.devices"
+        or device_config.get("CFBundleExecutable") != "bymyself-devices"
+        or device_config.get("CFBundlePackageType") != "APPL"
+        or device_config.get("CFBundleShortVersionString") != version
+        or device_config.get("CFBundleVersion") != config["CFBundleVersion"]
+        or device_config.get("NSBonjourServices") != ["_bymyself._tcp"]
+        or not device_config.get("NSLocalNetworkUsageDescription")
+    ):
+        raise SystemExit("Unexpected Bymyself Devices identity or Bonjour configuration.")
+    if load_plist(verification / "device-link.plist") != {
+        "com.apple.security.app-sandbox": True,
+        "com.apple.security.network.client": True,
+    }:
+        raise SystemExit("Unexpected Bymyself Devices entitlements.")
+    if architectures(app / "Contents/MacOS" / config["CFBundleExecutable"]) != architectures(
+        device_link / "Contents/MacOS" / device_config["CFBundleExecutable"]
+    ):
+        raise SystemExit("Bymyself Devices must support the vault app’s architectures.")
+    print("Verified the vault has no network entitlement and only the separate Bymyself Devices app has outbound access.")
+    sys.exit(0)
+if helpers:
+    raise SystemExit("Unexpected app helpers in a release that predates Bymyself Devices.")
+
 xpc_services = set(release_check.parent.iterdir()) if release_check.parent.exists() else set()
 if not xpc_services:
     print("Verified the signed app sandbox has no network entitlement and the app contains no XPC services.")
@@ -109,9 +152,6 @@ if (
     or service_config.get("XPCService") != {"ServiceType": "Application"}
 ):
     raise SystemExit("Unexpected release-check service identity or configuration.")
-
-def architectures(executable):
-    return set(subprocess.check_output(["lipo", "-archs", executable], text=True).split())
 
 if architectures(app / "Contents/MacOS" / config["CFBundleExecutable"]) != architectures(
     release_check / "Contents/MacOS" / service_config["CFBundleExecutable"]

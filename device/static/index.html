@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f2ec">
+  <meta name="referrer" content="no-referrer">
+  <title>Bymyself Device</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/png" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/styles.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="container masthead-row">
+      <div class="brand">
+        <img src="/icon-192.png" width="34" height="34" alt="">
+        <span>bymyself<span class="brand-accent">.</span></span>
+      </div>
+      <p id="connection" class="connection" role="status">Local device</p>
+    </div>
+  </header>
+  <main id="main" class="container layout" tabindex="-1">
+    <div class="overview">
+      <p id="profile" class="profile">Shared device</p>
+      <h1 id="device-name">Bymyself One</h1>
+      <p id="device-summary">Connect to your appliance to use it from this device.</p>
+    </div>
+    <div class="workspace">
+      <noscript>
+        <p class="panel">Enable JavaScript to pair this device and use Bymyself One.</p>
+      </noscript>
+      <section id="connection-panel" class="panel" aria-labelledby="connection-title" hidden>
+        <h2 id="connection-title">Connect to Bymyself</h2>
+        <p id="connection-help">Connect only to the appliance’s dedicated offline network.</p>
+        <button id="retry" class="secondary" type="button">Try again</button>
+      </section>
+      <section id="pair-panel" class="panel" aria-labelledby="pair-title" hidden>
+        <h2 id="pair-title" tabindex="-1">Add a device</h2>
+        <p>Connect only to the dedicated offline home network, then enter the appliance owner’s invitation code.</p>
+        <form id="pair-form" class="form">
+          <label for="code">Pairing code</label>
+          <input id="code" name="code" type="text" autocomplete="off" autocapitalize="off"
+                 spellcheck="false" maxlength="64" required>
+          <button id="pair" class="primary" type="submit">Pair device</button>
+        </form>
+        <p id="pair-status" class="form-status" role="status" aria-atomic="true"></p>
+      </section>
+      <section id="ask-panel" class="panel" aria-labelledby="ask-title" hidden>
+        <div class="panel-heading">
+          <h2 id="ask-title" tabindex="-1">Ask Bymyself</h2>
+          <div class="workspace-actions">
+            <button id="new-conversation" class="secondary" type="button" disabled>New conversation</button>
+            <button id="logout" class="secondary" type="button">Disconnect</button>
+          </div>
+        </div>
+        <p id="member" class="member" hidden></p>
+        <p>Your conversation runs on the appliance over the dedicated offline home network. This app clears it when you leave.</p>
+        <ol id="thread" class="thread" role="list" aria-label="Conversation" hidden></ol>
+        <form id="ask-form" class="form">
+          <label for="prompt">Your prompt</label>
+          <textarea id="prompt" name="prompt" rows="5" autocomplete="off" maxlength="4000" required></textarea>
+          <button id="ask" class="primary" type="submit">Ask device</button>
+        </form>
+        <p id="ask-status" class="form-status" role="status" aria-atomic="true"></p>
+      </section>
+      <details id="install-guide" class="install">
+        <summary>Install on this device</summary>
+        <div class="install-content">
+          <p>Add the app from your browser while connected only to this appliance’s dedicated offline network.</p>
+          <button id="install" class="secondary" type="button" hidden>Install app</button>
+          <dl>
+            <div>
+              <dt>iPhone</dt>
+              <dd>In Safari, choose Share, then Add to Home Screen. Turn on Open as Web App if shown.</dd>
+            </div>
+            <div>
+              <dt>Android</dt>
+              <dd>In Chrome, choose Install app or Add to Home screen in the browser menu.</dd>
+            </div>
+            <div>
+              <dt>Mac or PC</dt>
+              <dd>Use the install option in Chrome or Edge. On a Mac, you can also use Add to Dock in Safari.</dd>
+            </div>
+          </dl>
+        </div>
+      </details>
+    </div>
+  </main>
+</body>
+</html>

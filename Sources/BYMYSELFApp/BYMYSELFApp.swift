@@ -14,7 +14,36 @@ struct BYMYSELFApp: App {
                 .onAppear { delegate.dataset = dataset }
         }
         .defaultSize(width: 1040, height: 680)
-        .commands { CommandGroup(replacing: .newItem) {} }
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("Add a Device…", action: DeviceLink.open)
+            }
+        }
+    }
+}
+
+@MainActor
+private enum DeviceLink {
+    static func open() {
+        let url = Bundle.main.bundleURL.appending(path: "Contents/Helpers/Bymyself Devices.app")
+        guard Bundle(url: url)?.bundleIdentifier == "ai.bymyself.devices" else {
+            presentError("Install a build that includes Bymyself Devices, then try again.")
+            return
+        }
+        Task {
+            do {
+                _ = try await NSWorkspace.shared.openApplication(at: url, configuration: .init())
+            } catch {
+                presentError(error.localizedDescription)
+            }
+        }
+    }
+
+    private static func presentError(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = "Couldn’t open Bymyself Devices"
+        alert.informativeText = message
+        alert.runModal()
     }
 }
 
@@ -127,6 +156,8 @@ private struct DatasetWindow: View {
                 .accessibilityLabel("bymyself.ai")
             }
             Spacer()
+            Button("Add a Device…", systemImage: "plus.rectangle.on.rectangle", action: DeviceLink.open)
+                .help("Open Bymyself Devices to find and pair an appliance on your local network")
             Button {
                 manuallyCovered.toggle()
             } label: {

@@ -170,6 +170,22 @@ RELEASE_070_PUBLIC_SOURCE = RELEASE_060_PUBLIC_SOURCE | {
 
 RELEASE_071_PUBLIC_SOURCE = RELEASE_070_PUBLIC_SOURCE | {"docs/releases/0.7.1.json"}
 PUBLIC_SOURCE = RELEASE_071_PUBLIC_SOURCE | {
+    "Sources/BYMYSELFDeviceLink/DeviceAddress.swift",
+    "Sources/BYMYSELFDeviceLink/DeviceLinkApp.swift",
+    "Tests/BYMYSELFDeviceLinkTests/DeviceAddressTests.swift",
+    "device/README.md",
+    "device/__init__.py",
+    "device/__main__.py",
+    "device/static/app.js",
+    "device/static/icon-192.png",
+    "device/static/icon-512.png",
+    "device/static/index.html",
+    "device/static/manifest.webmanifest",
+    "device/static/styles.css",
+    "device/test_device.py",
+    "docs/bymyself-os.md",
+    "packaging/DeviceLink-Info.plist",
+    "packaging/DeviceLink.entitlements",
     "site/concept-one.webp",
     "site/concept-living.webp",
     "site/concept-service.webp",

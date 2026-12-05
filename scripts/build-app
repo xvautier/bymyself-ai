@@ -30,18 +30,28 @@ trap 'rm -rf "$stage"' EXIT
 bundle=bymyself.ai.app
 archive=bymyself.ai-macOS.zip
 app="$stage/$bundle"
+device_link="$app/Contents/Helpers/Bymyself Devices.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+mkdir -p "$device_link/Contents/MacOS" "$device_link/Contents/Resources"
 install -m 755 "$bin/BYMYSELF" "$app/Contents/MacOS/bymyself"
 install -m 644 packaging/Info.plist "$app/Contents/Info.plist"
 install -m 644 packaging/BYMYSELF.icns "$app/Contents/Resources/bymyself.icns"
 install -m 644 LICENSE "$app/Contents/Resources/LICENSE"
 ditto "$bin/BYMYSELF_BYMYSELFCore.bundle" "$app/Contents/Resources/BYMYSELF_BYMYSELFCore.bundle"
+install -m 755 "$bin/BYMYSELFDeviceLink" "$device_link/Contents/MacOS/bymyself-devices"
+install -m 644 packaging/DeviceLink-Info.plist "$device_link/Contents/Info.plist"
+install -m 644 packaging/BYMYSELF.icns "$device_link/Contents/Resources/bymyself.icns"
+for key in CFBundleShortVersionString CFBundleVersion; do
+    value=$(plutil -extract "$key" raw -o - "$app/Contents/Info.plist")
+    plutil -insert "$key" -string "$value" "$device_link/Contents/Info.plist"
+done
 signing=(--force --sign "$identity")
 if [[ "$identity" == "-" ]]; then
     signing+=(--timestamp=none)
 else
     signing+=(--options runtime --timestamp)
 fi
+codesign "${signing[@]}" --entitlements packaging/DeviceLink.entitlements "$device_link"
 codesign "${signing[@]}" --entitlements packaging/BYMYSELF.entitlements "$app"
 codesign --verify --strict --deep "$app"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$stage/$archive"

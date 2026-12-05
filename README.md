@@ -1,6 +1,6 @@
 # Bymyself — Own your intelligence
 
-Bymyself is building personal intelligence that individuals can own. People should be able to run AI on hardware they control, retain their work and models, and keep using what they bought independently of a vendor account or subscription.
+Bymyself is building personal intelligence for households first. A family can own one appliance and share its computing power while each member retains control of their work. The same home-owned appliance can support an individual’s private work from home.
 
 | Product | Where it stands |
 | --- | --- |
@@ -10,16 +10,20 @@ Bymyself is building personal intelligence that individuals can own. People shou
 
 ## Company principles
 
-- Build for individuals first. Start with commercially available computers and design the enclosure to be opened, repaired, and adapted as the platform evolves.
+- Build for households first. Give each person their own account and private work, with explicit family sharing. Professional workspaces and personal memory have separate access policies. Start with commercially available hardware that can be opened, repaired, and adapted.
 - Offer outright purchase and rental as separate options. Buying an appliance carries zero mandatory recurring fees for continued use. Owners keep perpetual usage rights for legitimately acquired versions, with no online license validation or remote activation. [Commercial model](docs/commercial-model.md)
 - Include two years of physical software and model updates with each hardware purchase. The customer receives sealed media and keeps it. The appliance verifies signatures and installs locally. An optional technician visit follows the same offline procedure with the customer present. The customer retains a Privacy Passport with the unit’s configuration, maintenance record, software versions, and verification results.
-- Build One for use without internet, telemetry, cloud fallback, or remote maintenance. The flagship also stays disconnected from local networks. Customers decide what leaves the device. Bymyself does not sell customer data. A future connected product would have its own documented network and privacy profile.
+- Build One for use without internet, telemetry, cloud fallback, or remote maintenance. Standalone operation keeps the appliance physically disconnected. Optional device sharing requires a dedicated offline network with physically disconnected uplinks and clients connected only to that network. Qualify the whole deployed network and its endpoints before making an air-gap claim. [Offline security](hardware/security/README.md)
 - Keep Bymyself OS source available for individuals to download, inspect, modify, and run on their own hardware free of charge. Invite community and manufacturer contributions. Plan a paid license for commercial redistribution, OEM integration, and competing appliance offerings. The proposed terms require founder approval, a rights audit, and legal review before adoption. [Licensing proposal](docs/licensing-proposal.md)
 - Publish evidence before commercial claims. Start with a founder-operated prototype, evaluate repeatable workloads and recovery, then qualify manufacturing and service before accepting purchase or rental payments. The public site is the place to explore the product and express interest. [Bymyself website](https://bymyself.ai/)
 
 ## Use the current Bymyself vault
 
 Choose **Explore sample dataset** on the opening screen to try it. Search for **watering**, choose a message, and use **Open conversation** to read the community garden’s plan. The sample uses fictional messages and needs no passphrase or imported files.
+
+## Shared appliance preview
+
+The preview lets the appliance owner invite named members using one-time codes and revoke browser sessions. The development Mac app can open a separate device companion through **Add a Device**. A browser on iPhone, Android, Mac, or PC can also open the appliance’s trusted HTTPS address and install the web app where supported. Client conversations are temporary, and the preview accepts one local model request at a time. Private member memory and document stores, family shares, professional workspaces, parental controls, and background agents have separate validation gates. [Set up a preview appliance](device/README.md) · [Household roadmap](docs/bymyself-os.md#household-accounts-and-workspaces)
 
 ## Self-hosted Server edition
 
@@ -106,7 +110,7 @@ If you used the app under its previous name, open bymyself.ai and use your exist
 
 The signed macOS vault process uses the App Sandbox without incoming or outgoing network entitlements. It has read-only access to the standard conversation directories above and imports their contents when you run an import or refresh. It has no accounts, analytics, background imports, or cloud storage.
 
-The current desktop vault no longer makes update requests or offers donation handoffs or online release links. Visit the public website yourself to check for a release. The native macOS build ships without a network helper. The Linux launcher applies a kernel socket filter before starting Electron. Windows desktop distribution is paused pending a verified OS network boundary. Opening an HTML vault uses your browser and its permissions. [Privacy evidence](https://bymyself.ai/trust) · [App threat model](docs/threat-model.md)
+The published 0.7.1 desktop vault makes no update requests and offers no donation handoffs or online release links. Visit the public website yourself to check for a release. The development Mac build offers an explicit handoff to a separate device companion. The vault process retains its independent App Sandbox network restrictions and keeps its data local. The Linux launcher applies a kernel socket filter before starting Electron. Windows desktop vault distribution is paused pending a verified OS network boundary. Opening an HTML vault uses your browser and its permissions. [Privacy evidence](https://bymyself.ai/trust) · [App threat model](docs/threat-model.md)
 
 **Shift–Command–P** covers private content before sharing your screen. The automatic cover is on by default and reacts to detected display mirroring or app focus loss while your vault is open. Some macOS capture tools can still capture an uncovered window. The HTML reader locks when the browser reports that its page is hidden. Review [Apple’s window-sharing limitation](https://developer.apple.com/documentation/appkit/nswindow/sharingtype-swift.enum/none).
 

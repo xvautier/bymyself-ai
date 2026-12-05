@@ -4,6 +4,8 @@ The current production target is the `coompose-web` VM in `coompose-xv-prod`, zo
 
 Each release captures the previous static image and its live homepage checksum for rollback. The [domain cutover procedure](domain-cutover.md) covers the new canonical hostname and the redirects from the former domain.
 
+Use the [commercial website rollout](commercial-rollout.md) for the Bymyself One website. It preserves the published 0.7.1 archive, checks commercial email readiness, and automates public verification and recovery.
+
 ## Verify prerequisites
 
 Use Bash and an authorized GCP account with VM discovery, IAP SSH, file upload, and passwordless sudo for the rollout commands. The VM needs Docker with Compose wait support, Bash, curl, GNU coreutils, Python 3, and flock. The existing Caddy and app must be healthy, and host loopback port 13000 must be available for the candidate. The only image prerequisite is `caddy:2-alpine`, already used by the TLS service.
@@ -41,7 +43,7 @@ work=$(mktemp -d)
 archive="$work/$release.tar.gz"
 files=(.dockerignore Dockerfile Caddyfile Caddyfile.site compose.yaml
        scripts/deploy-site.sh infra/edge/Caddyfile.legacy site/index.html site/trust.html site/styles.css site/icon.png
-       site/app.js site/releases.json)
+       site/app.js site/releases.json site/concept-one.webp site/concept-living.webp site/concept-service.webp)
 context="$work/context"
 mkdir -p "$context/site/source"
 COPYFILE_DISABLE=1 tar -cf - "${files[@]}" | (cd "$context" && tar -xf -)
@@ -81,6 +83,7 @@ Expect a healthy upstream serving the exact staged files and the same Caddy inst
 
 ```bash
 for file in index.html trust.html styles.css icon.png app.js releases.json \
+  concept-one.webp concept-living.webp concept-service.webp \
   source/BYMYSELF.ai-source.zip source/BYMYSELF.ai-source.zip.sha256; do
   asset_path=$file
   if [[ "$file" == index.html ]]; then asset_path=; elif [[ "$file" == trust.html ]]; then asset_path=trust; fi

@@ -18,7 +18,6 @@
   const revisions = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
   const checksum = /^[a-f0-9]{64}$/;
 
-  const siteOverview = document.getElementById("site-overview");
   const siteTabs = document.getElementById("site-tabs");
   const tabs = [...siteTabs.querySelectorAll('[role="tab"]')].map(tab => ({
     name: tab.hash.slice(1),
@@ -310,7 +309,6 @@
   }
 
   function showPanel(name) {
-    siteOverview.hidden = name !== "download";
     for (const { name: tabName, tab, panel } of tabs) {
       const active = tabName === name;
       tab.setAttribute("aria-selected", String(active));
@@ -326,7 +324,7 @@
     if (bounds.top < 0 || bounds.bottom > window.innerHeight) target.scrollIntoView({ block: "center" });
   }
 
-  function routeSite() {
+  function routeSite({ scrollToSection = true } = {}) {
     const fragment = location.hash;
     const platformRoute = /^#download-(macos|windows|linux)-([\d.]+)$/.exec(fragment);
     const versionRoute = /^#review-([\d.]+)$/.exec(fragment);
@@ -359,18 +357,27 @@
       setLinkDestination(archivedNotes, exactReview?.releaseNotes.href);
     }
     showPanel(tab);
-    if (shownFragment !== fragment) {
-      if (fragment === "#sample") focusInPanel(sampleSearch);
-      else window.scrollTo(0, 0);
-      shownFragment = fragment;
-    }
-    if (exactReview) {
+    if (shownFragment === fragment) return;
+    shownFragment = fragment;
+    if (!scrollToSection) return;
+
+    if (requestedVersion) {
       focusInPanel(reviewTitle);
+      return;
     }
+
+    if (fragment === "#sample") {
+      focusInPanel(sampleSearch);
+      return;
+    }
+
     const detail = document.getElementById(fragment.slice(1));
-    if (detail?.tagName === "DETAILS" && (activePanel.contains(detail) || (!siteOverview.hidden && siteOverview.contains(detail)))) {
+    if (!detail || !activePanel.contains(detail)) return;
+    if (detail.tagName === "DETAILS") {
       detail.open = true;
       focusInPanel(detail.querySelector("summary"));
+    } else {
+      detail.scrollIntoView();
     }
   }
 
@@ -474,6 +481,7 @@
     }
     platformList.hidden = downloads.size === 0;
     platformFallback.hidden = downloads.size > 0;
+    if (location.hash !== "#os-choices") osChoices.open = false;
     const detected = detectDesktopOS(navigator);
     const recommendation = downloads.get(detected);
     if (recommendation) {
@@ -484,13 +492,11 @@
       if (detected === "windows") {
         downloadNote.textContent = "Windows downloads are paused while OS network isolation is verified.";
         osChoiceLabel.textContent = "View desktop platforms";
-        osChoices.open = false;
       } else {
         downloadNote.textContent = detected
           ? "There is no verified download for this platform in the current release."
           : "Desktop downloads are available for Apple Silicon Macs and Ubuntu 24.04 x64.";
         osChoiceLabel.textContent = "Choose a desktop download";
-        osChoices.open = false;
       }
     }
     routeSite();
@@ -557,7 +563,7 @@
   function activateTab(tab) {
     if (location.hash !== tab.hash) {
       history.pushState(history.state, "", tab.hash);
-      routeSite();
+      routeSite({ scrollToSection: false });
     }
     tab.focus({ preventScroll: true });
   }
@@ -585,11 +591,6 @@
     }
     event.preventDefault();
     activateTab(tabs[next].tab);
-  });
-
-  document.querySelector(".skip-link")?.addEventListener("click", event => {
-    event.preventDefault();
-    activePanel.focus({ preventScroll: true });
   });
 
   copyButton.hidden = false;

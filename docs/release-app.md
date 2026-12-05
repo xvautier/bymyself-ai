@@ -62,7 +62,7 @@ ditto -c -k --sequesterRsrc --keepParent dist/bymyself.ai.app "$release_dir/bymy
 shasum -a 256 "$release_dir/bymyself.ai-macOS.zip"
 ```
 
-Run the acceptance checks above with the stapled build. Publish the tested ZIP and matching MIT-licensed source revision at the approved location. Download the ZIP through that public location on a clean Mac, compare the SHA-256, and confirm that Gatekeeper permits the app to launch. If public verification fails, remove the affected download and restore the last verified release before retrying.
+Run the acceptance checks above with the stapled build. Publish the tested ZIP, matching source revision, and applicable license and dependency notices at the approved location. The current vault releases use MIT terms. Download the ZIP through that public location on a clean Mac, compare the SHA-256, and confirm that Gatekeeper permits the app to launch. If public verification fails, remove the affected download and restore the last verified release before retrying.
 
 ## Verify the privacy claim
 

@@ -35,6 +35,9 @@ STATIC = {
     "/icon.png": REPO / "site/icon.png",
     "/app.js": REPO / "site/app.js",
     "/releases.json": REPO / "site/releases.json",
+    "/concept-one.webp": REPO / "site/concept-one.webp",
+    "/concept-living.webp": REPO / "site/concept-living.webp",
+    "/concept-service.webp": REPO / "site/concept-service.webp",
     "/health.txt": CONFIG / "health.txt",
     "/404.html": CONFIG / "404.html",
 }
@@ -194,7 +197,7 @@ def verify(base_url, files, csp):
                 return error.code, error.headers, error.read()
 
     content_type = {
-        ".html": {"text/html"}, ".css": {"text/css"}, ".png": {"image/png"},
+        ".html": {"text/html"}, ".css": {"text/css"}, ".png": {"image/png"}, ".webp": {"image/webp"},
         ".js": {"text/javascript", "application/javascript"}, ".json": {"application/json"},
         ".txt": {"text/plain"}, ".sha256": {"text/plain"}, ".zip": {"application/zip", "application/octet-stream"},
     }
@@ -273,9 +276,12 @@ def stage(args, site, config, csp):
 def load_receipt(path):
     receipt = json.loads(checked_file(path))
     required = set(STATIC) | {SOURCE_ROUTE, SOURCE_CHECKSUM_ROUTE}
+    concept_routes = {name for name in STATIC if name.endswith(".webp")}
     for name, checksum in receipt["files"].items():
         if (name not in required and not RELEASE_ROUTE.fullmatch(name)) or not SHA256.fullmatch(checksum):
             raise ValueError("Invalid route or checksum in candidate receipt.")
+    if not concept_routes.intersection(receipt["files"]):
+        required -= concept_routes
     if not required <= receipt["files"].keys():
         raise ValueError("Candidate receipt is missing required static files.")
     return receipt

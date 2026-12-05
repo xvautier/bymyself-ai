@@ -1,6 +1,23 @@
-# bymyself.ai
+# Bymyself — Own your intelligence
 
-bymyself.ai is a free, open-source app for finding answers in your past AI conversations. Import the chats and notes you choose into an encrypted vault on your computer. Search across tools, read a message in context, and collect related conversations in a project.
+Bymyself is building personal intelligence that individuals can own. People should be able to run AI on hardware they control, retain their work and models, and keep using what they bought independently of a vendor account or subscription.
+
+| Product | Where it stands |
+| --- | --- |
+| **Bymyself OS** | The planned source-available personal intelligence environment for people who install it on their own hardware. It builds on the existing vault and adds interchangeable local models, document intelligence, persistent private memory, and permissioned tools. [OS architecture and roadmap](docs/bymyself-os.md) |
+| **Bymyself One** | The planned flagship appliance, designed for genuinely air-gapped operation. Hardware development starts with an NVIDIA DGX Spark and a modular, 3D-printed enclosure. The industrial design images are product concepts. [Hardware development](hardware/README.md) |
+| **Today’s downloads** | The existing Bymyself vault is available free of charge. Use it to import selected AI conversations and notes into an encrypted vault, find messages in context, and collect related conversations in projects. Each published version carries its own license. The current vault releases are MIT-licensed. [Release and verification guide](docs/release-app.md) |
+
+## Company principles
+
+- Build for individuals first. Start with commercially available computers and design the enclosure to be opened, repaired, and adapted as the platform evolves.
+- Offer outright purchase and rental as separate, planned options. Buying an appliance carries zero mandatory recurring fees for continued use. Owners keep perpetual usage rights for legitimately acquired versions, with no online license validation or remote activation. [Commercial model](docs/commercial-model.md)
+- Include two years of physical software and model updates with each hardware purchase. The customer receives sealed media and keeps it. The appliance verifies signatures and installs locally. An optional technician visit follows the same offline procedure with the customer present. The customer retains a Privacy Passport with the unit’s configuration, maintenance record, software versions, and verification results.
+- Build One for use without internet, telemetry, cloud fallback, or remote maintenance. The flagship also stays disconnected from local networks. Customers decide what leaves the device. Bymyself does not sell customer data. A future connected product would have its own documented network and privacy profile.
+- Keep Bymyself OS source available for individuals to download, inspect, modify, and run on their own hardware free of charge. Invite community and manufacturer contributions. Plan a paid license for commercial redistribution, OEM integration, and competing appliance offerings. The proposed terms require founder approval, a rights audit, and legal review before adoption. [Licensing proposal](docs/licensing-proposal.md)
+- Publish evidence before commercial claims. Start with a founder-operated prototype, evaluate repeatable workloads and recovery, then qualify manufacturing and service before accepting purchase or rental payments. The public site is the place to explore the product and express interest. [Bymyself website](https://bymyself.ai/)
+
+## Use the current Bymyself vault
 
 Choose **Explore sample dataset** on the opening screen to try it. Search for **watering**, choose a message, and use **Open conversation** to read the community garden’s plan. The sample uses fictional messages and needs no passphrase or imported files.
 
@@ -29,7 +46,7 @@ open dist/bymyself.ai.app
 
 The universal archive includes Apple Silicon and Intel builds. See [public release and verification](docs/release-app.md) for distribution.
 
-## Desktop edition for Windows and Linux
+## Linux desktop edition
 
 The Linux edition lets you review local AI histories and suggested context folders in the **Dataset** tab. Windows desktop packaging is paused while its OS network boundary is under development. Select the sources you want to import, then save the encrypted vault to keep them. [Desktop usage and verification](desktop/README.md)
 
@@ -89,7 +106,7 @@ If you used the app under its previous name, open bymyself.ai and use your exist
 
 The signed macOS vault process uses the App Sandbox without incoming or outgoing network entitlements. It has read-only access to the standard conversation directories above and imports their contents when you run an import or refresh. It has no accounts, analytics, background imports, or cloud storage.
 
-In 0.5.0 the app has no update request, donation handoff or online release link. Updates and donations are available on the public website. The native macOS build ships without a network helper. The Linux launcher applies a kernel socket filter before starting Electron. Windows desktop distribution is paused pending a verified OS network boundary. Opening an HTML vault uses your browser and its permissions. The published [privacy evidence](https://bymyself.ai/trust) and [threat model](docs/threat-model.md) explain the edition and version differences.
+The current desktop vault no longer makes update requests or offers donation handoffs or online release links. Visit the public website yourself to check for a release. The native macOS build ships without a network helper. The Linux launcher applies a kernel socket filter before starting Electron. Windows desktop distribution is paused pending a verified OS network boundary. Opening an HTML vault uses your browser and its permissions. [Privacy evidence](https://bymyself.ai/trust) · [App threat model](docs/threat-model.md)
 
 **Shift–Command–P** covers private content before sharing your screen. The automatic cover is on by default and reacts to detected display mirroring or app focus loss while your vault is open. Some macOS capture tools can still capture an uncovered window. The HTML reader locks when the browser reports that its page is hidden. Review [Apple’s window-sharing limitation](https://developer.apple.com/documentation/appkit/nswindow/sharingtype-swift.enum/none).
 
@@ -110,4 +127,4 @@ An owner backup includes the entire saved dataset, source information, preferenc
 
 ## Website
 
-`site/` contains the landing page and opt-in release picker for [bymyself.ai](https://bymyself.ai/). Each release comes with a plain-language explanation, checksums, pinned GitHub source and comparison links, and a prompt you can copy into an AI assistant of your choice. Visit the website yourself for updates. [Release transparency](docs/release-transparency.md) · [Maintainer policy](CONTRIBUTING.md)
+`site/` contains the Bymyself product site, the vault’s opt-in release picker, and its privacy evidence. Each release comes with a plain-language explanation, checksums, pinned source and comparison links, and a review prompt you can copy. [Release transparency](docs/release-transparency.md) · [Maintainer policy](CONTRIBUTING.md)

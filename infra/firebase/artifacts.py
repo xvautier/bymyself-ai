@@ -168,7 +168,12 @@ RELEASE_070_PUBLIC_SOURCE = RELEASE_060_PUBLIC_SOURCE | {
 }
 
 
-PUBLIC_SOURCE = RELEASE_070_PUBLIC_SOURCE | {"docs/releases/0.7.1.json"}
+RELEASE_071_PUBLIC_SOURCE = RELEASE_070_PUBLIC_SOURCE | {"docs/releases/0.7.1.json"}
+PUBLIC_SOURCE = RELEASE_071_PUBLIC_SOURCE | {
+    "site/concept-one.webp",
+    "site/concept-living.webp",
+    "site/concept-service.webp",
+}
 
 def checked_file(path, repo=None):
     if repo and path.resolve() != path:
@@ -207,7 +212,8 @@ def verify_source(blob, *, allow_legacy=False):
     if allow_legacy:
         for layout in (
             PRE_UPDATE_PUBLIC_SOURCE, RELEASE_040_PUBLIC_SOURCE, RELEASE_050_PUBLIC_SOURCE, RELEASE_060_PUBLIC_SOURCE,
-            RELEASE_070_PUBLIC_SOURCE, RELEASE_040_PUBLIC_SOURCE | {"site/trust.html", "SECURITY.md"},
+            RELEASE_070_PUBLIC_SOURCE, RELEASE_071_PUBLIC_SOURCE,
+            RELEASE_040_PUBLIC_SOURCE | {"site/trust.html", "SECURITY.md"},
         ):
             if files == {f"{SOURCE_ROOT}/{name}" for name in layout}:
                 permitted = files
@@ -306,7 +312,7 @@ def release_assets(directory, repo):
             elif name == PORTABLE_ZIP:
                 verify_portable(blob)
             else:
-                verify_source(blob, allow_legacy=tuple(map(int, version.split("."))) <= (0, 5, 0))
+                verify_source(blob, allow_legacy=tuple(map(int, version.split("."))) <= (0, 7, 1))
             files[f"/releases/{version}/{name}"] = blob
             files[f"/releases/{version}/{name}.sha256"] = f"{hashlib.sha256(blob).hexdigest()}  {name}\n".encode("ascii")
     if not files:

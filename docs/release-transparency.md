@@ -6,7 +6,7 @@ Visit the public website in your browser to review releases. The current app run
 
 ## Set up the official repository
 
-Use the public repository owned by `xvautier`'s personal GitHub account. Enable Issues and Discussions, and retain sole write access. In GitHub settings, review installed apps and workflow permissions for write access. Keep the MIT license and project maintenance policy visible.
+Use the public repository owned by `xvautier`'s personal GitHub account. Enable Issues and Discussions, and retain sole write access. In GitHub settings, review installed apps and workflow permissions for write access. Keep the license that applies to each pinned source revision and the project maintenance policy visible. The current vault releases use MIT terms. See the [licensing proposal](licensing-proposal.md) for the future Bymyself OS review.
 
 For an initial publication, review the complete history being pushed. Keep private operational material, data, and credentials out of the public repository.
 

@@ -47,6 +47,25 @@ check_mail() {
     done
 }
 
+check_contact_gate() {
+    local homepage trust
+    homepage=$(tar -xOf "$work/site.tar.gz" site/index.html) || fail 'Could not read the packaged homepage.'
+    if [[ "${BYMYSELF_CONTACT_PENDING_APPROVED:-0}" == 1 ]]; then
+        grep -Fq 'data-commercial-contact="pending"' <<< "$homepage" || fail 'The packaged homepage is not marked for pending inquiries.'
+        grep -Fq 'Commercial inquiries open soon.' <<< "$homepage" || fail 'The packaged homepage is missing the pending inquiry notice.'
+        trust=$(tar -xOf "$work/site.tar.gz" site/trust.html) || fail 'Could not read the packaged Trust page.'
+        if grep -Fqi -e 'mailto:' -e 'contact@bymyself.ai' <<< "$homepage"$'\n'"$trust"; then
+            fail 'The pending inquiry release must omit email links and the commercial contact address from its HTML.'
+        fi
+        printf 'Approved pending inquiry pages verified.\n'
+        return
+    fi
+    if grep -Fq 'data-commercial-contact="pending"' <<< "$homepage"; then
+        fail 'The pending inquiry release requires BYMYSELF_CONTACT_PENDING_APPROVED=1.'
+    fi
+    check_mail
+}
+
 package() {
     local input=$1 commit
     [[ -f "$input" && "$(sha "$input")" == "$source_sha" ]] || fail 'Supply the published 0.7.1 source ZIP with the GitHub release checksum.'
@@ -97,9 +116,9 @@ verify_baseline() {
 preflight() {
     local digest asset
     [[ ! -e "$work/stage-directory" ]] || fail 'Choose a fresh package directory for a new rollout.'
-    check_mail
     [[ "$(cat "$work/commit")" == "$(git -C "$repo" rev-parse HEAD)" ]] || fail 'Use the same reviewed commit that made the package.'
     [[ "$(sha "$work/site.tar.gz")" == "$(cat "$work/archive-sha256")" ]] || fail 'Prepared archive failed its checksum.'
+    check_contact_gate
     [[ "$(dig +time=3 +tries=1 @nse1.squarespacedns.com bymyself.ai A +short)" == "$address" ]] || fail 'Apex no longer points at the production VM.'
     [[ "$(gcloud compute instances describe "$vm" "${gcp[@]}" --format='value(status,id,networkInterfaces[0].accessConfigs[0].natIP)')" == "$(printf 'RUNNING\t%s\t%s' "$vm_id" "$address")" ]] || fail 'The production VM identity changed.'
     digest=$(sha "$work/context/Caddyfile")
@@ -140,7 +159,7 @@ rollout() {
     printf '%s\n' "$stage" > "$work/stage-directory"
     ssh_vm "set -e; printf '%s  %s\\n' '$digest' '$incoming' | sha256sum -c -; sudo -n mkdir -m 700 '$stage'; sudo -n tar -xzf '$incoming' -C '$stage' --no-same-owner --no-same-permissions -- ${bundle_files[*]}; rm -- '$incoming'; rmdir -- '$remote'; sudo -n bash '$stage/scripts/deploy-site.sh' prepare" | tee "$work/prepare.log"
     verify_baseline
-    check_mail
+    check_contact_gate
     if remote_release activate | tee "$work/activate.log"; then
         if check_public "$work/context/site" "${base_assets[@]}" "${new_assets[@]}" | tee "$work/verify.log"; then
             printf 'Activated and verified %s. Keep %s for rollback.\n' "$stage" "$work"

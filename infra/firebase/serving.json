@@ -11,7 +11,7 @@
       }
     },
     {
-      "regex": "^/(trust|trust\\.html|index\\.html|styles\\.css|icon\\.png|app\\.js|releases\\.json|health(\\.txt)?)?$",
+      "regex": "^/((trust|specs)(\\.html)?|index\\.html|styles\\.css|icon\\.png|app\\.js|releases\\.json|health(\\.txt)?)?$",
       "headers": {"Cache-Control": "no-cache"}
     },
     {
@@ -45,6 +45,7 @@
   ],
   "rewrites": [
     {"glob": "/trust", "path": "/trust.html"},
+    {"glob": "/specs", "path": "/specs.html"},
     {"glob": "/health", "path": "/health.txt"}
   ]
 }

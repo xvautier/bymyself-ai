@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Read the Bymyself One reference hardware specifications, offline connection modes, and Mac pairing preview requirements.">
+  <meta name="theme-color" content="#f6f3ed">
+  <meta name="referrer" content="no-referrer">
+  <title>Bymyself One — Technical specifications</title>
+  <link rel="canonical" href="https://bymyself.ai/specs">
+  <link rel="icon" type="image/png" href="/icon.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="launch-header">
+    <div class="header-inner shell">
+      <a class="wordmark" href="/" aria-label="Bymyself home">
+        <span class="spark" aria-hidden="true">✳</span>
+        <span>bymyself<span class="wordmark-domain">.ai</span></span>
+      </a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <a href="/#for-home">For home</a>
+        <a href="/#for-work">Work from home</a>
+        <a href="/#os">Bymyself OS</a>
+        <a href="/specs" aria-current="page">Specifications</a>
+        <a href="/#privacy">Privacy</a>
+      </nav>
+      <a class="button nav-cta" href="/#contact">Pricing</a>
+    </div>
+  </header>
+
+  <main class="shell specs-page" id="main" tabindex="-1">
+    <section class="specs-hero" aria-labelledby="specs-title">
+      <div class="specs-intro">
+        <p class="eyebrow">Bymyself One</p>
+        <h1 id="specs-title">Technical specifications</h1>
+        <p>Explore the hardware behind the engineering preview, how connections work, and what you need to pair a Mac.</p>
+        <div class="actions">
+          <a class="button action-primary" href="/#device-preview-download">Get the Mac pairing preview</a>
+          <a class="button action-secondary" href="#hardware">View hardware</a>
+        </div>
+      </div>
+      <figure>
+        <img src="/concept-one.webp" alt="Compact ivory Bymyself One concept with a rounded ribbed enclosure and black base" width="1536" height="1024" fetchpriority="high">
+        <figcaption>Product concept · enclosure design study</figcaption>
+      </figure>
+    </section>
+
+    <section class="specs-section" id="hardware" aria-labelledby="hardware-title">
+      <h2 id="hardware-title">Reference hardware</h2>
+      <p>The reference platform is an NVIDIA DGX Spark Founders Edition with its original chassis, cooling, and power adapter. The measurements below are for the stock DGX Spark.</p>
+      <dl class="specs-highlights">
+        <div><dt>Platform</dt><dd>Grace Blackwell GB10</dd></div>
+        <div><dt>Unified memory</dt><dd>128 GB LPDDR5x</dd></div>
+        <div><dt>Selected storage</dt><dd>4 TB NVMe M.2</dd></div>
+      </dl>
+      <dl class="specs-details">
+        <div><dt>Stock chassis</dt><dd>150 × 150 × 50.5 mm · 1.2 kg</dd></div>
+        <div><dt>Display and peripherals</dt><dd>HDMI 2.1a and three USB-C ports for peripherals. A fourth USB-C port is used for power.</dd></div>
+        <div><dt>Network hardware</dt><dd>10 GbE RJ-45, two ConnectX-7 QSFP ports, Wi-Fi 7, and Bluetooth 5.4. Enabled interfaces depend on the operating mode.</dd></div>
+        <div><dt>Power supply</dt><dd>External 240 W NVIDIA USB-C adapter. This is the adapter rating.</dd></div>
+        <div><dt>Cooling</dt><dd>Use the stock cooler with the chassis horizontal. NVIDIA specifies 100 mm of clearance in front, 20 mm at each side, and 400 mm behind.</dd></div>
+      </dl>
+      <p class="specs-references"><a href="https://docs.nvidia.com/dgx/dgx-spark/hardware.html">NVIDIA hardware specifications</a> · <a href="https://www.nvidia.com/content/dam/en-zz/Solutions/dgx-spark/DGX-Spark-Quick-Start-Guide.pdf#page=6">NVIDIA installation clearances</a></p>
+      <p>The removable 3D-printed shell is for unpowered fit checks. Remove the shell, lid, and brackets before powering the stock chassis. A powered enclosure is still in development.</p>
+    </section>
+
+    <section class="specs-section" id="connection-modes" aria-labelledby="modes-title">
+      <h2 id="modes-title">Connection modes</h2>
+      <div class="specs-modes">
+        <article>
+          <h3>Standalone air gap</h3>
+          <p>Use an attached display and wired controls. Keep network cables unplugged and wireless interfaces and discovery disabled. The appliance runs locally without an internet uplink.</p>
+        </article>
+        <article>
+          <h3>Isolated sharing preview</h3>
+          <p>Connect the appliance and dedicated clients to a physically isolated home network with no internet uplink. Disconnect the clients from other networks, including cellular. Each client pairs using the appliance’s trusted local HTTPS address and a one-time owner-issued code.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="specs-section" id="software" aria-labelledby="software-title">
+      <h2 id="software-title">Software and compatibility</h2>
+      <dl class="specs-details">
+        <div><dt>Local model preview</dt><dd>Ask the model on the appliance directly and follow up in your browser. The preview processes one model request at a time, with conversation context in the active browser tab.</dd></div>
+        <div><dt>Mac pairing preview</dt><dd>The universal build targets Apple silicon and Intel Macs running macOS 14 or later. <strong>Add a Device</strong> opens a separate companion for discovery and sends the confirmed appliance address to your browser. <a href="/#device-preview-download">Download the Mac preview</a>.</dd></div>
+        <div><dt>Browser companion</dt><dd>Designed for current browsers on iPhone, Android, Mac, and Windows. Commission the appliance with trusted local HTTPS and check each client on the isolated network before use.</dd></div>
+        <div><dt>Desktop Vault</dt><dd>The separate Desktop Vault app imports and searches saved conversations. Current Mac and Ubuntu releases are available in the <a href="/#download">Desktop Vault downloads</a>.</dd></div>
+      </dl>
+      <p>Persistent private memory, family spaces, parental controls, and concurrent agents are on the roadmap. Household capacity and client compatibility will be qualified on the physical reference unit. <a href="https://github.com/xvautier/bymyself-ai/blob/1dab250a251179aaf3b7df4c37202f4d551c98ad/docs/bymyself-os.md">Read the Bymyself OS roadmap</a>.</p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <div class="footer-brand">
+        <a class="wordmark" href="/" aria-label="Bymyself home">
+          <span class="spark" aria-hidden="true">✳</span>
+          <span>bymyself<span class="wordmark-domain">.ai</span></span>
+        </a>
+        <p>Bymyself One is offered by Quinze Softwares Inc.</p>
+      </div>
+      <nav aria-label="Footer">
+        <a href="/#os">Explore Bymyself OS</a>
+        <a href="/trust">Privacy and security</a>
+        <a href="https://github.com/xvautier/bymyself-ai" target="_blank" rel="noopener noreferrer">Source on GitHub</a>
+        <a href="https://ko-fi.com/xavierv" target="_blank" rel="noopener noreferrer">Donate</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

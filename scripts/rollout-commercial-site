@@ -12,7 +12,7 @@ source_sha=13433d5f9cc8360abb686c83790407dc8e9b5b09d1cb5d5573d6ec1f817ad7e8
 source_name=source/BYMYSELF.ai-source.zip
 csp="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 base_assets=(index.html trust.html styles.css icon.png app.js releases.json "$source_name" "$source_name.sha256")
-new_assets=(concept-one.webp concept-living.webp concept-service.webp)
+new_assets=(concept-one.webp concept-living.webp concept-service.webp specs.html)
 checkout_files=(.dockerignore Dockerfile Caddyfile Caddyfile.site compose.yaml scripts/deploy-site.sh infra/edge/Caddyfile.legacy)
 for asset in "${base_assets[@]:0:6}" "${new_assets[@]}"; do checkout_files+=("site/$asset"); done
 bundle_files=("${checkout_files[@]}" "site/$source_name" "site/$source_name.sha256")
@@ -23,7 +23,7 @@ fetch() { curl --noproxy '*' -fsS --max-time 20 -H 'Cache-Control: no-cache' "$@
 endpoint() {
     case "$1" in
         index.html) printf / ;;
-        trust.html) printf /trust ;;
+        trust.html|specs.html) printf '/%s' "${1%.html}" ;;
         *) printf '/%s' "$1" ;;
     esac
 }
@@ -48,15 +48,17 @@ check_mail() {
 }
 
 check_contact_gate() {
-    local homepage trust
+    local homepage page content
     homepage=$(tar -xOf "$work/site.tar.gz" site/index.html) || fail 'Could not read the packaged homepage.'
     if [[ "${BYMYSELF_CONTACT_PENDING_APPROVED:-0}" == 1 ]]; then
         grep -Fq 'data-commercial-contact="pending"' <<< "$homepage" || fail 'The packaged homepage is not marked for pending inquiries.'
         grep -Fq 'Commercial inquiries open soon.' <<< "$homepage" || fail 'The packaged homepage is missing the pending inquiry notice.'
-        trust=$(tar -xOf "$work/site.tar.gz" site/trust.html) || fail 'Could not read the packaged Trust page.'
-        if grep -Fqi -e 'mailto:' -e 'contact@bymyself.ai' <<< "$homepage"$'\n'"$trust"; then
-            fail 'The pending inquiry release must omit email links and the commercial contact address from its HTML.'
-        fi
+        for page in index trust specs; do
+            content=$(tar -xOf "$work/site.tar.gz" "site/$page.html") || fail "Could not read the packaged $page page."
+            if grep -Fqi -e 'mailto:' -e 'contact@bymyself.ai' <<< "$content"; then
+                fail 'The pending inquiry release must omit email links and the commercial contact address from its HTML.'
+            fi
+        done
         printf 'Approved pending inquiry pages verified.\n'
         return
     fi
@@ -110,11 +112,30 @@ check_public() {
 }
 
 verify_baseline() {
-    check_public "$work/previous" "${base_assets[@]}"
+    local asset status assets=("${base_assets[@]}")
+    for asset in "${new_assets[@]}"; do
+        if [[ -f "$work/previous/$asset" ]]; then
+            assets+=("$asset")
+        elif [[ -f "$work/previous-missing/$asset" ]]; then
+            status=$(curl --noproxy '*' -sS --max-time 15 -o /dev/null -w '%{http_code}' "$origin$(endpoint "$asset")") || return 1
+            [[ "$status" == 404 ]] || return 1
+        fi
+    done
+    check_public "$work/previous" "${assets[@]}"
+}
+
+verify_candidate() {
+    local asset assets=("${base_assets[@]}")
+    for asset in "${new_assets[@]}"; do
+        if [[ "$asset" != specs.html || -f "$work/context/site/$asset" ]]; then
+            assets+=("$asset")
+        fi
+    done
+    check_public "$work/context/site" "${assets[@]}"
 }
 
 preflight() {
-    local digest asset
+    local digest asset status
     [[ ! -e "$work/stage-directory" ]] || fail 'Choose a fresh package directory for a new rollout.'
     [[ "$(cat "$work/commit")" == "$(git -C "$repo" rev-parse HEAD)" ]] || fail 'Use the same reviewed commit that made the package.'
     [[ "$(sha "$work/site.tar.gz")" == "$(cat "$work/archive-sha256")" ]] || fail 'Prepared archive failed its checksum.'
@@ -135,8 +156,16 @@ sudo -n docker compose version
 [[ "$(curl --noproxy '*' -fsS --max-time 12 http://127.0.0.1:3000/health)" == ok ]]
 sudo -n docker image inspect caddy:2-alpine --format '{{.Id}}'
 REMOTE
-    mkdir -p "$work/previous/source"
+    mkdir -p "$work/previous/source" "$work/previous-missing"
     for asset in "${base_assets[@]}"; do fetch "$origin$(endpoint "$asset")" -o "$work/previous/$asset"; done
+    for asset in "${new_assets[@]}"; do
+        status=$(curl --noproxy '*' -sS --max-time 15 -o "$work/previous/$asset" -w '%{http_code}' "$origin$(endpoint "$asset")")
+        case "$status" in
+            200) ;;
+            404) rm -- "$work/previous/$asset"; touch "$work/previous-missing/$asset" ;;
+            *) fail "Could not record previous status for $asset (HTTP $status)." ;;
+        esac
+    done
     cmp "$work/previous/releases.json" "$work/context/site/releases.json"
     cmp "$work/previous/$source_name" "$work/context/site/$source_name"
     cmp "$work/previous/$source_name.sha256" "$work/context/site/$source_name.sha256"
@@ -161,7 +190,7 @@ rollout() {
     verify_baseline
     check_contact_gate
     if remote_release activate | tee "$work/activate.log"; then
-        if check_public "$work/context/site" "${base_assets[@]}" "${new_assets[@]}" | tee "$work/verify.log"; then
+        if verify_candidate | tee "$work/verify.log"; then
             printf 'Activated and verified %s. Keep %s for rollback.\n' "$stage" "$work"
             return 0
         fi
@@ -184,7 +213,7 @@ case "$action" in
         work=$2
         case "$action" in
             verify)
-                check_public "$work/context/site" "${base_assets[@]}" "${new_assets[@]}" ;;
+                verify_candidate ;;
             deploy|rollback)
                 : "${BYMYSELF_OPERATOR_ACCOUNT:?Set the authorized production GCP account}"
                 gcp=(--project=coompose-xv-prod --zone=us-central1-a --account="$BYMYSELF_OPERATOR_ACCOUNT")

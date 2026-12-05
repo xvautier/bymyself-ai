@@ -31,6 +31,7 @@ SHA256 = re.compile(r"[0-9a-f]{64}")
 STATIC = {
     "/index.html": REPO / "site/index.html",
     "/trust.html": REPO / "site/trust.html",
+    "/specs.html": REPO / "site/specs.html",
     "/styles.css": REPO / "site/styles.css",
     "/icon.png": REPO / "site/icon.png",
     "/app.js": REPO / "site/app.js",
@@ -202,7 +203,7 @@ def verify(base_url, files, csp):
         ".txt": {"text/plain"}, ".sha256": {"text/plain"}, ".zip": {"application/zip", "application/octet-stream"},
     }
     for name, checksum in files.items():
-        path = {"/trust.html": "/trust", "/index.html": "/", "/health.txt": "/health"}.get(name, name)
+        path = {"/trust.html": "/trust", "/specs.html": "/specs", "/index.html": "/", "/health.txt": "/health"}.get(name, name)
         if name == "/404.html":
             continue
         status, headers, body = fetch(path)
@@ -282,6 +283,8 @@ def load_receipt(path):
             raise ValueError("Invalid route or checksum in candidate receipt.")
     if not concept_routes.intersection(receipt["files"]):
         required -= concept_routes
+    if "/specs.html" not in receipt["files"]:
+        required.discard("/specs.html")
     if not required <= receipt["files"].keys():
         raise ValueError("Candidate receipt is missing required static files.")
     return receipt

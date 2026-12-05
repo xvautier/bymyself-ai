@@ -189,6 +189,7 @@ PUBLIC_SOURCE = RELEASE_071_PUBLIC_SOURCE | {
     "site/concept-one.webp",
     "site/concept-living.webp",
     "site/concept-service.webp",
+    "site/specs.html",
 }
 
 def checked_file(path, repo=None):

@@ -81,7 +81,7 @@ package() {
     mkdir "$work/context/site/source"
     install -m 644 "$input" "$work/context/site/$source_name"
     (cd "$work/context/site/source" && shasum -a 256 BYMYSELF.ai-source.zip > BYMYSELF.ai-source.zip.sha256)
-    COPYFILE_DISABLE=1 tar -C "$work/context" -czf "$work/site.tar.gz" -- "${bundle_files[@]}"
+    COPYFILE_DISABLE=1 tar --format=ustar -C "$work/context" -czf "$work/site.tar.gz" -- "${bundle_files[@]}"
     printf '%s\n' "$commit" > "$work/commit"
     sha "$work/site.tar.gz" > "$work/archive-sha256"
     printf 'Packaged %s using the existing 0.7.1 release source archive.\n' "$commit"

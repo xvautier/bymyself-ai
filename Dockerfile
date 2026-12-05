@@ -2,7 +2,7 @@ ARG CADDY_BASE=caddy:2-alpine
 FROM ${CADDY_BASE}
 
 RUN if [ -n "$(getcap /usr/bin/caddy)" ]; then setcap -r /usr/bin/caddy; fi
-COPY Caddyfile.site /etc/caddy/Caddyfile
+COPY --chmod=0644 Caddyfile.site /etc/caddy/Caddyfile
 COPY --chmod=0644 site/index.html site/trust.html site/styles.css site/icon.png site/app.js site/releases.json /srv/
 COPY --chmod=0644 site/concept-one.webp site/concept-living.webp site/concept-service.webp /srv/
 COPY site/source/ /srv/source/

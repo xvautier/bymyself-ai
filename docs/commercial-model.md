@@ -1,6 +1,6 @@
 # Bymyself One commercial model
 
-Internal planning, 5 December 2026. Start with individual customers and prove the complete experience with the founder, from setup through an offline update and a recovery. The website takes expressions of interest. Purchase and rental are planned offerings, with no deposits, orders, delivery commitments, or public prices during development.
+Commercial model, 5 December 2026. Quinze Softwares Inc. offers Bymyself One to individuals for outright purchase or monthly rental. The website lists US$10,125 to purchase and US$405 per month to rent before applicable taxes. These prices use the base scenarios below. The company confirms terms and availability before accepting an order.
 
 ## What the customer gets
 

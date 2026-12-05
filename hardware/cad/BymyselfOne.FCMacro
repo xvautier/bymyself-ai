@@ -1,0 +1,233 @@
+"""Generate Bymyself One v0.1.0 in FreeCAD 1.1 with Part and Mesh.
+
+Use Macro > Execute in FreeCAD or execute this file in FreeCAD's Python console.
+The macro writes the native model, individual STEP/STL files, and assembly STEP.
+The lid and shroud are for unpowered industrial-design fit checks only.
+"""
+
+import json
+from pathlib import Path
+
+import FreeCAD as App
+import Import
+import Mesh
+import MeshPart
+import Part
+
+
+SOURCE = Path(__file__).resolve().parent
+HARDWARE = SOURCE.parent
+P = json.loads((SOURCE / "parameters-v0.1.0.json").read_text(encoding="utf-8"))
+REVISION = P["revision"]
+V = App.Vector
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def box(width, depth, height, x=0, y=0, z=0):
+    return Part.makeBox(width, depth, height, V(x - width / 2, y - depth / 2, z))
+
+
+def rounded_box(width, depth, height, radius, x=0, y=0, z=0):
+    require(0 < radius < min(width, depth) / 2, "Invalid rounded box radius")
+    solid = box(width, depth, height, x, y, z)
+    upright = [edge for edge in solid.Edges if edge.BoundBox.ZLength > height - 0.00001]
+    return solid.makeFillet(radius, upright)
+
+
+def hole(diameter, height, x, y, z):
+    return Part.makeCylinder(diameter / 2, height, V(x, y, z))
+
+
+def cut(shape, tools):
+    return shape.cut(Part.makeCompound(tools)).removeSplitter()
+
+
+def moved(shape, x=0, y=0, z=0):
+    copy = shape.copy()
+    copy.translate(V(x, y, z))
+    return copy
+
+
+def upright_badge(shape, y, z):
+    copy = shape.copy()
+    copy.rotate(V(), V(1, 0, 0), 90)
+    copy.translate(V(0, y, z))
+    return copy
+
+
+def bed_orientation(shape, upside_down=False):
+    copy = shape.copy()
+    if upside_down:
+        copy.rotate(V(), V(1, 0, 0), 180)
+    copy.translate(V(0, 0, -copy.BoundBox.ZMin))
+    return copy
+
+
+def feature(doc, parent, name, label, shape, color, transparency=0):
+    obj = doc.addObject("Part::Feature", name)
+    obj.Label = label
+    obj.Shape = shape
+    parent.addObject(obj)
+    if App.GuiUp:
+        obj.ViewObject.ShapeColor = color
+        obj.ViewObject.Transparency = transparency
+    return obj
+
+
+def build():
+    spark_width = P["spark_width"]
+    spark_depth = P["spark_depth"]
+    spark_height = P["spark_height"]
+    width, depth, radius = P["case_width"], P["case_depth"], P["corner_radius"]
+    base_height, height, wall = P["base_height"], P["shroud_height"], P["wall"]
+    inner_width, inner_depth = width - 2 * wall, depth - 2 * wall
+    spark_y = (inner_depth - spark_depth) / 2 - P["rear_gap"]
+    bracket_inside = spark_width / 2 + P["bracket_spark_gap"]
+    bracket_outside = inner_width / 2 - P["bracket_shroud_gap"]
+    bracket_width = bracket_outside - bracket_inside
+    bracket_x = (bracket_outside + bracket_inside) / 2
+    bracket_y = (spark_y - spark_depth * 0.31, spark_y + spark_depth * 0.31)
+    span = P["bracket_screw_span"] / 2
+    lip_gap, lip_depth = P["lid_tab_gap"], P["lid_tab_depth"]
+
+    require(bracket_width > P["head_pocket_diameter"] + 2, "Insufficient bracket width")
+    require(height >= spark_height + 5, "Insufficient clearance above the Spark proxy")
+    require(P["rear_gap"] > 0, "Rear gap must be positive")
+    require(P["head_pocket_height"] < base_height - 3, "Insufficient base at the screw pockets")
+
+    bracket_centers = [(x, y) for x in (-bracket_x, bracket_x) for y in bracket_y]
+    base_tools = []
+    for x, y in bracket_centers:
+        for screw_y in (y - span, y + span):
+            base_tools.append(hole(P["m3_through_diameter"], base_height + 0.4, x, screw_y, -0.2))
+            base_tools.append(hole(P["head_pocket_diameter"], P["head_pocket_height"] + 0.2, x, screw_y, -0.2))
+    # Union the overlapping screw bores per location before the base subtraction.
+    base_bores = [base_tools[i].fuse(base_tools[i + 1]) for i in range(0, len(base_tools), 2)]
+    base = cut(rounded_box(width, depth, base_height, radius), base_bores)
+
+    bracket_height = P["bracket_height"]
+    bracket = cut(
+        rounded_box(bracket_width, P["bracket_length"], bracket_height, 1.4),
+        [hole(P["m3_through_diameter"], bracket_height + 0.4, 0, y, -0.2) for y in (-span, span)],
+    )
+
+    shroud = rounded_box(width, depth, height, radius).cut(
+        rounded_box(inner_width, inner_depth, height + 0.4, radius - wall, z=-0.2)
+    )
+    flute_radius, flute_pitch = 0.9, 5.0
+    grooves = []
+    for x in range(-int((width / 2 - radius - 4) / flute_pitch), int((width / 2 - radius - 4) / flute_pitch) + 1):
+        flute_x = x * flute_pitch
+        bands = [(2, height - 4)] if abs(flute_x) > 31 else [(2, 14), (47, height - 49)]
+        grooves.extend(hole(2 * flute_radius, length, flute_x, -depth / 2, z) for z, length in bands)
+    for row in range(-int((depth / 2 - radius - 4) / flute_pitch), int((depth / 2 - radius - 4) / flute_pitch) + 1):
+        for x in (-width / 2, width / 2):
+            grooves.append(hole(2 * flute_radius, height - 4, x, row * flute_pitch, 2))
+    shroud = cut(shroud, grooves)
+
+    # The visible lid face prints down. Three solid bridges separate the vent banks.
+    plate_height = P["lid_plate"]
+    lid = rounded_box(width, depth, plate_height, radius, z=lip_depth)
+    for x in (-(inner_width / 2 - lip_gap - 3.2), inner_width / 2 - lip_gap - 3.2):
+        lid = lid.fuse(rounded_box(6.4, 34, lip_depth + 0.25, 1.5, x=x))
+    for y in (-(inner_depth / 2 - lip_gap - 3.2), inner_depth / 2 - lip_gap - 3.2):
+        lid = lid.fuse(rounded_box(34, 6.4, lip_depth + 0.25, 1.5, y=y))
+    vent_tools = []
+    slot_width = P["lid_slot_width"]
+    for row in range(-7, 8):
+        length = 64 - 4 * max(0, abs(row) - 3)
+        for bank in (-1, 1):
+            vent_tools.append(rounded_box(slot_width, length, plate_height + lip_depth + 0.4,
+                                         slot_width / 2 - 0.01, row * 10, bank * (length / 2 + 5), -0.2))
+    lid = cut(lid, vent_tools)
+    badge = rounded_box(58, 25, 2.4, 6)
+    spark = box(spark_width, spark_depth, spark_height, y=spark_y, z=base_height)
+
+    dark, light, gray = (0.12, 0.13, 0.14), (0.91, 0.86, 0.77), (0.53, 0.55, 0.57)
+    parts = {
+        "base": (base, base, dark, "Bench base"),
+        "side-bracket": (bracket, bracket, dark, "Fit check side bracket"),
+        "shroud": (shroud, moved(shroud, z=base_height), light, "Lift-off shroud · UNPOWERED ONLY"),
+        "lid": (bed_orientation(lid, upside_down=True), moved(lid, z=base_height + height - lip_depth),
+                light, "Vented lift-off lid · UNPOWERED ONLY"),
+        "badge": (badge, upright_badge(badge, -depth / 2, base_height + 31.5), dark, "Decorative front badge"),
+    }
+
+    doc = App.newDocument("Bymyself_One_v0_1_0")
+    doc.Label = "Bymyself One v0.1.0 · unpowered fit assembly"
+    assembly = doc.addObject("App::Part", "FitAssembly")
+    assembly.Label = "Unpowered concept assembly · remove shroud and brackets for operation"
+    components = []
+    for key, (_, shape, color, label) in parts.items():
+        if key != "side-bracket":
+            components.append(feature(doc, assembly, key.replace("-", "_"), label, shape, color))
+    for i, (x, y) in enumerate(bracket_centers, 1):
+        components.append(feature(doc, assembly, f"Bracket{i}", f"Fit check side bracket {i}",
+                                  moved(bracket, x, y, base_height), dark))
+    components.append(feature(doc, assembly, "SparkEnvelope", "DGX Spark nominal envelope · reference only",
+                              spark, gray, 35))
+    doc.recompute()
+
+    for i, first in enumerate(components):
+        for second in components[i + 1:]:
+            require(first.Shape.common(second.Shape).Volume < 0.001,
+                    f"Assembly interference: {first.Label} vs {second.Label}")
+
+    stl_dir, step_dir = HARDWARE / "stl" / REVISION, HARDWARE / "step" / REVISION
+    native_dir = SOURCE / REVISION
+    for path in (stl_dir, step_dir, native_dir):
+        path.mkdir(parents=True, exist_ok=True)
+
+    records = []
+    for basename, (shape, _, _, _) in parts.items():
+        require(shape.isValid() and len(shape.Solids) == 1 and shape.Volume > 0,
+                f"{basename} must be one valid solid")
+        require(abs(shape.BoundBox.ZMin) < 0.001, f"{basename} sits above its print plane")
+        step_path, stl_path = step_dir / f"{basename}.step", stl_dir / f"{basename}.stl"
+        shape.exportStep(str(step_path))
+        readback = Part.read(str(step_path))
+        require(readback.isValid() and len(readback.Solids) == 1 and abs(readback.Volume - shape.Volume) < 0.01,
+                f"{basename} STEP round trip failed")
+        mesh = MeshPart.meshFromShape(Shape=shape, LinearDeflection=0.12, AngularDeflection=0.18, Relative=False)
+        mesh.write(str(stl_path), "STL")
+        readback_mesh = Mesh.Mesh(str(stl_path))
+        require(readback_mesh.isSolid() and readback_mesh.CountFacets > 0,
+                f"{basename} STL must be watertight")
+        bounds = shape.BoundBox
+        records.append({
+            "part": basename,
+            "bounds_mm": [round(value, 2) for value in (bounds.XLength, bounds.YLength, bounds.ZLength)],
+            "solid_volume_cm3": round(shape.Volume / 1000, 2),
+            "stl_triangles": readback_mesh.CountFacets,
+            "step_round_trip": True,
+            "stl_watertight": True,
+        })
+
+    assembly_path = step_dir / "bymyself-one-assembly.step"
+    Import.export([assembly], str(assembly_path))
+    assembly_readback = Part.read(str(assembly_path))
+    require(assembly_readback.isValid() and len(assembly_readback.Solids) == len(components),
+            "Assembly STEP did not preserve all solids")
+
+    if App.GuiUp:
+        import FreeCADGui
+        FreeCADGui.activeDocument().activeView().viewAxonometric()
+        FreeCADGui.activeDocument().activeView().fitAll()
+    # Console FreeCAD can recompute and reopen native files without the GUI.
+    doc.saveAs(str(native_dir / "Bymyself-One.FCStd"))
+    (native_dir / "validation.json").write_text(json.dumps({
+        "freecad": ".".join(App.Version()[:3]),
+        "revision": REVISION,
+        "assembly_solids": len(components),
+        "assembly_intersecting_pairs": 0,
+        "lid_opening_area_mm2": round(sum(tool.Volume for tool in vent_tools)
+                                     / (plate_height + lip_depth + 0.4), 1),
+        "parts": records,
+    }, indent=2) + "\n", encoding="utf-8")
+
+
+build()

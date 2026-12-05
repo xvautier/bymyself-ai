@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 560" role="img" aria-labelledby="title description">
+  <title id="title">Bymyself One prototype assembly and operating clearances</title>
+  <desc id="description">On the left, four key parts of the concept shell lift apart with power unplugged. On the right, the bare Spark has 100 millimetres front clearance, 20 on both sides and 400 at the rear.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#64563f"/></marker>
+    <style>
+      text {font-family:system-ui,sans-serif;fill:#312b23}
+      .title {font-size:22px;font-weight:700}
+      .body {font-size:16px}
+      .small {font-size:13px}
+      .guide {fill:none;stroke:#64563f;stroke-width:1.4;stroke-dasharray:4 4}
+      .lead {fill:none;stroke:#64563f;stroke-width:1.3}
+      .dimension {fill:none;stroke:#64563f;stroke-width:1.4;marker-start:url(#arrow);marker-end:url(#arrow)}
+    </style>
+  </defs>
+  <rect x="1" y="1" width="1022" height="558" rx="20" fill="#faf6ef" stroke="#d9cbb9"/>
+  <path d="M505 34V522" stroke="#d9cbb9"/>
+  <text class="title" x="30" y="55">Unpowered case fit</text>
+  <text class="body" x="30" y="79">Unplug the adapter before fitting the cover.</text>
+  <path class="guide" d="M148 152V410M317 152V410M361 115V389"/>
+  <path d="M106 163l50-33h191q20 0 11 9l-48 32H117q-17 0-11-8z" fill="#f2e5d0" stroke="#64563f" stroke-width="2"/>
+  <path d="M139 160l29-18m-12 18 29-18m-12 18 29-18m-12 18 29-18m-12 18 29-18m-12 18 29-18m-12 18 29-18m-12 18 29-18m-12 18 29-18" stroke="#64563f" stroke-width="2.4" stroke-linecap="round"/>
+  <path class="lead" d="M353 152h26"/>
+  <text class="body" x="385" y="157">Vented lid</text>
+  <path d="M107 230l48-32h197q12 0 12 12v54l-49 32H116q-12 0-12-12v-44q0-5 3-10z" fill="#ebe0cc" stroke="#64563f" stroke-width="2"/>
+  <path d="M116 235l48-32h181q7 0 4 6l-41 27z" fill="#ac9a80" stroke="#64563f" stroke-width="1.5"/>
+  <path d="M111 240q5 3 13 3h180v48m9-52 42-26" fill="none" stroke="#64563f"/>
+  <path d="M132 247v39m11-39v39m11-39v39m11-39v39m11-39v39m11-39v39m60-39v39m11-39v39m11-39v39m11-39v39m11-39v39m34-46v36m10-42v36m10-43v36m10-42v36" stroke="#b09e84" stroke-width="1.7"/>
+  <rect x="198" y="255" width="39" height="20" rx="5" fill="#302e2b"/>
+  <path class="lead" d="M365 241h14"/>
+  <text class="body" x="385" y="246">Lift-off shell</text>
+  <path d="M129 357l39-27h158v30l-39 26H129z" fill="#655f55" stroke="#322c24" stroke-width="2"/>
+  <path d="M131 356l38-26h155l-38 26z" fill="#d8b368" stroke="#322c24" stroke-width="1.4"/>
+  <path class="lead" d="M329 352h50"/>
+  <text class="body" x="385" y="357">Stock Spark</text>
+  <path d="M106 449l50-33h197q18 0 9 9v10l-48 32H115q-10 0-10-6z" fill="#34312e" stroke="#26231f" stroke-width="2"/>
+  <path d="M109 446l47-30h194q17 0 10 6l-48 32H119q-13 0-10-8z" fill="#625a4f" stroke="#26231f" stroke-width="1.5"/>
+  <path d="M121 441l15-10h17l-15 10zm23-15 11-7h17l-11 7zm151 21 12-8h16l-12 8zm22-15 12-8h16l-12 8z" fill="#26231f" stroke="#fff9ed" stroke-width="1.1"/>
+  <path class="lead" d="M363 433h16"/>
+  <text class="body" x="385" y="438">Base + four</text>
+  <text class="body" x="385" y="457">side brackets</text>
+  <text class="small" x="30" y="520">Lift the lid and shell vertically. Carry the Spark by its own chassis.</text>
+  <text class="title" x="535" y="55">Powered open bench</text>
+  <text class="body" x="535" y="79">Remove the shell, lid, and all four brackets.</text>
+  <rect x="629" y="117" width="330" height="372" rx="10" fill="#f2e8d9" stroke="#ab8d68" stroke-dasharray="5 5"/>
+  <rect x="727" y="314" width="135" height="116" rx="9" fill="#d8b368" stroke="#42372a" stroke-width="2"/>
+  <path d="M736 318h116" stroke="#322c24" stroke-width="5" stroke-dasharray="9 5"/>
+  <text class="small" x="794" y="359" text-anchor="middle">DGX Spark</text>
+  <text class="small" x="794" y="380" text-anchor="middle">150 × 150 mm</text>
+  <text class="small" x="794" y="407" text-anchor="middle">Front</text>
+  <path class="dimension" d="M795 127v175"/>
+  <path class="dimension" d="M795 442v35"/>
+  <path class="dimension" d="M640 373h77"/>
+  <path class="dimension" d="M873 373h76"/>
+  <rect x="713" y="189" width="164" height="42" rx="7" fill="#faf6ef"/>
+  <text class="body" x="794" y="215" text-anchor="middle">400 mm rear</text>
+  <text class="small" x="677" y="396" text-anchor="middle">20 mm</text>
+  <text class="small" x="909" y="396" text-anchor="middle">20 mm</text>
+  <text class="small" x="814" y="470">100 mm front</text>
+  <text class="small" x="535" y="520">Top view. NVIDIA clearances shown schematically, with rear I/O exposed.</text>
+</svg>

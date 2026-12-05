@@ -1,0 +1,2 @@
+# Keep Open CASCADE's STEP exports byte-for-byte, including its line padding.
+*.step -whitespace -text

@@ -1,11 +1,12 @@
 # Bymyself One commercial model
 
-Commercial model, 5 December 2026. Quinze Softwares Inc. offers Bymyself One to individuals for outright purchase or monthly rental. The website lists US$10,125 to purchase and US$405 per month to rent before applicable taxes. These prices use the base scenarios below. The company confirms terms and availability before accepting an order.
+Commercial model, 5 December 2026. Quinze Softwares Inc. offers Bymyself One for homes and teams through outright purchase or monthly rental. The website lists US$10,400 to purchase and US$420 per month to rent before applicable taxes. These prices use the base scenarios below. The company confirms terms and availability before accepting an order.
 
 ## What the customer gets
 
 - **Purchase.** One payment buys the appliance and includes two years of signed software and model updates on sealed physical media. Buyers keep the media and can continue using their hardware and legitimately acquired versions indefinitely without recurring fees, activation, or internet access. Extended service, later updates, and upgrades can be optional purchases.
 - **Rental.** A recurring payment covers use of a company-owned appliance, the scheduled physical update service, and support during the hire. Model a minimum utilization rate across the fleet through sizing and turnaround, without telemetry or remote shutdown. Pilot return, local export, and documented data-erasure procedures before offering rentals. Publish cancellation, loss, damage, and data-handling terms before a paid pilot.
+- **Local sharing preview.** The appliance owner can opt in to sharing with approved family members or teammates on the local network. Air-gapped use keeps the appliance disconnected and discovery disabled. Local sharing requires its own setup and compatibility checks.
 - **Update experience.** Mail a numbered sealed kit, including a printed release summary and verification instructions. The appliance checks its local trust anchor, package integrity, target platform, and approved version before applying an update. Customers keep the kit. The Privacy Passport records the media ID, version, verification result, and recovery state. Personal visits are an optional separately quoted service and excluded from the standard cost model.
 
 ## Purchase unit economics
@@ -28,7 +29,7 @@ Example model in USD, before tax, duty, foreign exchange, or retail channel fees
 | Allocated operating cost | 200 | Fulfillment, compliance and overhead allowance |
 | **Total before payment fees** | **6,983** | Model contribution cost |
 
-A 28% target contribution after assumed payment fees of 3% plus $0.30 yields `(6,983 + 0.30) ÷ (1 − 0.03 − 0.28) = $10,120.72`. Cash acquisition is the basis for the example. Any optional installment product needs an independently costed finance and consumer-terms review. At $10,125 the modeled contribution is approximately $2,838 or 28.0%. A 28% contribution is a target before taxes and unallocated company costs. These values are internal inputs for pricing research.
+A 28% target contribution after assumed payment fees of 3% plus $0.30 yields `(6,983 + 0.30) ÷ (1 − 0.03 − 0.28) = $10,120.72`. Cash acquisition is the basis for the example. Any optional installment product needs an independently costed finance and consumer-terms review. At $10,400 the modeled contribution is approximately $3,105 or 29.9%, before taxes and unallocated company costs. These values are internal inputs for pricing research.
 
 ## Rental unit economics
 
@@ -41,7 +42,7 @@ recovery = (A - s*A/(1+r)^n) * r/(1-(1+r)^(-n))
 monthly rental floor = (recovery/u + v)/(1-m)
 ```
 
-The base scenario yields $402.84 per paid month. Cash is spent before rental revenue arrives. Model idle and return intervals, replacement stock, major losses, and warranty overlap explicitly in fleet cash forecasts. Add regional delivery and return costs before committing to a service area.
+The base scenario yields a floor of $402.84 per paid month. At $420 the modeled contribution is approximately $118 or 28.1% per paid month. Cash is spent before rental revenue arrives. Model idle and return intervals, replacement stock, major losses, and warranty overlap explicitly in fleet cash forecasts. Add regional delivery and return costs before committing to a service area.
 
 | Scenario | DGX Spark USD | Rental inputs (utilization / annual capital / residual) | Purchase floor | Rental floor per paid month |
 | --- | ---: | --- | ---: | ---: |

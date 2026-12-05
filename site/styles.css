@@ -867,7 +867,7 @@ figcaption {
   padding-block: clamp(3rem, 7vw, 6.75rem);
 }
 
-:where(.page-section, .privacy-section, .contact-section, .site-tabs, .site-panel [id]) {
+:where(.page-section, .privacy-section, .contact-section, .audience-paths article, .device-modes article, .site-tabs, .site-panel [id]) {
   scroll-margin-block-start: 1.25rem;
 }
 
@@ -897,20 +897,27 @@ figcaption {
   font-size: clamp(1rem, 1.35vw, 1.14rem);
 }
 
-.use-cases {
+.audience-paths {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1.25rem clamp(1.75rem, 4vw, 4rem);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(.85rem, 2vw, 1.5rem);
   grid-column: 1 / -1;
-  margin-block-start: clamp(.4rem, 4vw, 2.8rem);
+  margin-block-start: clamp(.4rem, 3vw, 1.8rem);
 }
 
-.use-cases article {
-  border-block-start: 1px solid var(--rule);
-  padding-block-start: 1rem;
+.audience-paths article {
+  padding: clamp(1.25rem, 3vw, 2.35rem);
+  border: 1px solid var(--rule);
+  border-radius: 1.4rem;
+  background: var(--panel);
 }
 
-.use-cases h3,
+.audience-paths .eyebrow {
+  margin-block-end: .55rem;
+}
+
+.audience-paths h3,
+.device-modes h3,
 .privacy-copy h3,
 .ownership-options h3 {
   margin: 0 0 .4rem;
@@ -920,7 +927,8 @@ figcaption {
   letter-spacing: -.035em;
 }
 
-.use-cases p,
+.audience-paths p:not(.eyebrow),
+.device-modes p,
 .privacy-copy p,
 .ownership-options p {
   max-width: 49ch;
@@ -936,7 +944,28 @@ figcaption {
 }
 
 .privacy-section .section-heading {
-  margin-block-end: clamp(1.8rem, 5vw, 4rem);
+  margin-block-end: clamp(1.6rem, 4vw, 3rem);
+}
+
+.device-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem clamp(1.75rem, 4vw, 4rem);
+  margin-block-end: clamp(2.35rem, 5vw, 4rem);
+}
+
+.device-modes article {
+  padding-block-start: .95rem;
+  border-block-start: 1px solid #75665c;
+}
+
+.device-guide .guide-steps {
+  margin-block: 1rem;
+}
+
+.device-vault-title {
+  margin: 1.65rem 0 .3rem;
+  font-size: 1.1rem;
 }
 
 .privacy-details {
@@ -1068,7 +1097,8 @@ figcaption {
 
   .section-heading h2 { text-wrap: wrap; }
 
-  .use-cases { grid-template-columns: minmax(0, 1fr); }
+  .audience-paths,
+  .device-modes { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 31rem) {

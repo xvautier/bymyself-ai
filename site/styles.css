@@ -867,7 +867,7 @@ figcaption {
   padding-block: clamp(3rem, 7vw, 6.75rem);
 }
 
-:where(.page-section, .privacy-section, .contact-section, .audience-paths article, .device-modes article, .site-tabs, .site-panel [id]) {
+:where(.page-section, .privacy-section, .contact-section, .household-vision, .audience-paths article, .device-modes article, .site-tabs, .site-panel [id]) {
   scroll-margin-block-start: 1.25rem;
 }
 
@@ -897,12 +897,29 @@ figcaption {
   font-size: clamp(1rem, 1.35vw, 1.14rem);
 }
 
-.audience-paths {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: clamp(.85rem, 2vw, 1.5rem);
+.household-vision {
   grid-column: 1 / -1;
   margin-block-start: clamp(.4rem, 3vw, 1.8rem);
+}
+
+.household-vision > h3 {
+  margin: 0;
+  font-size: clamp(1.9rem, 4vw, 3.2rem);
+  font-weight: 650;
+  letter-spacing: -.045em;
+  line-height: 1.1;
+}
+
+.household-vision > p:not(.eyebrow) {
+  margin: .65rem 0 0;
+  color: var(--muted);
+}
+
+.audience-paths {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(.85rem, 2vw, 1.5rem);
+  margin-block-start: clamp(1.15rem, 2.5vw, 2rem);
 }
 
 .audience-paths article {
@@ -916,7 +933,7 @@ figcaption {
   margin-block-end: .55rem;
 }
 
-.audience-paths h3,
+.audience-paths h4,
 .device-modes h3,
 .privacy-copy h3,
 .ownership-options h3 {
@@ -958,6 +975,8 @@ figcaption {
   padding-block-start: .95rem;
   border-block-start: 1px solid #75665c;
 }
+
+.device-modes p + p { margin-block-start: .75rem; }
 
 .device-guide .guide-steps {
   margin-block: 1rem;

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Bymyself One is a personal AI appliance for homes and teams. Explore local sharing, air-gapped use, purchase and rental options, and Bymyself OS.">
+  <meta name="description" content="Bymyself One is a personal AI appliance for the household. Explore the family vision, the isolated device preview, standalone air-gapped use, and purchase and rental prices.">
   <meta name="theme-color" content="#faf8f3">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
@@ -23,7 +23,7 @@
       </a>
       <nav class="site-nav" aria-label="Main navigation">
         <a href="#for-home">For home</a>
-        <a href="#for-work">For work</a>
+        <a href="#for-work">Work from home</a>
         <a href="#os">Bymyself OS</a>
         <a href="#privacy">Privacy</a>
       </nav>
@@ -36,7 +36,7 @@
       <div class="hero-copy">
         <p class="eyebrow">Bymyself One</p>
         <h1 id="hero-title">Own your intelligence.</h1>
-        <p class="hero-summary">A local AI companion for home and work, on a computer by Quinze Softwares Inc.</p>
+        <p class="hero-summary">Local AI for your workday and your household, on one computer you own.</p>
         <dl class="hero-pricing">
           <div>
             <dt>Purchase</dt>
@@ -61,25 +61,35 @@
     <section class="one-section page-section shell" id="one" aria-labelledby="one-title">
       <div class="section-heading">
         <p class="eyebrow">Bymyself One</p>
-        <h2 id="one-title">One appliance. Room for everyone.</h2>
-        <p>Bymyself One is a dedicated computer for local AI at home or at work. Keep your models, files, and working context on a machine you control. The reference design pairs an NVIDIA DGX Spark with a removable, 3D-printed enclosure.</p>
+        <h2 id="one-title">A companion for the whole household.</h2>
+        <p>Bymyself One puts a dedicated computer for local AI in your home. The reference design pairs an NVIDIA DGX Spark with a removable, 3D-printed enclosure.</p>
       </div>
       <figure class="one-figure">
         <img src="concept-living.webp" alt="A rounded Bymyself One concept on a sunlit shelf alongside books and a plant" width="1200" height="800" loading="lazy">
         <figcaption>Product concept · Bymyself One in a home workspace</figcaption>
       </figure>
-      <div class="audience-paths">
-        <article id="for-home" aria-labelledby="home-title">
-          <p class="eyebrow">For home</p>
-          <h3 id="home-title">One AI computer for the household.</h3>
-          <p>Ask Bymyself to plan meals, make practice questions, or sketch a family trip. With optional local sharing, family members can ask from their own phones and computers.</p>
-        </article>
-        <article id="for-work" aria-labelledby="work-title">
-          <p class="eyebrow">For work</p>
-          <h3 id="work-title">Local AI for your team.</h3>
-          <p>Ask Bymyself to turn meeting notes into a checklist, revise a draft, or explain a code change. Approved teammates can use one appliance on the office network where local sharing is enabled.</p>
-        </article>
-      </div>
+      <section class="household-vision" id="for-home" aria-labelledby="home-title">
+        <p class="eyebrow">Household vision</p>
+        <h3 id="home-title">A day with Bymyself One</h3>
+        <p>One appliance for the family, with separate profiles and private conversation histories on the roadmap.</p>
+        <div class="audience-paths">
+          <article id="for-work" aria-labelledby="work-title">
+            <p class="eyebrow">8:45 a.m. · Work from home</p>
+            <h4 id="work-title">Your workday, on your own AI.</h4>
+            <p>At your home desk, ask why a test is failing, then review the suggested code change. Before a call, compare two document excerpts and use the differences to sharpen your report.</p>
+          </article>
+          <article aria-labelledby="teen-title">
+            <p class="eyebrow">4 p.m. · Teen study time</p>
+            <h4 id="teen-title">Build understanding with practice.</h4>
+            <p>A teenager gets a hint on an algebra problem, tries it, then asks for another problem to check their reasoning.</p>
+          </article>
+          <article aria-labelledby="child-title">
+            <p class="eyebrow">6:30 p.m. · Learn together</p>
+            <h4 id="child-title">Make reading time fun.</h4>
+            <p>A younger child and a parent ask for a short dinosaur story at the child’s reading level. They take turns reading it to each other.</p>
+          </article>
+        </div>
+      </section>
     </section>
 
     <section class="privacy-section" id="privacy" aria-labelledby="privacy-title">
@@ -89,8 +99,9 @@
         </div>
         <div class="device-modes">
           <article id="shared-device" aria-labelledby="shared-device-title">
-            <h3 id="shared-device-title">Local sharing preview</h3>
-            <p>Enable local sharing to invite people on your home or office network to use the appliance’s AI. In the preview, <strong>Add a Device</strong> on Mac helps find nearby appliances. On iPhone, Android, Mac, and Windows, open the appliance’s secure local address and pair with a code from the owner. Install the device companion from your browser where supported.</p>
+            <h3 id="shared-device-title">Isolated device preview</h3>
+            <p>The device-sharing preview lets a paired client ask the appliance’s local model a question. Both use a dedicated, physically isolated home network with no internet uplink. Disconnect the client from other networks, including cellular, before use.</p>
+            <p>On Mac, <strong>Add a Device</strong> helps find the appliance on that network. The browser companion is designed for iPhone, Android, Mac, and Windows. Pair using the appliance’s secure local address and a code from the owner.</p>
           </article>
           <article aria-labelledby="air-gap-title">
             <h3 id="air-gap-title">Air-gapped mode</h3>
@@ -139,7 +150,7 @@
       <div class="section-heading">
         <p class="eyebrow">Bymyself OS</p>
         <h2 id="os-title">Ask Bymyself directly.</h2>
-        <p>Bymyself OS is the local AI environment for Bymyself One. Start with a question, work through a draft, or ask for help understanding code. In the shared-device preview, a model runs on your appliance and answers from there. <a href="#principles">See how it works</a>.</p>
+        <p>Bymyself OS is the local AI environment for Bymyself One. Start with a question, work through a draft, or ask for help understanding code. In the isolated device preview, a local model answers from your appliance. <a href="#principles">See how it works</a>.</p>
         <p>The separate Desktop Vault beta for Apple Silicon Macs and Ubuntu 24.04 x64 lets you save and search past conversations on your own computer. <a href="#download">Explore the Desktop Vault</a>.</p>
       </div>
       <div class="site-tabs" id="site-tabs" role="tablist" aria-label="Bymyself software">
@@ -439,7 +450,7 @@
           <div class="content-panel" id="principles">
             <h3 id="principles-title">Start a conversation.</h3>
             <div id="intro-how-it-works" class="device-guide">
-              <p>Open the companion in the shared-device preview and ask Bymyself a question in your own words. Your first question is all you need to get started.</p>
+              <p>Open the companion in the isolated device preview and ask Bymyself a question in your own words. Your first question is all you need to get started.</p>
               <ol class="guide-steps" role="list">
                 <li><h4>Ask</h4><p>Plan meals from what’s on hand, draft a message, or ask what a code snippet does.</p></li>
                 <li><h4>Follow up</h4><p>Add a detail, explore a different approach, or ask for a suggested code change.</p></li>

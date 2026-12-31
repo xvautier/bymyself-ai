@@ -43,6 +43,42 @@
 .brief-views button[aria-pressed="true"] { color: var(--accent); border-bottom-color: currentColor; }
 .brief-views button:enabled:hover { color: var(--accent); background: transparent; }
 .brief-scroll { overflow-y: auto; overscroll-behavior: contain; padding: var(--brief-space); }
+.brief-model-label {
+  display: block;
+  margin: 1rem 0 .15rem;
+  padding-top: .9rem;
+  border-top: 1px solid var(--brief-line);
+}
+.brief-model {
+  width: 100%;
+  min-width: 0;
+  margin-top: .65rem;
+  font-size: .9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.brief-model::file-selector-button {
+  font: inherit;
+  font-weight: 650;
+  color: var(--accent);
+  background: var(--selected, var(--sky, var(--paper)));
+  border: 1px solid var(--brief-line);
+  padding: .36rem .55rem;
+  margin-inline-end: .7rem;
+  cursor: pointer;
+}
+.brief-model-actions, .brief-references { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
+.brief-model-actions { margin-top: .7rem; }
+.brief-generate { color: var(--button, var(--paper)); background: var(--accent); border-color: var(--accent); }
+#brief-dialog .brief-generate:enabled:hover { background: var(--accent); filter: brightness(1.12); }
+.brief-progress { display: block; width: 100%; height: .55rem; margin-top: .95rem; accent-color: var(--accent); }
+.brief-model-status { font-size: .88rem; font-variant-numeric: tabular-nums; color: var(--muted); }
+.brief-model-status:not(:empty) { margin-top: .7rem; }
+.brief-model-status[data-error] { color: var(--negative); }
+.brief-output:not(:empty) { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--brief-line); }
+.brief-paragraph { white-space: pre-wrap; line-height: 1.6; }
+.brief-references { margin-top: .4rem; }
+.brief-references + .brief-paragraph { margin-top: 1rem; }
 .brief-stats { font-size: .88rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .brief-stats + p { margin-top: .2rem; }
 .brief-warning { color: var(--negative); font-size: .9rem; }
@@ -100,7 +136,8 @@
 @media (max-width: 32rem) {
   .brief-byline { gap: .2rem .6rem; }
   .brief-date { width: 100%; }
-  .brief-views button { font-size: .88rem; }
+  .brief-views { gap: .45rem; justify-content: space-between; }
+  .brief-views button { font-size: .82rem; min-width: 0; }
   .brief-paging { gap: .3rem; }
   .brief-paging button { padding: .45rem .42rem; font-size: .83rem; }
 }

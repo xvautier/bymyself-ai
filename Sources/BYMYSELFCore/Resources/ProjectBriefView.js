@@ -44,6 +44,10 @@ function ProjectBriefView(dialog, onBuilt) {
       changed.toLocaleString() + " changed", removed.toLocaleString() + " removed"].join(" · ");
   }
 
+  function sourceKey({ key, recordID, start, end }) {
+    return JSON.stringify([key, recordID, start, end]);
+  }
+
   function clear() {
     controller?.abort();
     controller = null;
@@ -58,7 +62,8 @@ function ProjectBriefView(dialog, onBuilt) {
     const selected = conversation.indexOf(record);
     const source = node("div", "brief-context");
     const bar = node("div", "brief-toolbar");
-    const back = button("brief-back", "Back to brief", () => {
+    const backLabel = trigger.closest?.(".brief-references") ? "Back to narrative" : "Back to brief";
+    const back = button("brief-back", backLabel, () => {
       source.remove();
       brief.hidden = false;
       trigger.focus();
@@ -105,6 +110,129 @@ function ProjectBriefView(dialog, onBuilt) {
     display(selected - 1, true);
   }
 
+  function narrativePanel(result, signal, sourceButton, invalidateSource) {
+    const panel = node("section", "brief-draft");
+    const evidence = new Map();
+    for (const group of [...result.timeline, ...result.highlights]) {
+      for (const citation of group.sources) evidence.set(sourceKey(citation), citation);
+    }
+    if (!evidence.size || typeof ProjectNarrative === "undefined") {
+      panel.append(node("p", "brief-meta", !evidence.size
+        ? "Add conversations with source passages to this project before generating a narrative."
+        : "Local narrative generation is unavailable in this edition. You can still read the highlights and timeline."));
+      return { panel, leave() {} };
+    }
+
+    const file = node("input", "brief-model");
+    file.id = "brief-model";
+    file.type = "file"; // Model stores may use an extensionless filename.
+    const label = node("label", "brief-model-label", "Local model file");
+    label.htmlFor = file.id;
+    const help = node("p", "brief-meta",
+      "Choose a fully downloaded Qwen2.5 1.5B Instruct Q4_K_M GGUF file (about 940 MiB). Files without an extension work too.");
+    help.id = "brief-model-help";
+    file.setAttribute("aria-describedby", help.id);
+    const actions = node("div", "brief-model-actions");
+    const generate = button("brief-generate", "Generate narrative", run);
+    const cancel = button("brief-cancel", "Cancel", () => {
+      reset();
+      state.textContent = "Generation canceled. Choose a model to try again.";
+      file.focus();
+    });
+    const clearDraft = button("brief-unload", "Clear draft", () => {
+      reset();
+      file.focus();
+    });
+    const progress = node("progress", "brief-progress");
+    progress.setAttribute("aria-label", "Narrative generation");
+    const state = node("p", "brief-model-status");
+    state.setAttribute("role", "status");
+    const draft = node("div", "brief-output");
+    actions.append(generate, cancel, clearDraft);
+    panel.append(node("p", "brief-stats", "Draft a narrative from project passages"),
+      node("p", "brief-meta", "Generation runs offline on this device. No account is needed. Closing the brief clears the draft."),
+      label, help, file, actions, progress, state, draft);
+
+    // Only the finished draft survives a view change. The driver releases its
+    // model on completion or abort. Drop the file selection in either case.
+    let job;
+    function reset(keepSelection = false) {
+      invalidateSource();
+      const running = job;
+      job = null;
+      running?.abort();
+      if (!keepSelection) file.value = "";
+      generate.disabled = !keepSelection;
+      cancel.hidden = progress.hidden = true;
+      clearDraft.hidden = !keepSelection;
+      clearDraft.textContent = "Remove file";
+      state.textContent = "";
+      state.removeAttribute("data-error");
+      draft.replaceChildren();
+    }
+    reset();
+    file.addEventListener("change", () => reset(Boolean(file.files[0])));
+    signal.addEventListener("abort", () => reset(), { once: true });
+
+    async function run() {
+      if (signal.aborted || job || !file.files[0]) return;
+      reset(true);
+      const active = new AbortController();
+      job = active;
+      generate.disabled = clearDraft.hidden = true;
+      cancel.hidden = progress.hidden = false;
+      function update(stage, completed, total) {
+        if (active !== job) return;
+        const writing = stage === "writing";
+        const action = writing ? "Writing narrative" : stage === "reading" ? "Reading passages" : "Loading model";
+        const fraction = total > 0 && Number.isFinite(completed) ? Math.min(1, completed / total) : null;
+        if (fraction === null || writing) progress.removeAttribute("value");
+        else progress.value = fraction;
+        const detail = writing && completed > 0 ? count(completed, "token")
+          : fraction === null ? "" : Math.floor(fraction * 100) + "%";
+        state.textContent = action + (detail ? " · " + detail : "…");
+      }
+      update("loading");
+      let paragraphs;
+      try {
+        paragraphs = await ProjectNarrative.generate(file.files[0], result, active.signal, update);
+      } catch (error) {
+        if (active !== job) return;
+        reset();
+        if (error?.name !== "AbortError") {
+          state.setAttribute("data-error", "true");
+          state.textContent = error?.message || "Generation failed. Check the model file and try again.";
+        }
+        return;
+      }
+      if (active !== job) return;
+      job = null;
+      reset();
+      // Use only the current brief's source objects and never interpret model text as markup.
+      if (!Array.isArray(paragraphs) || !paragraphs.length || !paragraphs.every(p =>
+        typeof p?.text === "string" && p.text.trim() && Array.isArray(p.sources) && p.sources.length &&
+        p.sources.every(citation => citation && evidence.has(sourceKey(citation))))) {
+        state.setAttribute("data-error", "true");
+        state.textContent = "The model did not return a draft with valid sources. Review Highlights or try again.";
+        return;
+      }
+      state.textContent = "AI draft from selected passages. Check each sentence against its sources. The model has been unloaded.";
+      clearDraft.textContent = "Clear draft";
+      clearDraft.hidden = false;
+      for (const paragraph of paragraphs) {
+        const references = node("div", "brief-references");
+        for (const key of new Set(paragraph.sources.map(sourceKey))) {
+          const citation = evidence.get(key);
+          const link = sourceButton(citation);
+          link.title = metadata(citation);
+          references.append(link);
+        }
+        draft.append(node("p", "brief-paragraph", paragraph.text), references);
+      }
+    }
+    return { panel, leave() { if (job || file.files[0]) reset(); } };
+  }
+
   async function open(data, project) {
     clear();
     controller = new AbortController();
@@ -142,19 +270,21 @@ function ProjectBriefView(dialog, onBuilt) {
     const views = node("div", "brief-views");
     views.setAttribute("role", "group");
     views.setAttribute("aria-label", "Brief view");
-    const overview = button("brief-highlights", "Highlights", () => render(false));
-    const history = button("brief-timeline", "Decision timeline", () => render(true));
-    views.append(overview, history);
+    const overview = button("brief-highlights", "Highlights", () => render("highlights"));
+    const history = button("brief-timeline", "Decision timeline", () => render("timeline"));
+    const narrative = button("brief-narrative", "Narrative", () => render("narrative"));
+    views.append(overview, history, narrative);
     brief.replaceChildren(views, body);
     const summary = node("p", "brief-stats", updateSummary(stats));
     const notice = node("p", "brief-warning");
     notice.setAttribute("role", "alert");
     let request = 0;
+    let narrativeView;
     // A passage keeps the same source number when switching between views.
     const numbers = new Map();
 
     function sourceNumber(citation) {
-      const key = JSON.stringify([citation.key, citation.recordID, citation.start, citation.end]);
+      const key = sourceKey(citation);
       if (!numbers.has(key)) numbers.set(key, numbers.size + 1);
       return numbers.get(key);
     }
@@ -209,14 +339,21 @@ function ProjectBriefView(dialog, onBuilt) {
       body.append(list);
     }
 
-    function render(showTimeline) {
+    function render(view) {
       ++request;
-      overview.setAttribute("aria-pressed", String(!showTimeline));
-      history.setAttribute("aria-pressed", String(showTimeline));
+      overview.setAttribute("aria-pressed", String(view === "highlights"));
+      history.setAttribute("aria-pressed", String(view === "timeline"));
+      narrative.setAttribute("aria-pressed", String(view === "narrative"));
       notice.textContent = "";
-      body.replaceChildren(summary, status, notice);
       body.scrollTop = 0;
-      if (!showTimeline) {
+      if (view === "narrative") {
+        narrativeView ??= narrativePanel(result, signal, sourceButton, () => { ++request; notice.textContent = ""; });
+        body.replaceChildren(notice, narrativeView.panel);
+        return;
+      }
+      narrativeView?.leave();
+      body.replaceChildren(summary, status, notice);
+      if (view === "highlights") {
         const conversations = new Set(highlights.flatMap(group => group.sources.map(source => source.key)));
         status.textContent = highlights.length
           ? count(highlights.length, "passage") + " from " + count(conversations.size, "conversation") +
@@ -238,7 +375,7 @@ function ProjectBriefView(dialog, onBuilt) {
         addList(undated, "undated");
       }
     }
-    render(false);
+    render("highlights");
   }
   return { open, clear };
 }

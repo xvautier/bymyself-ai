@@ -81,7 +81,7 @@ Use **Pause**, **Resume**, or **Stop** to control a run. Use **Classify new reco
 
 Create a project in **Projects**. When you find a useful message in **Dataset**, choose **Add to project** to include the whole conversation. Open the project to review or remove its conversations. Save the encrypted vault to keep your changes in the portable and Ubuntu editions.
 
-Choose **Build Brief** to open two local views of the included conversations.
+Choose **Build Brief** to review the included conversations offline.
 
 - **Highlights** selects up to 16 passages from across the project. Repeated wording appears once, with links to up to five occurrences.
 - **Decision timeline** shows up to 150 groups of user decisions, directions and changes of plan, oldest first. Adjacent restatements share an entry. A decision made again after a reversal gets a separate entry. Dated events take priority, and undated messages appear separately when there is room.
@@ -91,6 +91,14 @@ Select any numbered **Source** to highlight its exact passage and read the surro
 Build again after importing or editing evidence. Each build reports new, changed, reused and removed messages. The app checks project membership and message fingerprints, reuses unchanged passage offsets and scores, and rebuilds the ordering and groups. Editing the project name or description triggers fresh scoring.
 
 The encrypted vault can retain an optional index of record IDs, fingerprints, roles, passage offsets, labels and scores. It contains no extra copy of the conversation text. The Mac app saves the index automatically. Choose **Save encrypted vault** in the portable or desktop app to keep it across sessions. The standalone HTML reader can reuse a saved index and update it in memory. It leaves the file unchanged. Locking clears the open brief. All processing runs on your device without network access, model downloads or extra files.
+
+### Optional offline narrative
+
+Open **Projects → Build Brief → Narrative**. Choose an existing **Qwen2.5 1.5B Instruct Q4_K_M** model in GGUF v3 format, then choose **Generate**. The file may be extensionless. Use a fully downloaded, trusted file on local storage. Allow about 940 MiB for the file and additional working memory during generation. The CPU inference code ships with the app. The app never downloads weights or connects to an inference service. Highlights and the decision timeline work without a model.
+
+The draft covers selected passages, up to three short paragraphs. The app prepares each paragraph from a separate set of evidence and binds the original citations to that set. Follow the numbered sources to see the exact supporting passages and their speakers. The model can still omit facts, misinterpret a reversal or introduce unsupported wording. Verify important claims against those passages.
+
+Generation is optional and runs on demand. Cancel it or switch back to the other views at any time. The app releases the model after generation. Closing the brief or locking clears the draft and the file selection. The vault, shared exports and brief index contain neither generated text nor model paths. Save the vault with this version to use Narrative in the standalone HTML reader. In the browser, choose a local file each time and use a browser with WebAssembly SIMD support.
 
 ## Privacy
 

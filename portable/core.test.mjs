@@ -859,6 +859,13 @@ test("builds a reproducible, closed single-file app with verified CSP hashes", (
     const encodedReader = /const reader = vaultCore\.decode\.decode\(vaultCore\.fromBase64\("([A-Za-z0-9+/=]+)"\)\)/.exec(app);
     assert.equal(Buffer.from(encodedReader[1], "base64").toString("utf8"), reader);
     for (const document of [app, reader]) {
+      assert.ok(document.includes("const ProjectNarrative"));
+      assert.ok(document.includes("const NarrativeModel"));
+      assert.ok(document.includes("'wasm-unsafe-eval'"));
+      assert.ok(!document.includes("'unsafe-eval'"));
+      assert.ok(!document.includes("{{NARRATIVE_KERNEL}}"));
+      const kernel = readFileSync(file("../Sources/BYMYSELFCore/Resources/NarrativeKernel.wasm")).toString("base64");
+      assert.ok(document.includes(kernel));
       for (const resource of ["style", "script"]) {
         const embedded = new RegExp("<" + resource + ">([\\s\\S]*?)</" + resource + ">").exec(document);
         const digest = createHash("sha256").update(embedded[1], "utf8").digest("base64");

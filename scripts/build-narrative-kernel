@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+out="$root/Sources/BYMYSELFCore/Resources/NarrativeKernel.wasm"
+compiler=$(printenv CLANG || printf clang)
+linker=$(printenv WASM_LD || printf wasm-ld)
+if ! command -v "$linker" >/dev/null && command -v rustc >/dev/null; then
+    host=$(rustc -vV | sed -n 's/^host: //p')
+    linker="$(rustc --print sysroot)/lib/rustlib/$host/bin/gcc-ld/wasm-ld"
+fi
+obj=$(mktemp)
+trap 'rm -f "$obj"' EXIT
+"$compiler" --target=wasm32-unknown-unknown -std=c11 -Wall -Wextra -Werror \
+    -ffreestanding -fno-builtin -nostdlib -O3 -msimd128 -ffp-contract=off \
+    -c "$root/Sources/CNarrativeKernel/NarrativeKernel.c" -o "$obj"
+"$linker" --strip-all --gc-sections --no-entry --export-memory --max-memory=1610612736 \
+    "$obj" -o "$out"
+chmod 644 "$out"

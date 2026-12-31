@@ -418,7 +418,7 @@ public enum LocalScanner {
         return canonicalRoot
     }
 
-    private static func isCloudStorage(_ url: URL) -> Bool {
+    static func isCloudStorage(_ url: URL) -> Bool {
         let parts = url.pathComponents
         return zip(parts, parts.dropFirst()).contains { parent, child in
             parent.lowercased() == "library" && ["cloudstorage", "mobile documents"].contains(child.lowercased())

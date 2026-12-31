@@ -258,6 +258,18 @@ async function runPageVerification(passphrase, fixture, savedVault) {
       !events[1].hasAttribute("data-change") || !document.querySelector(".brief-undated")) {
     throw new Error("Sample decisions must group repeats and preserve the later change and undated instruction.");
   }
+  document.querySelector(".brief-narrative").click();
+  const modelPicker = document.querySelector(".brief-model");
+  const generate = document.querySelector(".brief-generate");
+  if (!generate.disabled) throw new Error("Narrative generation must wait for an explicit selection.");
+  const selection = new DataTransfer();
+  selection.items.add(new File(["GGUF"], "invalid.gguf"));
+  modelPicker.files = selection.files;
+  modelPicker.dispatchEvent(new Event("change"));
+  generate.click();
+  await waitFor(() => document.querySelector(".brief-model-status[data-error]"), "rejecting incompatible weights");
+  document.querySelector(".brief-highlights").click();
+  if (!document.querySelector(".brief-source")) throw new Error("Highlights must remain available without a model.");
   document.querySelector(".brief-close").click();
   byId("exit-sample").click();
   byId("passphrase").value = byId("confirm").value = passphrase;

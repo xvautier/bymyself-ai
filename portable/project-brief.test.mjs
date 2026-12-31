@@ -95,23 +95,35 @@ test("one long message can be cancelled before the entire transcript is processe
   await assert.rejects(ProjectBrief.generate(data, project, controller.signal), { name: "AbortError" });
 });
 
-test("the source view renders text literally, highlights only the cited range and clears on lock", async () => {
-  class Element {
-    constructor(tag) {
-      this.tag = tag;
-      this.children = [];
-      this.handlers = {};
-    }
-    setAttribute() {}
-    addEventListener(type, action) { this.handlers[type] = action; }
-    append(...items) { this.children.push(...items); }
-    replaceChildren(...items) { this.children = items; }
-    showModal() { this.open = true; }
-    close() { this.open = false; this.handlers.close(); }
-    focus() {}
-    scrollIntoView() { this.scrolled = true; }
-    find(fn) { return fn(this) ? this : this.children.map(item => item.find?.(fn)).find(Boolean); }
+class Element {
+  constructor(tag) {
+    this.tag = tag;
+    this.children = [];
+    this.handlers = {};
+    this.files = [];
   }
+  setAttribute(name, value) { this[name] = value; }
+  removeAttribute(name) { delete this[name]; }
+  set value(value) {
+    this.currentValue = value;
+    if (this.type === "file" && value === "") this.files = [];
+  }
+  get value() { return this.currentValue; }
+  addEventListener(type, action) { this.handlers[type] = action; }
+  append(...items) {
+    for (const item of items) if (item instanceof Element) item.parent = this;
+    this.children.push(...items);
+  }
+  replaceChildren(...items) { this.children = []; this.append(...items); }
+  remove() { this.parent.children = this.parent.children.filter(item => item !== this); }
+  showModal() { this.open = true; }
+  close() { this.open = false; this.handlers.close(); }
+  focus() {}
+  scrollIntoView() { this.scrolled = true; }
+  find(fn) { return fn(this) ? this : this.children.map(item => item.find?.(fn)).find(Boolean); }
+}
+
+test("the source view renders text literally, highlights only the cited range and clears on lock", async () => {
   const { ProjectBriefView } = runtime({ document: { createElement: tag => new Element(tag) } });
   const dialog = new Element("dialog");
   const view = ProjectBriefView(dialog);
@@ -148,6 +160,102 @@ function decisionData() {
 }
 
 const plain = value => JSON.parse(JSON.stringify(value));
+
+async function narrativeFixture() {
+  const calls = [];
+  const { ProjectBriefView } = runtime({
+    document: { createElement: tag => new Element(tag) },
+    ProjectNarrative: {
+      generate: (file, result, signal, update) => new Promise((resolve, reject) => {
+        calls.push({ file, signal, update, resolve, reject, citation: result.timeline[0].sources[1] });
+      }),
+    },
+  });
+  const dialog = new Element("dialog");
+  const view = ProjectBriefView(dialog);
+  const data = decisionData();
+  await view.open(data, project);
+  const get = name => dialog.find(item => item.className === "brief-" + name);
+  const click = name => get(name).handlers.click();
+  const choose = name => {
+    const input = get("model");
+    input.files = [{ name }];
+    input.handlers.change();
+  };
+  click("narrative");
+  return { view, data, dialog, get, click, choose, calls };
+}
+
+test("local narrative needs an explicit action, preserves literal text and opens the exact cited variant", async () => {
+  const { data, dialog, get, click, choose, calls } = await narrativeFixture();
+  assert.equal(get("generate").disabled, true);
+  assert.equal(get("model").type, "file");
+  assert.ok(!get("model").accept, "allow model files without an extension");
+  choose("extensionless");
+  assert.equal(calls.length, 0);
+  const pending = click("generate");
+  const call = calls[0];
+  assert.equal(call.file.name, "extensionless");
+  assert.equal(get("generate").disabled, true);
+  call.update("loading", 1, 4);
+  assert.equal(get("progress").value, .25);
+  call.update("reading", 3, 6);
+  assert.match(get("model-status").textContent, /Reading/);
+  call.update("writing", 12, 100);
+  assert.match(get("model-status").textContent, /12 tokens/);
+  const text = "<img src='fake'> The index was proposed.";
+  call.resolve([{ text, sources: [call.citation] }]);
+  await pending;
+  assert.equal(get("model").files.length, 0);
+  assert.equal(get("paragraph").textContent, text);
+  assert.ok(!dialog.find(n => n.tag === "img"));
+  assert.equal(get("source").textContent, "Source [2]");
+  await click("source");
+  assert.equal(dialog.find(n => n.tag === "mark").textContent, "Please use the Atlas index 📁!");
+  click("back");
+  click("timeline");
+  click("narrative");
+  assert.equal(get("paragraph").textContent, text);
+  assert.ok(!JSON.stringify(data).includes(text));
+  click("unload");
+  assert.ok(!get("paragraph"));
+});
+
+test("changing file or view, canceling and locking discard in-flight local narratives and stale progress", async () => {
+  const { view, dialog, get, click, choose, calls } = await narrativeFixture();
+  for (const action of ["replace", "cancel", "timeline", "lock"]) {
+    choose("model.gguf");
+    const pending = click("generate");
+    const call = calls.at(-1);
+    if (action === "replace") choose("new.gguf");
+    else if (action === "lock") view.clear();
+    else click(action);
+    assert.ok(call.signal.aborted, action);
+    if (action === "timeline") click("narrative");
+    call.update("writing", 99, 100);
+    call.resolve([{ text: "Stale draft.", sources: [call.citation] }]);
+    await pending;
+    assert.ok(!get("paragraph"));
+    assert.doesNotMatch(get("model-status")?.textContent ?? "", /99 tokens/);
+  }
+  assert.equal(dialog.open, false);
+  assert.equal(dialog.children.length, 0);
+});
+
+test("model errors and unknown citations leave no narrative and allow another file", async () => {
+  const { get, click, choose, calls } = await narrativeFixture();
+  choose("invalid.gguf");
+  const failed = click("generate");
+  calls[0].reject(new Error("Unsupported model."));
+  await failed;
+  assert.match(get("model-status").textContent, /Unsupported model/);
+  choose("model.gguf");
+  const pending = click("generate");
+  calls[1].resolve([{ text: "Unverified.", sources: [{ ...calls[1].citation, recordID: "unknown" }] }]);
+  await pending;
+  assert.ok(!get("paragraph"));
+  assert.match(get("model-status").textContent, /valid sources/);
+});
 
 test("updates only altered messages and recomputes chronological groups with exact source variants", async () => {
   const { ProjectBrief } = runtime();

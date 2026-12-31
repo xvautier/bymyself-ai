@@ -194,3 +194,92 @@ private func message(_ id: String, _ source: UUID, _ text: String, role: String 
     let withoutProject = try vault.unlock(passphrase: passphrase)
     #expect(withoutProject.projectBriefCache?[key] == nil)
 }
+
+private func gardenNarrativeFixture() throws -> (LocalProject, VaultContents, ProjectBrief.Result) {
+    let project = LocalProject(name: "Community garden", description: "Volunteer watering schedule")
+    let source = UUID()
+    let records = [
+        message("plan", source, "We decided to water the garden on Tuesday and Friday mornings.",
+                date: Date(timeIntervalSince1970: 1_780_000_000)),
+        message("suggestion", source, "I suggest asking the volunteers to water on weekends instead.",
+                role: "assistant", date: Date(timeIntervalSince1970: 1_780_003_600)),
+        message("change", source,
+                "We switched the watering schedule to Monday and Thursday mornings because the gate is locked on Tuesdays.",
+                date: Date(timeIntervalSince1970: 1_780_604_800))
+    ]
+    let data = VaultContents(records: records, projects: [project], recordProjects: ["plan": [project.id]])
+    return (project, data, try ProjectBrief.build(project: project, in: data))
+}
+
+@Test func narrativeRejectsTinyWeightsAndSymbolicLinks() throws {
+    let files = FileManager.default
+    let folder = files.temporaryDirectory.resolvingSymlinksInPath().appending(path: UUID().uuidString)
+    try files.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? files.removeItem(at: folder) }
+    let file = folder.appending(path: "weights")
+    let link = folder.appending(path: "link.gguf")
+    try Data("GGUF".utf8).write(to: file)
+    try files.createSymbolicLink(at: link, withDestinationURL: file)
+    let (_, _, brief) = try gardenNarrativeFixture()
+    #expect(throws: ProjectNarrative.Failure.format) {
+        try ProjectNarrative.generate(file: file, brief: brief) { _, _, _ in }
+    }
+    // Following the link would reach the same invalid weights and yield .format instead.
+    #expect(throws: ProjectNarrative.Failure.file) {
+        try ProjectNarrative.generate(file: link, brief: brief) { _, _, _ in }
+    }
+}
+
+@Test func narrativeChecksEvidenceAndCancellationBeforeOpeningWeights() async throws {
+    let missing = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let (project, _, populated) = try gardenNarrativeFixture()
+    let empty = try ProjectBrief.build(project: project, in: VaultContents(projects: [project]))
+    #expect(throws: ProjectNarrative.Failure.noEvidence) {
+        try ProjectNarrative.generate(file: missing, brief: empty) { _, _, _ in }
+    }
+    let task = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        return try ProjectNarrative.generate(file: missing, brief: populated) { _, _, _ in }
+    }
+    await #expect(throws: CancellationError.self) { try await task.value }
+}
+
+// Only run inference when the operator explicitly supplies a local model file.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["BYMYSELF_TEST_NARRATIVE_MODEL"]?.isEmpty == false))
+func offlineNarrativeLinksEveryDraftParagraphToTheOriginalPassages() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["BYMYSELF_TEST_NARRATIVE_MODEL"])
+    let (project, contents, brief) = try gardenNarrativeFixture()
+    #expect(brief.timeline.map(\.decision) == ["decision", "reversal"])
+    #expect(brief.timeline.flatMap(\.sources).allSatisfy { $0.role == "user" })
+    let evidence = (brief.timeline + brief.highlights).flatMap(\.sources)
+    #expect(evidence.contains { $0.recordID == "suggestion" && $0.role == "assistant" })
+
+    let draft = try ProjectNarrative.generate(file: URL(fileURLWithPath: path), brief: brief) { _, _, _ in }
+    #expect(!draft.isEmpty)
+    for paragraph in draft {
+        #expect(!paragraph.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        #expect(!paragraph.sources.isEmpty)
+        for citation in paragraph.sources {
+            #expect(evidence.contains(citation))
+            let original = try #require(ProjectBrief.resolve(citation, in: contents))
+            #expect(original.record.role == citation.role)
+            #expect(original.record.text[original.range].utf8.elementsEqual(citation.quote.utf8))
+        }
+    }
+
+    // Save only the brief index. A draft may quote the vault verbatim, so inspect the
+    // index separately from the original records and compare it with a fresh build.
+    var updated = contents
+    updated.rememberBrief(brief, project: project)
+    var fresh = contents
+    fresh.rememberBrief(try ProjectBrief.build(project: project, in: contents), project: project)
+    #expect(updated.projectBriefCache == fresh.projectBriefCache)
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .withoutEscapingSlashes
+    let serialized = String(decoding: try encoder.encode(updated.projectBriefCache), as: UTF8.self)
+    #expect(!serialized.contains(path))
+    for paragraph in draft {
+        let encodedText = String(decoding: try encoder.encode(paragraph.text), as: UTF8.self)
+        #expect(!serialized.contains(encodedText))
+    }
+}

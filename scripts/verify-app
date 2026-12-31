@@ -28,7 +28,8 @@ if [[ -d "$core_resources/Contents" ]]; then
 fi
 resources=(Vault.html LocalTagger.json InferenceMap.html)
 if [[ "$allow_legacy" == false ]]; then
-    resources+=(ProjectMembership.js ProjectBriefEngine.js ProjectBrief.js ProjectBriefView.js ProjectBrief.css)
+    resources+=(ProjectMembership.js ProjectBriefEngine.js ProjectBrief.js ProjectBriefView.js ProjectBrief.css
+                NarrativeModel.js ProjectNarrative.js NarrativeKernel.wasm)
 fi
 for resource in "${resources[@]}"; do
     test -r "$core_resources/$resource"

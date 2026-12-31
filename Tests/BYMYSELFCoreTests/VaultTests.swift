@@ -31,6 +31,11 @@ import Testing
     }
     #expect(document.contains("const ProjectBriefEngine"))
     #expect(document.contains("function ProjectBriefView"))
+    #expect(document.contains("const ProjectNarrative"))
+    #expect(document.contains("const NarrativeModel"))
+    #expect(!document.contains("{{NARRATIVE_KERNEL}}"))
+    #expect(document.contains("'wasm-unsafe-eval'"))
+    #expect(!document.contains("'unsafe-eval'"))
     #expect(document.contains("connect-src 'none'"))
     #expect(!document.contains("{{PROJECT_BRIEF"))
     for tag in ["script", "style"] {

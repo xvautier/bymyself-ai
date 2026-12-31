@@ -37,6 +37,22 @@ Run the following acceptance checks on an Apple Silicon Mac and an Intel Mac bef
 3. Build again and verify unchanged messages are reused. Add a conversation, remove another, and rebuild. Check the update counts, source links and absence of removed evidence. Save the encrypted vault, reopen it in the app and the HTML reader offline, and verify reuse after unlock.
 4. Lock during generation and again with a source open. Check that no excerpt remains visible and that the next successful build contains only the current evidence.
 
+### Verify optional narrative generation
+
+The macOS target and the standalone browser module build from the same CPU kernel in `Sources/CNarrativeKernel`. The browser module is bundled for offline builds. The app accepts one Qwen2.5 1.5B Instruct GGUF v3 file with the Qwen2 tokenizer, Q4_K and Q6_K matrices and F32 norms and biases. The tested Q4_K_M file has SHA-256 `183715c435899236895da3869489cc30ac241476b4971a20285b1a462818a5b4`. Do not put weights or vaults in the source archive.
+
+To rebuild the included module on a machine with Clang and wasm-ld, run `scripts/build-narrative-kernel`. Set `CLANG` and `WASM_LD` to explicit tool paths if needed. The helper can use Rust's bundled wasm-ld. Review changes to the module with the corresponding C changes. Test it before building the apps.
+
+The standard suites exercise malformed input, cancellation and citation handling with synthetic fixtures. For a real model check, provide the absolute path to a trusted local model in `BYMYSELF_TEST_NARRATIVE_MODEL` and run the following while disconnected.
+
+```sh
+test -r "${BYMYSELF_TEST_NARRATIVE_MODEL:?Set a local GGUF file path}"
+swift test --filter offlineNarrative
+node --test portable/narrative-kernel.test.mjs portable/narrative-model.test.mjs
+```
+
+Both real-model cases must run and pass. Stop if either is skipped, produces an empty draft or fails to resolve the quoted passages. On each target, try an unsupported file and confirm both original views remain usable. Try the real weights against synthetic decisions, check every source link, cancel while reading and writing, lock with a draft visible, and reopen the encrypted HTML file. Check that no draft or file selection survives, no external request occurs and inference requires an explicit new selection.
+
 ## Prepare a public release
 
 Prerequisites are a matching Developer ID Application identity with its private key in Keychain, a working notarytool Keychain profile, and an approved public source and download location.

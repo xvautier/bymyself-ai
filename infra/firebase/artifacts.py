@@ -170,7 +170,7 @@ RELEASE_070_PUBLIC_SOURCE = RELEASE_060_PUBLIC_SOURCE | {
 
 PRE_BRIEF_PUBLIC_SOURCE = RELEASE_070_PUBLIC_SOURCE | {"docs/releases/0.7.1.json"}
 
-PUBLIC_SOURCE = PRE_BRIEF_PUBLIC_SOURCE | {
+PRE_NARRATIVE_PUBLIC_SOURCE = PRE_BRIEF_PUBLIC_SOURCE | {
     "Sources/BYMYSELFApp/ProjectBriefView.swift",
     "Sources/BYMYSELFCore/ProjectBrief.swift",
     "Sources/BYMYSELFCore/Resources/ProjectMembership.js",
@@ -182,6 +182,21 @@ PUBLIC_SOURCE = PRE_BRIEF_PUBLIC_SOURCE | {
     "portable/brief-engine.test.mjs",
     "portable/project-brief.test.mjs",
     "Sources/BYMYSELFCore/VaultReader.swift",
+}
+
+
+PUBLIC_SOURCE = PRE_NARRATIVE_PUBLIC_SOURCE | {
+    "Sources/BYMYSELFApp/ProjectNarrativeView.swift",
+    "Sources/BYMYSELFCore/ProjectNarrative.swift",
+    "Sources/BYMYSELFCore/Resources/NarrativeKernel.wasm",
+    "Sources/BYMYSELFCore/Resources/NarrativeModel.js",
+    "Sources/BYMYSELFCore/Resources/ProjectNarrative.js",
+    "Sources/CNarrativeKernel/NarrativeKernel.c",
+    "Sources/CNarrativeKernel/NativeSIMD.h",
+    "Sources/CNarrativeKernel/include/CNarrativeKernel.h",
+    "scripts/build-narrative-kernel",
+    "portable/narrative-model.test.mjs",
+    "portable/narrative-kernel.test.mjs",
 }
 
 
@@ -222,7 +237,7 @@ def verify_source(blob, *, allow_legacy=False):
     if allow_legacy:
         for layout in (
             PRE_UPDATE_PUBLIC_SOURCE, RELEASE_040_PUBLIC_SOURCE, RELEASE_050_PUBLIC_SOURCE, RELEASE_060_PUBLIC_SOURCE,
-            RELEASE_070_PUBLIC_SOURCE, PRE_BRIEF_PUBLIC_SOURCE, RELEASE_040_PUBLIC_SOURCE | {"site/trust.html", "SECURITY.md"},
+            RELEASE_070_PUBLIC_SOURCE, PRE_BRIEF_PUBLIC_SOURCE, PRE_NARRATIVE_PUBLIC_SOURCE, RELEASE_040_PUBLIC_SOURCE | {"site/trust.html", "SECURITY.md"},
         ):
             if files == {f"{SOURCE_ROOT}/{name}" for name in layout}:
                 permitted = files

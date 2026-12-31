@@ -8,8 +8,9 @@ struct ProjectBriefView: View {
     let model: DatasetModel?
     let cancel: () -> Void
 
-    private enum Section { case highlights, timeline }
+    private enum Section { case highlights, timeline, narrative }
     @State private var section = Section.highlights
+    @StateObject private var narrative = ProjectNarrativeSession()
     @State private var brief: ProjectBrief.Result?
     @State private var failed = false
     @State private var source: Source?
@@ -56,6 +57,7 @@ struct ProjectBriefView: View {
             }
         }
         .onDisappear {
+            narrative.unload()
             source = nil
             sourceUnavailable = false
             brief = nil
@@ -65,7 +67,7 @@ struct ProjectBriefView: View {
                 HStack {
                     Text("Source [\(source.id)]").font(WorkbenchTheme.mono(18, bold: true))
                     Spacer()
-                    Button("Back to brief") { self.source = nil }
+                    Button(section == .narrative ? "Back to narrative" : "Back to brief") { self.source = nil }
                         .buttonStyle(WorkbenchButtonStyle())
                         .keyboardShortcut(.cancelAction)
                 }
@@ -104,49 +106,67 @@ struct ProjectBriefView: View {
         return numbers
     }
 
+    private var briefSelector: some View {
+        Picker("Brief view", selection: $section) {
+            Text("Highlights").tag(Section.highlights)
+            Text("Decision timeline").tag(Section.timeline)
+            Text("Narrative").tag(Section.narrative)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+    }
+
     private func report(_ result: ProjectBrief.Result) -> some View {
         let numbers = sourceNumbers(result)
-        let groups = section == .timeline ? result.timeline : result.highlights
-        let rows = groups.compactMap { group in group.sources.first.map { Entry(group: group, primary: $0) } }
-        let undated = rows.first { $0.primary.timestamp == nil }?.id
         return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Project brief").font(WorkbenchTheme.mono(17, bold: true))
-                Spacer()
-                Picker("Brief view", selection: $section) {
-                    Text("Highlights").tag(Section.highlights)
-                    Text("Decision timeline").tag(Section.timeline)
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text("Project brief").font(WorkbenchTheme.mono(17, bold: true)).fixedSize()
+                    Spacer()
+                    briefSelector
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
+                briefSelector
             }
             .padding(.horizontal, 14)
             .padding(.top, 12)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
-                    Text(updateSummary(result.stats))
-                        .font(WorkbenchTheme.mono(11))
-                        .foregroundStyle(WorkbenchTheme.muted)
-                    introduction(rows, omitted: result.omitted)
-                        .font(.callout)
-                        .foregroundStyle(WorkbenchTheme.muted)
-                    ForEach(rows) { row in
-                        Rectangle().fill(WorkbenchTheme.rule).frame(height: 1)
-                        if section == .timeline, row.id == undated {
-                            Text("Undated messages").font(.headline)
-                            Text("These messages have no timestamp. Their order is unknown.")
-                                .font(.callout)
-                                .foregroundStyle(WorkbenchTheme.muted)
-                        }
-                        excerpt(row, numbers: numbers)
-                    }
+            if section == .narrative {
+                ProjectNarrativeView(brief: result, session: narrative, numbers: numbers) { citation, number in
+                    sourceLink(citation, number: number, showDate: true)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 14)
-                .padding(.bottom, 14)
+            } else {
+                passages(result, numbers: numbers)
+                    .id(section)
             }
-            .id(section)
+        }
+    }
+
+    private func passages(_ result: ProjectBrief.Result, numbers: [String: Int]) -> some View {
+        let groups = section == .timeline ? result.timeline : result.highlights
+        let rows = groups.compactMap { group in group.sources.first.map { Entry(group: group, primary: $0) } }
+        let undated = rows.first { $0.primary.timestamp == nil }?.id
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                Text(updateSummary(result.stats))
+                    .font(WorkbenchTheme.mono(11))
+                    .foregroundStyle(WorkbenchTheme.muted)
+                introduction(rows, omitted: result.omitted)
+                    .font(.callout)
+                    .foregroundStyle(WorkbenchTheme.muted)
+                ForEach(rows) { row in
+                    Rectangle().fill(WorkbenchTheme.rule).frame(height: 1)
+                    if section == .timeline, row.id == undated {
+                        Text("Undated messages").font(.headline)
+                        Text("These messages have no timestamp. Their order is unknown.")
+                            .font(.callout)
+                            .foregroundStyle(WorkbenchTheme.muted)
+                    }
+                    excerpt(row, numbers: numbers)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 14)
         }
     }
 

@@ -31,7 +31,7 @@ The universal archive includes Apple Silicon and Intel builds. See [public relea
 
 ## Desktop edition for Windows and Linux
 
-The Linux edition lets you review local AI histories and suggested context folders in the **Dataset** tab. Windows desktop packaging is paused while its OS network boundary is under development. Select the sources you want to import, then save the encrypted vault to keep them. [Desktop usage and verification](desktop/README.md)
+The Linux edition lets you review local AI histories and suggested context folders in the **Dataset** tab. The Windows candidate requires Windows Sandbox and explicit local input and output folders. Native downloads require successful target verification. Select the sources you want to import, then save the encrypted vault to keep them. [Desktop usage and verification](desktop/README.md)
 
 ## Portable edition for Windows, Linux, and macOS
 
@@ -121,7 +121,7 @@ If you used the app under its previous name, open bymyself.ai and use your exist
 
 The signed macOS vault process uses the App Sandbox without incoming or outgoing network entitlements. It has read-only access to the standard conversation directories above and imports their contents when you run an import or refresh. It has no accounts, analytics, background imports, or cloud storage.
 
-In 0.5.0 the app has no update request, donation handoff or online release link. Updates and donations are available on the public website. The native macOS build ships without a network helper. The Linux launcher applies a kernel socket filter before starting Electron. Windows desktop distribution is paused pending a verified OS network boundary. Opening an HTML vault uses your browser and its permissions. The published [privacy evidence](https://bymyself.ai/trust) and [threat model](docs/threat-model.md) explain the edition and version differences.
+This vault build has no update request, donation handoff or online release link. Updates and donations are available on the public website. The native macOS build ships without a network helper. The Linux launcher applies a kernel socket filter before starting Electron. Windows desktop distribution requires a verified Windows Sandbox launch. Opening an HTML vault uses your browser and its permissions. The published [privacy evidence](https://bymyself.ai/trust) and [threat model](docs/threat-model.md) explain the edition and version differences.
 
 **Shift–Command–P** covers private content before sharing your screen. The automatic cover is on by default and reacts to detected display mirroring or app focus loss while your vault is open. Some macOS capture tools can still capture an uncovered window. The HTML reader locks when the browser reports that its page is hidden. Review [Apple’s window-sharing limitation](https://developer.apple.com/documentation/appkit/nswindow/sharingtype-swift.enum/none).
 

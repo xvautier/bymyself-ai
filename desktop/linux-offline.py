@@ -20,8 +20,16 @@ class Comparison(ctypes.Structure):
                 ("value", ctypes.c_uint64), ("second_value", ctypes.c_uint64)]
 
 
-def install_filter():
-    seccomp = ctypes.CDLL("libseccomp.so.2")
+def install_filter(*, mark_launcher=True):
+    if sys.platform != "linux":
+        raise RuntimeError("The offline launcher needs a Linux kernel. Use the native app on macOS.")
+    try:
+        seccomp = ctypes.CDLL("libseccomp.so.2", use_errno=True)
+    except OSError as error:
+        raise RuntimeError(
+            "The Linux offline filter requires libseccomp.so.2 (libseccomp2 on Ubuntu). "
+            "Check that the library is available to the system Python interpreter."
+        ) from error
     seccomp.seccomp_init.argtypes = [ctypes.c_uint32]
     seccomp.seccomp_init.restype = ctypes.c_void_p
     seccomp.seccomp_rule_add_array.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int,
@@ -29,6 +37,7 @@ def install_filter():
     seccomp.seccomp_syscall_resolve_name.argtypes = [ctypes.c_char_p]
     seccomp.seccomp_load.argtypes = [ctypes.c_void_p]
     seccomp.seccomp_release.argtypes = [ctypes.c_void_p]
+    seccomp.seccomp_release.restype = None
 
     allow = 0x7fff0000  # SCMP_ACT_ALLOW
     denied = 0x00050000 | errno.EPERM  # SCMP_ACT_ERRNO
@@ -48,22 +57,34 @@ def install_filter():
                 ctypes.byref(comparison) if comparison is not None else None
             ) != 0:
                 raise RuntimeError("Could not restrict " + name.decode() + ".")
-        probe = Comparison(0, 4, FILTER_PROBE, 0)  # SCMP_CMP_EQ
-        prctl = seccomp.seccomp_syscall_resolve_name(b"prctl")
-        if prctl < 0 or seccomp.seccomp_rule_add_array(
-            context, 0x00050000 | errno.ENOMSG, prctl, 1, ctypes.byref(probe)
-        ) != 0:
-            raise RuntimeError("Could not register the filter check.")
-        if seccomp.seccomp_load(context) != 0:
-            raise RuntimeError("The kernel did not load the offline filter.")
+        # The QA harness also denies sockets during its negative control, without
+        # impersonating this launcher. The launcher itself always sets the marker.
+        if mark_launcher:
+            probe = Comparison(0, 4, FILTER_PROBE, 0)  # SCMP_CMP_EQ
+            prctl = seccomp.seccomp_syscall_resolve_name(b"prctl")
+            if prctl < 0 or seccomp.seccomp_rule_add_array(
+                context, 0x00050000 | errno.ENOMSG, prctl, 1, ctypes.byref(probe)
+            ) != 0:
+                raise RuntimeError("Could not register the filter check.")
+        ctypes.set_errno(0)
+        result = seccomp.seccomp_load(context)
+        if result != 0:
+            system_error = ctypes.get_errno()
+            code = -result if result < 0 else result
+            details = f"{errno.errorcode.get(code, 'errno')} ({code}, {os.strerror(code)})"
+            if system_error and system_error != code:
+                details += f", system errno {system_error} ({os.strerror(system_error)})"
+            raise RuntimeError(
+                f"The kernel did not load the offline filter. seccomp_load returned {details} "
+                f"on {os.uname().machine}. Use an x86_64 Linux host or full-system guest that "
+                "allows unprivileged seccomp filters. CPU translation and container policies "
+                "can prevent filter installation. The vault stays closed."
+            )
     finally:
         seccomp.seccomp_release(context)
 
 
-def verify_inherited_filter():
-    libc = ctypes.CDLL(None, use_errno=True)
-    if libc.prctl(FILTER_PROBE, 0, 0, 0, 0) != -1 or ctypes.get_errno() != errno.ENOMSG:
-        raise RuntimeError("The process did not inherit the vault's kernel filter.")
+def verify_socket_denial():
     # Only create unbound sockets. No test sends data or opens a listening port.
     for family in (socket.AF_INET, socket.AF_INET6):
         for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
@@ -77,12 +98,30 @@ def verify_inherited_filter():
             raise RuntimeError("The required kernel socket restriction is missing.")
 
 
+def verify_inherited_filter():
+    libc = ctypes.CDLL(None, use_errno=True)
+    ctypes.set_errno(0)
+    if libc.prctl(FILTER_PROBE, 0, 0, 0, 0) != -1 or ctypes.get_errno() != errno.ENOMSG:
+        raise RuntimeError("The process did not inherit the vault's kernel filter.")
+    verify_socket_denial()
+
+
 def main():
     if sys.argv[1:] == ["--check-inherited-filter"]:
         verify_inherited_filter()
         return
     install_filter()
     verify_inherited_filter()
+    if sys.argv[1:] == ["--verify-offline-filter"]:
+        import subprocess
+        child = subprocess.run(
+            [sys.executable, "-I", str(Path(__file__).resolve()), "--check-inherited-filter"],
+            stdin=subprocess.DEVNULL, close_fds=True,
+        )
+        if child.returncode:
+            raise RuntimeError("The offline filter did not survive a child process launch.")
+        print("Offline filter verified in the launcher and its child.")
+        return
     # Discard inherited socket descriptors before accepting any application data.
     for descriptor in os.listdir("/proc/self/fd"):
         fd = int(descriptor)

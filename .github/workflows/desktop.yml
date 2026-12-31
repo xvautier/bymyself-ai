@@ -1,102 +1,27 @@
-name: Build and verify desktop editions
-
+name: Check offline desktop assembly kits
 on:
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
-  package:
-    name: ${{ matrix.label }} x64
-    runs-on: ${{ matrix.runner }}
+  # No vault, model, release signing credentials or downloaded Electron runtime.
+  # Native qualification runs separately on prepared, disconnected target machines.
+  assembly:
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: Linux
-            platform: linux
-            runner: ubuntu-24.04
-    env:
-      DESKTOP_ARCHIVE: out/bymyself.ai-${{ matrix.label }}-x64.zip
-      DESKTOP_PLATFORM: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-
-      - name: Package the reviewed source and bundled runtime
-        shell: bash
+      - name: Check platform launchers and deterministic assembly
         run: |
-          mkdir -p out
-          python desktop/package.py --platform "$DESKTOP_PLATFORM" --output "$DESKTOP_ARCHIVE"
-
-      - name: Confirm the unreleased Windows package is withheld
-        shell: bash
-        run: |
-          if python desktop/package.py --platform windows --output out/withheld.zip 2>out/windows-status.txt; then exit 1; fi
-          grep -F 'Windows packaging is paused' out/windows-status.txt
-          test ! -e out/withheld.zip
-
-      - name: Run the extracted Linux package
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          stage=$(mktemp -d "$RUNNER_TEMP/bymyself-package.XXXXXX")
-          unzip -q "$DESKTOP_ARCHIVE" -d "$stage"
-          app="$stage/bymyself.ai/bymyself"
-          test -x "$app"
-          # Allow exactly this binary to create the namespace for Chromium's sandbox.
-          # This profile is loaded on the disposable hosted runner only.
-          namespace_guard=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
-          if [[ -r "$namespace_guard" && $(cat "$namespace_guard") == 1 ]]; then
-            cat > "$stage/apparmor-profile" <<EOF
-          abi <abi/4.0>,
-          include <tunables/global>
-          profile bymyself-offline-ci "${app}-runtime" flags=(unconfined) {
-            userns,
-          }
-          EOF
-            sudo apparmor_parser -r "$stage/apparmor-profile"
-          fi
-          if xvfb-run -a "${app}-runtime" --verify-local-inference > "$stage/direct.log" 2>&1; then exit 1; fi
-          grep -F 'requires the offline launcher' "$stage/direct.log"
-          export BYMYSELF_SMOKE_LOG="$PWD/out/smoke.json"
-          xvfb-run -a "$app" --verify-local-inference
-
-      - name: Verify offline import, inference, and encrypted export
-        shell: bash
-        run: |
-          python - <<'PY'
-          import hashlib
-          import json
-          import os
-          from pathlib import Path
-
-          result = json.loads(Path("out/smoke.json").read_text(encoding="utf-8"))
-          platform = os.environ["DESKTOP_PLATFORM"]
-          if result.get("platform") != platform or result.get("arch") != "x64":
-              raise SystemExit("Desktop smoke test ran on an unexpected platform or architecture")
-          for key in ("automaticHistoriesVerified", "localInference", "liveClassificationVerified", "inferenceOffByDefault", "networkBlocked",
-                      "kernelSocketsBlocked", "encryptedExport", "brandingVerified"):
-              if result.get(key) is not True:
-                  raise SystemExit(f"Desktop smoke test did not verify {key}")
-          if result.get("processedRecords") != 121 or result.get("inputTokens", 0) <= 0 or not (
-              0 < result.get("liveResultsBeforeCompletion", 0) < result["processedRecords"]
-          ):
-              raise SystemExit("Desktop smoke test did not verify incremental results for the synthetic records")
-          with Path(os.environ["DESKTOP_ARCHIVE"]).open("rb") as artifact:
-              result["archiveSHA256"] = hashlib.file_digest(artifact, "sha256").hexdigest()
-          Path("out/smoke.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-          print(json.dumps(result, indent=2))
-          PY
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: bymyself.ai-${{ matrix.label }}-x64
-          path: |
-            ${{ env.DESKTOP_ARCHIVE }}
-            out/smoke.json
-          if-no-files-found: error
-          compression-level: 0
+          set -euo pipefail
+          python3 -I -B desktop/test_package.py
+          python3 -I -B desktop/test_linux_offline.py
+          python3 -I -B desktop/test_release_gate.py
+          node --test desktop/*.test.cjs
+          for target in linux windows; do
+            python3 -I desktop/package.py --platform "$target" --kit --output "out/$target-kit.zip"
+          done
+      - name: Test the kernel filter and child inheritance
+        run: python3 -I desktop/linux-offline.py --verify-offline-filter

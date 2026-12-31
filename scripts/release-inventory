@@ -5,6 +5,7 @@ import hashlib
 import json
 import plistlib
 import re
+import runpy
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -17,7 +18,7 @@ def hashes(value):
     return [{"alg": "SHA-256", "content": value}]
 
 
-def inventory(archive_path, revision, linux_smoke):
+def inventory(archive_path, revision, linux_smoke, windows_smoke=None):
     with archive_path.open("rb") as stream:
         digest = checksum(stream)
     components = []
@@ -25,15 +26,18 @@ def inventory(archive_path, revision, linux_smoke):
         if archive_path.name == "bymyself.ai-macOS.zip":
             metadata = plistlib.loads(archive.read("bymyself.ai.app/Contents/Info.plist"))
             version = metadata["CFBundleShortVersionString"]
-            if linux_smoke:
-                raise ValueError("A Linux smoke report is only valid with the Linux ZIP.")
-        elif archive_path.name == "bymyself.ai-Linux-x64.zip":
-            version = json.loads(archive.read("bymyself.ai/resources/app/package.json"))["version"]
-            if not linux_smoke:
-                raise ValueError("Supply the matching Linux packaged smoke report.")
-            report = json.loads(linux_smoke.read_text())
-            if report.get("archiveSHA256") != digest or report.get("kernelSocketsBlocked") is not True:
-                raise ValueError("Linux smoke report does not verify the provided ZIP.")
+            if linux_smoke or windows_smoke:
+                raise ValueError("Unexpected desktop receipt with the Mac ZIP.")
+        elif archive_path.name in {"bymyself.ai-Linux-x64.zip", "bymyself.ai-Windows-x64.zip"}:
+            is_linux = "Linux" in archive_path.name
+            platform = "linux" if is_linux else "windows"
+            if (windows_smoke if is_linux else linux_smoke):
+                raise ValueError("Unexpected receipt for a different platform.")
+            prefix = "" if is_linux else "runtime/"
+            version = json.loads(archive.read(f"bymyself.ai/{prefix}resources/app/package.json"))["version"]
+            packaging = runpy.run_path(str(Path(__file__).resolve().parents[1] / "desktop/package.py"))
+            report = packaging["validate_receipt"](platform, version, archive_path,
+                                                  linux_smoke if is_linux else windows_smoke)
             for name, value in sorted(report["runtimeVersions"].items()):
                 components.append({"type": "framework" if name == "electron" else "library",
                                    "name": name, "version": value})
@@ -56,7 +60,8 @@ if __name__ == "__main__":
     parser.add_argument("archive", type=Path)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--linux-smoke", type=Path)
+    parser.add_argument("--windows-smoke", type=Path)
     args = parser.parse_args()
     if not re.fullmatch("[a-f0-9]{40}", args.revision):
         parser.error("--revision requires the full source commit")
-    print(json.dumps(inventory(args.archive, args.revision, args.linux_smoke), indent=2))
+    print(json.dumps(inventory(args.archive, args.revision, args.linux_smoke, args.windows_smoke), indent=2))

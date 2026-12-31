@@ -1,0 +1,57 @@
+{
+  "summary": [
+    "Build an offline project brief and follow numbered links to the exact passages behind it.",
+    "Review repeated decisions and changes of direction. Updated briefs reuse unchanged work in the encrypted vault.",
+    "Generate a short draft with an optional local model and compare recurring topics and hands-on experience across projects."
+  ],
+  "changes": [
+    {
+      "title": "Read every claim in context",
+      "reason": "Project decisions and their rationale can be scattered across long conversations.",
+      "effect": "Highlights and the decision timeline link to original text, with speaker, date and surrounding messages. Repeated passages share an entry. A later reversal remains visible.",
+      "paths": ["Sources/BYMYSELFCore/ProjectBrief.swift", "Sources/BYMYSELFCore/Resources/ProjectBriefEngine.js", "Sources/BYMYSELFApp/ProjectBriefView.swift"]
+    },
+    {
+      "title": "Reuse previous analysis",
+      "reason": "A small import should not require extracting every passage again.",
+      "effect": "The app checks membership and fingerprints before reusing offsets and scores. It removes excluded evidence from the saved index.",
+      "paths": ["Sources/BYMYSELFCore/Vault.swift", "Sources/BYMYSELFCore/Resources/ProjectBrief.js", "portable/core.js"]
+    },
+    {
+      "title": "Write a draft on the device",
+      "reason": "Some projects need a short explanation in addition to quotes.",
+      "effect": "Choose local Qwen2.5 1.5B Instruct Q4_K_M GGUF weights to generate a draft. Each paragraph has a fixed evidence group. Check the original passages for errors. Closing the brief clears the draft.",
+      "paths": ["Sources/BYMYSELFCore/ProjectNarrative.swift", "Sources/CNarrativeKernel/NarrativeKernel.c", "Sources/BYMYSELFCore/Resources/ProjectNarrative.js"]
+    },
+    {
+      "title": "Compare projects you choose",
+      "reason": "Related projects may contain useful past experience.",
+      "effect": "Discover across projects separates common topics from first-person accounts of completed work. The results link to independent examples and disappear on close or lock.",
+      "paths": ["Sources/BYMYSELFCore/ProjectDiscovery.swift", "Sources/BYMYSELFCore/Resources/ProjectDiscoveryEngine.js", "Sources/BYMYSELFCore/Resources/ProjectDiscoveryView.js"]
+    },
+    {
+      "title": "Check desktop isolation before distribution",
+      "reason": "A browser test alone cannot prove that the installed desktop application is isolated.",
+      "effect": "Offline assembly uses pinned local Electron archives. Linux requires an inherited socket filter. The Windows candidate uses Windows Sandbox with networking disabled. Both packages need independent checks on their target systems before distribution.",
+      "paths": ["desktop/package.py", "desktop/linux-offline.py", "desktop/windows-sandbox.ps1", "desktop/offline-boundary.cjs", "scripts/release-review"]
+    }
+  ],
+  "effects": {
+    "network": "All five vault features work offline. No model service, telemetry or automatic weight download is required. A browser and its extensions have their own permissions.",
+    "permissions": "Users choose projects and, optionally, a local model. Windows Sandbox maps dedicated input and runtime folders read-only and a separate empty output folder for saving.",
+    "localData": "The release branch retains the version 1 encrypted owner vault. The optional index adds metadata inside that vault. Discovery results, model paths and generated prose are transient.",
+    "dependencies": "The local model runs on a bundled CPU kernel, compiled natively on Mac and as WebAssembly for the web renderer and saved reader. Electron 45.5.0 x64 and optional model weights must be supplied separately for desktop acceptance."
+  },
+  "installation": {
+    "requirements": "Local review candidate only. The portable edition requires a browser with local Web Crypto and WebAssembly SIMD for the optional model. The Mac build requires macOS 14 or later. Linux and Windows desktop builds remain withheld until target acceptance.",
+    "rollback": "Keep the previous application and an encrypted backup before testing a copy of your vault. To roll back, close the candidate and reopen the untouched backup with the previous version. Older writers can discard new analysis fields."
+  },
+  "verification": [
+    "Use the candidate build record for exact tested files, platforms and limitations. A release requires completed target checks, and the public Mac build also requires signing and notarization."
+  ],
+  "reviewQuestions": [
+    "Can a removed conversation still support a visible citation after rebuilding?",
+    "How are source passages assigned to narrative paragraphs and cleared on lock?",
+    "What prevents an unverified desktop archive from being offered?"
+  ]
+}

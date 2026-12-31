@@ -4,7 +4,7 @@
 
 Download your platform’s ZIP from the [bymyself.ai release page](https://bymyself.ai/#download). You can compare it with the SHA-256 in the release review before extracting it.
 
-- **Windows.** Distribution of this version is paused until the Windows main process can run with operating-system-enforced network isolation and pass the packaged import, save and network tests.
+- **Windows.** The x64 candidate uses Windows Sandbox. Windows desktop distribution requires verified guest isolation and a successful five-phase check on Windows. Review the local folder requirements below before launching.
 - **Ubuntu 24.04 x64.** Extract the ZIP with executable permissions intact. In a graphical desktop session, run `./bymyself` from the extracted `bymyself.ai` folder as your normal user. The launcher requires the system Python 3 interpreter, libseccomp 2, and a kernel with seccomp filters. The app also uses the system desktop libraries and requires Chromium’s sandbox.
 
 On some Ubuntu 24.04 setups, AppArmor restricts the user namespaces Chromium needs. If you see a sandbox or namespace error at launch, ask your system administrator for an AppArmor profile scoped to the absolute path of the extracted `bymyself-runtime` executable with the `userns` permission. Keep the Chromium sandbox enabled. [Ubuntu 24.04 release notes](https://documentation.ubuntu.com/release-notes/24.04/#unprivileged-user-namespace-restrictions)
@@ -27,12 +27,62 @@ The desktop app uses a sandboxed Chromium renderer and blocks its network reques
 
 The launcher installs a kernel filter before Electron starts. The main process and its descendants can create Unix sockets for local desktop IPC. The kernel denies IPv4 and IPv6 sockets, including loopback, and the app checks the inherited policy before accessing the vault. If installation or verification fails, the app stops. Release reviews and donations are available separately on the website.
 
-## Build from source
+## Offline assembly and acceptance
 
-From the reviewed source checkout, use Python 3 to package the app for the desired platform. Packaging fetches the pinned Electron runtime and verifies its checksum. The runtime and classifier ship with the finished ZIP.
+An assembly kit contains the tested desktop HTML, launcher, application sources, verifier and a checksum list. It cannot run alone. It contains neither Electron nor model weights. Keep the machine disconnected, use local fixed storage, and verify the kit against the candidate checksums before extracting it. Use Python 3.11 or later. If any prerequisite is unavailable, stop before installation or distribution. No command here fetches software or changes a system policy.
 
-```sh
-python desktop/package.py --platform linux --output out/bymyself.ai-Linux-x64.zip
-```
+The required original Electron runtime files are pinned by SHA-256.
 
-The [desktop workflow](../.github/workflows/desktop.yml) packages Linux and runs the bundled inference smoke check on Ubuntu. The Windows packaging command exits before fetching a runtime or producing an archive. Consult the release notes for the platform and runtime checks that passed for a particular build.
+| Target | Local ZIP | Required SHA-256 |
+| --- | --- | --- |
+| Ubuntu x64 | electron-v45.5.0-linux-x64.zip | 36b44cd0c3d355ee74557bea2353e4539f96e1a09733a52a052bd093134a6142 |
+| Windows x64 | electron-v45.5.0-win32-x64.zip | 20155c8b8aa5b1f575f3757bdf21490e0bac2f19a65a26ce9ba99bcf9f2c69bd |
+
+From a clean source tree, create kits without either runtime. Choose new output filenames.
+
+~~~sh
+python3 -I desktop/package.py --platform linux --kit --output out/Linux-assembly.zip
+python3 -I desktop/package.py --platform windows --kit --output out/Windows-assembly.zip
+~~~
+
+The following target checks run from the extracted kit's bymyself.ai folder or the reviewed source's desktop folder. The five-phase fixture uses synthetic conversations and a pre-staged local Qwen2.5 1.5B Instruct Q4_K_M model. Keep the model out of the release ZIP. Require a clean verification receipt for the exact candidate bytes. Stop on any failure. Preserve the log, original ZIP and runtime for review.
+
+### Linux x64
+
+Use a native Ubuntu 24.04 x64 machine or full-system guest as an unprivileged user. Have Python 3, libseccomp2, Xvfb, xvfb-run, xauth, the Electron system libraries and Chromium sandbox support available. Some translation layers cannot load seccomp filters. The initial probe must confirm denial of IPv4 and IPv6 sockets and inheritance after exec. A failed probe is a stop point. Do not disable Chromium's sandbox or loosen kernel policy.
+
+~~~sh
+set -eu
+python3 -I linux-offline.py --verify-offline-filter
+python3 -I package.py --platform linux --runtime-zip electron-v45.5.0-linux-x64.zip --output bymyself.ai-Linux-x64.zip
+sha256sum bymyself.ai-Linux-x64.zip
+: "${REVIEWED_SHA256:?Use the reviewed candidate hash}"
+: "${BYMYSELF_TEST_NARRATIVE_MODEL:?Use an absolute local model path}"
+python3 -I verify-linux.py --archive bymyself.ai-Linux-x64.zip --sha256 "$REVIEWED_SHA256" --model "$BYMYSELF_TEST_NARRATIVE_MODEL" --output linux-smoke.json
+~~~
+
+If the system only permits user namespaces under an existing approved install path, extract the reviewed archive there with permissions intact and pass its absolute bymyself.ai directory to the verifier with --app. The verifier compares the files before running them. Expect a JSON receipt with directLaunchRejected, offlineFilterVerified and kernelSocketsBlocked true, all five phases, and the archive and model digests.
+
+### Windows x64
+
+Use a disconnected Windows 11 x64 test host with Windows Sandbox already installed, sufficient memory for the 8 GiB guest, and a non-elevated 64-bit Windows PowerShell session. Host and guest policy must permit the reviewed local scripts. If a policy blocks them, stop. This procedure makes no execution-policy or firewall changes.
+
+Run the next commands from the reviewed source's desktop folder or the extracted kit. Supply the original local runtime, an independently reviewed archive checksum and a fully downloaded local model. The verifier stages an isolated copy of the model and discards its temporary guest files. Use a new receipt filename in an existing private directory.
+
+~~~powershell
+python -I package.py --platform windows --runtime-zip electron-v45.5.0-win32-x64.zip --output bymyself.ai-Windows-x64.zip
+if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
+Get-FileHash -Algorithm SHA256 -LiteralPath .\bymyself.ai-Windows-x64.zip
+if (!$env:REVIEWED_SHA256 -or !$env:BYMYSELF_TEST_NARRATIVE_MODEL) { throw 'Provide the reviewed checksum and local model path first' }
+& .\verify-windows.ps1 -Archive (Join-Path $PWD 'bymyself.ai-Windows-x64.zip') -Sha256 $env:REVIEWED_SHA256 -Model $env:BYMYSELF_TEST_NARRATIVE_MODEL -Output (Join-Path $PWD 'windows-smoke.json')
+~~~
+
+Expect direct host rejection and a successful guest check. Require windowsSandboxVerified, offlineFilterVerified, networkBlocked, directLaunchRejected and all five phases in the receipt. Close the disposable guest at the end of the check. Stop if the guest cannot verify its identity or sees any non-loopback adapter or route.
+
+After acceptance, extract the tested ZIP to a private local folder. Only use the host launcher from the extracted bymyself.ai folder. Supply separate, dedicated local folders named Input and Output. Output must be empty. Place only approved files, optional local model weights and copies of the histories to import under Input. The guest cannot browse the host profile.
+
+~~~powershell
+& .\windows-sandbox.ps1 -InputDirectory 'C:\Vault\Input' -OutputDirectory 'C:\Vault\Output'
+~~~
+
+Open files from C:\Bymyself\Input and save the encrypted vault to C:\Bymyself\Output inside the guest. Confirm the saved file appears in the host output folder before closing Windows Sandbox. Other guest files are discarded. To start another session, retain a backup, copy the approved vault to Input and use a fresh empty Output. To roll back, close the guest and reopen the untouched pre-update backup with the prior app.

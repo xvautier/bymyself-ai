@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import re
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -98,55 +99,48 @@ def notes_from(path, paths):
     return summary, effects, installation, verification, changes, questions
 
 
-def verify_linux(source_tree, artifact, smoke_path, runtime):
-    if artifact.name != "bymyself.ai-Linux-x64.zip":
-        raise ValueError("Use the reviewed bymyself.ai-Linux-x64.zip for Linux.")
-    if not smoke_path:
-        raise ValueError("Provide --linux-smoke with the packaged Linux test result.")
-    report = json.loads(smoke_path.read_text(encoding="utf-8"))
-    with artifact.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    if report.get("archiveSHA256") != digest or report.get("platform") != "linux" or report.get("arch") != "x64":
-        raise ValueError("The Linux smoke report must identify this exact x64 Linux ZIP.")
-    for key in ("automaticHistoriesVerified", "localInference", "inferenceOffByDefault", "networkBlocked",
-                "kernelSocketsBlocked", "encryptedExport", "brandingVerified"):
-        if report.get(key) is not True:
-            raise ValueError(f"The Linux packaged check did not verify {key}.")
-
-    # Compare the entire extracted payload to a separate build. Compression metadata
-    # can differ between zlib versions even when all installed bytes match.
-    with TemporaryDirectory(prefix="bymyself-linux-review-") as directory:
+def verify_desktop(source_tree, platform, version, artifact, smoke_path, runtime):
+    """Never infer a native acceptance result from a renderer test or an assembly kit."""
+    if artifact.name != f"bymyself.ai-{platform.title()}-x64.zip":
+        raise ValueError(f"Expected the reviewed {platform} x64 desktop ZIP.")
+    if not smoke_path or not runtime:
+        raise ValueError(f"Provide --{platform}-smoke and --{platform}-runtime with this desktop ZIP.")
+    packaging = runpy.run_path(str(source_tree / "desktop/package.py"))
+    report = packaging["validate_receipt"](platform, version, artifact, smoke_path)
+    packaging["checked_runtime"](platform, runtime)
+    # Rebuild from a local, digest-pinned runtime. Compression metadata can
+    # differ across systems, so compare every installed file and its mode.
+    with TemporaryDirectory(prefix="bymyself-review-") as directory:
         reference = Path(directory) / artifact.name
-        command = [sys.executable, str(source_tree.resolve() / "desktop/package.py"),
-                   "--platform", "linux", "--output", str(reference)]
-        if runtime:
-            command.extend(["--runtime-zip", str(runtime.resolve())])
-        subprocess.run(command, check=True, text=True, capture_output=True)
+        subprocess.run([sys.executable, "-I", str(source_tree.resolve() / "desktop/package.py"),
+                        "--platform", platform, "--output", str(reference),
+                        "--runtime-zip", str(runtime.resolve())], check=True, text=True, capture_output=True)
         with ZipFile(artifact) as offered, ZipFile(reference) as rebuilt:
             names = offered.namelist()
             if sorted(names) != sorted(rebuilt.namelist()) or len(names) != len(set(names)):
-                raise ValueError("Linux ZIP contents differ from the pinned build.")
+                raise ValueError("Desktop ZIP contents differ from the pinned build.")
             for name in names:
                 actual, expected = offered.getinfo(name), rebuilt.getinfo(name)
                 if (actual.file_size, actual.external_attr >> 16) != (expected.file_size, expected.external_attr >> 16):
-                    raise ValueError(f"Linux ZIP size or permissions differ for {name}.")
+                    raise ValueError(f"Desktop ZIP size or permissions differ for {name}.")
                 with offered.open(actual) as left, rebuilt.open(expected) as right:
                     if hashlib.file_digest(left, "sha256").digest() != hashlib.file_digest(right, "sha256").digest():
-                        raise ValueError(f"Linux ZIP bytes differ for {name}.")
+                        raise ValueError(f"Desktop ZIP bytes differ for {name}.")
+    return report
 
 
-def downloads_from(assets, portable, desktop, source_tree, version, github, linux_smoke=None, linux_runtime=None):
+def downloads_from(assets, portable, desktop, source_tree, version, github, linux_smoke=None, linux_runtime=None,
+                   windows_smoke=None, windows_runtime=None):
     if portable:
         raise ValueError("The portable reader runs in a user-controlled browser and cannot be offered as an OS-isolated app.")
     downloads = {}
     seen_checksums = {}
+    inputs = {"windows": (windows_smoke, windows_runtime), "linux": (linux_smoke, linux_runtime)}
     for platform, filename, url in assets:
         if platform not in PLATFORMS or platform in downloads:
             raise ValueError("Supply at most one build each for macos, windows, and linux.")
-        if platform == "windows":
-            raise ValueError("Windows downloads are withheld until packaged OS-level network isolation is verified.")
-        if platform == "linux" and platform not in desktop:
-            raise ValueError("Supply --desktop linux and --linux-smoke for a verified Linux archive.")
+        if platform in inputs and platform not in desktop:
+            raise ValueError(f"Supply --desktop {platform} and the native verification inputs.")
         local = Path(filename)
         if not local.is_file() or local.is_symlink() or not local.stat().st_size:
             raise ValueError(f"Missing regular release artifact: {local}")
@@ -159,11 +153,11 @@ def downloads_from(assets, portable, desktop, source_tree, version, github, linu
             expected.update((site_path, f"{PUBLIC_ORIGIN}{site_path}"))
         if url not in expected:
             raise ValueError(f"The download URL must point to the exact version and artifact: {local.name}")
-        if platform == "linux":
+        if platform in inputs:
             metadata = json.loads((source_tree / "desktop/package.json").read_text(encoding="utf-8"))
             if metadata.get("version") != version:
-                raise ValueError("The Linux package version must match the release version.")
-            verify_linux(source_tree, local, linux_smoke, linux_runtime)
+                raise ValueError("The desktop package version must match the release version.")
+            verify_desktop(source_tree, platform, version, local, *inputs[platform])
         checksum = hashlib.sha256()
         with local.open("rb") as archive:
             for block in iter(lambda: archive.read(1024 * 1024), b""):
@@ -176,8 +170,10 @@ def downloads_from(assets, portable, desktop, source_tree, version, github, linu
         downloads[platform] = {"status": "available", "url": url, "version": version, "sha256": digest}
         if platform in desktop:
             downloads[platform].update(distribution="desktop", architecture="x64")
-    if "linux" not in downloads and (linux_smoke or linux_runtime):
-        raise ValueError("Linux verification inputs require a Linux artifact.")
+            downloads[platform]["isolation"] = "windows-sandbox" if platform == "windows" else "seccomp"
+    for target, values in inputs.items():
+        if target not in downloads and any(values):
+            raise ValueError(f"Verification inputs require a {target} artifact.")
     if (portable | desktop) - downloads.keys():
         raise ValueError("Every --portable or --desktop platform must have a matching --asset.")
     return downloads
@@ -280,9 +276,11 @@ def main():
     parser.add_argument("--portable", action="append", default=[], choices=tuple(PLATFORMS),
                         help="Legacy option. Browser editions cannot be offered as OS-isolated desktop builds.")
     parser.add_argument("--desktop", action="append", default=[], choices=("windows", "linux"),
-                        help="Verify the Linux x64 desktop ZIP. Windows distributions are paused.")
+                        help="Verify an x64 desktop ZIP with its platform-specific receipt and local runtime.")
     parser.add_argument("--linux-smoke", type=Path, help="Packaged Linux smoke report containing archiveSHA256.")
     parser.add_argument("--linux-runtime", type=Path, help="Cache of the pinned Electron Linux x64 runtime ZIP for offline rebuilding.")
+    parser.add_argument("--windows-smoke", type=Path, help="Windows Sandbox receipt from verify-windows.ps1")
+    parser.add_argument("--windows-runtime", type=Path, help="Local pinned Electron Windows x64 runtime ZIP")
     parser.add_argument("--review-only", action="store_true",
                         help="Draft copyable source review material before a binary is ready. Do not promote this manifest.")
     args = parser.parse_args()
@@ -306,7 +304,7 @@ def main():
     paths = source_paths(args.source_tree, args.base, args.head)
     summary, effects, installation, verification, changes, questions = notes_from(args.notes, paths)
     downloads = downloads_from(args.asset, set(args.portable), set(args.desktop), args.source_tree, args.version, github,
-                               args.linux_smoke, args.linux_runtime)
+                               args.linux_smoke, args.linux_runtime, args.windows_smoke, args.windows_runtime)
     manifest, review = updated_manifest(
         json.loads(args.manifest.read_text(encoding="utf-8")),
         args.version, args.base, args.head, github, summary, downloads, questions,

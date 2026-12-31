@@ -8,24 +8,19 @@ const { randomUUID } = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { aiHistories } = require("./ai-histories.cjs");
 
-if (process.platform === "win32") {
-  dialog.showErrorBox("Windows build unavailable",
-    "This version needs an operating-system network boundary that has not yet been verified on Windows. The vault stays closed.");
-  process.exit(1);
-}
-
-if (process.platform !== "linux") {
-  process.stderr.write("This Electron vault requires the Linux kernel filter. Use the native app on macOS.\n");
-  process.exit(1);
-}
-const launcher = path.join(path.dirname(process.execPath), "bymyself");
-const filterCheck = require("node:child_process").spawnSync(launcher, ["--check-inherited-filter"], {
-  stdio: ["ignore", "ignore", "inherit"], timeout: 5000,
-});
-if (filterCheck.status !== 0) {
+const { guest, verifyBoundary } = require("./offline-boundary.cjs");
+const windows = process.platform === "win32";
+const guardOnly = process.argv.includes("--verify-windows-guard");
+if (!verifyBoundary()) {
+  if (windows) {
+    if (!guardOnly) dialog.showErrorBox("Offline workspace unavailable",
+      "Open bymyself.ai with the supplied Windows Sandbox launcher. The vault stays closed.");
+    process.exit(73);
+  }
   process.stderr.write("bymyself.ai requires the offline launcher. The vault stays closed.\n");
   process.exit(1);
 }
+if (guardOnly) process.exit(windows ? 0 : 1);
 
 const verifying = process.argv.includes("--verify-local-inference");
 const verificationFolder = verifying ? fs.mkdtempSync(path.join(os.tmpdir(), "bymyself-smoke-")) : null;
@@ -47,6 +42,7 @@ app.commandLine.appendSwitch("force-webrtc-ip-handling-policy", "disable_non_pro
 fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
 app.setPath("userData", profile);
 app.setPath("sessionData", profile);
+if (windows && !verifying) app.setPath("downloads", guest.output);
 let mainWindow;
 
 function localResource(url) {
@@ -59,10 +55,13 @@ function fromApp(event, window) {
 }
 
 function handleAIHistories(window) {
-  const folders = verifying ? { documents: path.join(verificationFolder, "Documents"),
-    desktop: path.join(verificationFolder, "Desktop") } :
+  // A sandbox session sees only the dedicated input tree. Never discover
+  // host folders through inherited overrides. Verification uses fictional files.
+  const localRoot = verifying ? verificationFolder : windows ? guest.input : null;
+  const folders = localRoot ? { documents: path.join(localRoot, "Documents"),
+    desktop: path.join(localRoot, "Desktop") } :
     { documents: app.getPath("documents"), desktop: app.getPath("desktop") };
-  const histories = aiHistories(verificationFolder ?? os.homedir(), verifying ? {} : process.env, folders);
+  const histories = aiHistories(localRoot ?? os.homedir(), localRoot ? {} : process.env, folders);
   let detection;
   let active;
   const cancel = () => {
@@ -151,7 +150,7 @@ function createWindow(localSession, onSave) {
     }
     item.setSaveDialogOptions({
       title: filename === vaultFilename ? "Save encrypted bymyself.ai vault" : "Save local bymyself.ai export",
-      defaultPath: filename,
+      defaultPath: windows ? path.join(guest.output, filename) : filename,
     });
   });
   return window;
@@ -196,6 +195,19 @@ async function runPageVerification(passphrase, fixture, savedVault) {
   });
   if (!networkBlocked) throw new Error("The renderer did not report its connect-src restriction.");
 
+  const gardenName = "Community beds";
+  const decision = "We decided to water the garden on Tuesday and Friday mornings.";
+  const repeated = decision.slice(0, -1) + "!";
+  const revised = "We switched the watering schedule to Monday and Thursday mornings because the gate is locked on Tuesdays.";
+  const practice = "I installed drip irrigation in the Cafe\u0301 planters 🌱.";
+  const prefix = "> " + practice + "\n\n" + "💧".repeat(2000) + "\n\n- ";
+  const card = name => [...byId("projects-list").children].find(row => row.querySelector("strong").textContent === name);
+  const buildGarden = async () => {
+    card(gardenName).querySelector(".build-brief").click();
+    await waitFor(() => byId("brief-dialog").querySelector(".brief-source"), "building a fixture project brief");
+    return byId("brief-dialog");
+  };
+
   await waitFor(() => !byId("authenticate").hidden, "the local vault form");
   if (savedVault) {
     byId("action").value = "open";
@@ -236,9 +248,39 @@ async function runPageVerification(passphrase, fixture, savedVault) {
     if (!fixture.text.includes(excerpt) || dialog.querySelector("mark").textContent !== excerpt) {
       throw new Error("The brief citation must highlight the exact saved passage.");
     }
-    byId("lock").click();
-    if (dialog.open || dialog.textContent) throw new Error("Lock must clear the project brief and source.");
-    return;
+    dialog.querySelector(".brief-close").click();
+    await buildGarden();
+    if (!dialog.querySelector(".brief-stats").textContent.includes("6 messages reused") ||
+        /private cottage|school greenhouse/.test(dialog.textContent) ||
+        Number(byId("inference-log-count").textContent) !== 121) {
+      throw new Error("Saved project scope, index or classification count changed after reopening.");
+    }
+    const row = [...dialog.querySelectorAll(".brief-item")].find(item => item.textContent.includes(practice));
+    row.querySelector(".brief-source").click();
+    await waitFor(() => dialog.querySelector("mark"), "opening the original user report");
+    const mark = dialog.querySelector("mark");
+    if (mark.textContent !== practice || mark.previousSibling.textContent !== prefix) {
+      throw new Error("The source must highlight the precise Unicode passage after the quoted copy.");
+    }
+    dialog.querySelector(".brief-back").click();
+    dialog.querySelector(".brief-timeline").click();
+    const changes = dialog.querySelectorAll(".brief-track .brief-item");
+    if (changes.length !== 2 || changes[0].querySelectorAll(".brief-source").length !== 2 ||
+        !changes[1].hasAttribute("data-change") || !dialog.querySelector(".brief-undated")) {
+      throw new Error("The saved timeline lost a repeated decision, reversal or undated instruction.");
+    }
+    const links = dialog.querySelectorAll(".brief-track .brief-source");
+    for (const [index, expected] of [decision, repeated, revised].entries()) {
+      links[index].click();
+      await waitFor(() => dialog.querySelector("mark"), "opening a decision source");
+      if (dialog.querySelector("mark").textContent !== expected) throw new Error("Incorrect decision source.");
+      dialog.querySelector(".brief-back").click();
+    }
+    dialog.querySelector(".brief-narrative").click();
+    if (!dialog.querySelector(".brief-model") || !dialog.querySelector(".brief-generate").disabled) {
+      throw new Error("Generation must wait for local model selection.");
+    }
+    return { readyForModel: true };
   }
 
   byId("explore-sample").click();
@@ -401,6 +443,62 @@ async function runPageVerification(passphrase, fixture, savedVault) {
   await waitFor(() => document.querySelector(".brief-source"), "building the initial brief index");
   document.querySelector(".brief-close").click();
 
+  // Import after classification so the original 121-record classifier check stays independent.
+  const user = (text, day) => ({ role: "user", text, timestamp: day ? new Date(Date.UTC(2026, 5, day)).toISOString() : null });
+  const garden = [
+    user(decision, 1), { role: "assistant", text: "We should check soil moisture before the first shift." },
+    user(repeated, 2), user(prefix + practice, 3), user("Check the garden tank before each shift."),
+  ];
+  async function importThreads(threads, expected) {
+    byId("dataset-tab").click();
+    const transfer = new DataTransfer();
+    for (const [name, records] of Object.entries(threads)) {
+      transfer.items.add(new File([JSON.stringify(records)], name, { type: "application/json" }));
+    }
+    byId("source-kind").value = "genericFolder";
+    byId("transcripts").files = transfer.files;
+    byId("importer").requestSubmit();
+    await waitFor(() => byId("status").textContent.includes(expected) && !byId("import").disabled,
+      "importing the project conversations");
+    byId("projects-tab").click();
+  }
+  await importThreads({
+    "garden.json": garden,
+    "school.json": [user("I repaired the drip irrigation lines in the school greenhouse.", 5),
+      { role: "assistant", text: "Consistent soil moisture protects young seedlings." }],
+    "excluded.json": [user("I repaired drip irrigation beside the private cottage.", 7)],
+  }, "Imported 8 interactions.");
+  async function setMember(name, filename, include) {
+    const button = (root, label) => [...root.querySelectorAll("button")].find(control => control.textContent === label);
+    button(card(name), "Manage conversations").click();
+    const query = byId("project-evidence-search");
+    query.value = filename;
+    query.dispatchEvent(new Event("input"));
+    const evidence = byId("project-evidence-entries");
+    if (evidence.children.length !== 1 || evidence.querySelector("strong").textContent !== filename) {
+      throw new Error("The fixture conversation could not be located.");
+    }
+    button(evidence, include ? "Include" : "Remove").click();
+    await waitFor(() => button(evidence, include ? "Remove" : "Include"), "saving project membership");
+  }
+  for (const [name, filenames] of [[gardenName, ["garden.json", "excluded.json"]], ["School garden", ["school.json"]]]) {
+    byId("project-name").value = name;
+    byId("project-description").value = "Volunteer activities in " + name;
+    byId("project-form").requestSubmit();
+    await waitFor(() => card(name), "creating a second project scope");
+    for (const filename of filenames) await setMember(name, filename, true);
+  }
+  const gardenDialog = await buildGarden();
+  if (!gardenDialog.querySelector(".brief-stats").textContent.includes("6 messages analyzed") ||
+      !gardenDialog.textContent.includes("private cottage")) throw new Error("Incomplete initial garden index.");
+  gardenDialog.querySelector(".brief-close").click();
+  await setMember(gardenName, "excluded.json", false);
+  await importThreads({ "garden.json": [...garden, user(revised, 4)] }, "Imported 1 interaction. 5 already");
+  await buildGarden();
+  if (!/5 reused.*1 new.*0 changed.*1 removed/.test(gardenDialog.querySelector(".brief-stats").textContent) ||
+      gardenDialog.textContent.includes("private cottage")) throw new Error("Project index did not update incrementally.");
+  gardenDialog.querySelector(".brief-close").click();
+
   // The hidden verification window cannot interact with native dialogs.
   // Test the same export blob while routing its save destination to the temporary profile.
   Object.defineProperty(window, "showSaveFilePicker", { value: undefined, configurable: true });
@@ -408,6 +506,87 @@ async function runPageVerification(passphrase, fixture, savedVault) {
   return { localInference: true, inferenceOffByDefault: true, networkBlocked, automaticHistoriesVerified: true,
     liveClassificationVerified: true, sampleLibraryVerified: true, libraryProjectVerified: true,
     liveResultsBeforeCompletion: liveCount, processedRecords, inputTokens };
+}
+
+// Serialized into the sandbox after the main process selects the verification file.
+// No model bytes, prompts, generated text or source passages are returned.
+async function runNarrativeVerification() {
+  const dialog = document.getElementById("brief-dialog");
+  const find = selector => dialog.querySelector(selector);
+  async function waitFor(predicate, label, limit = 15000) {
+    const deadline = Date.now() + limit;
+    while (!predicate()) {
+      if (Date.now() >= deadline) throw new Error("Timed out verifying " + label);
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  }
+  await waitFor(() => find(".brief-model")?.files.length === 1 && !find(".brief-generate").disabled,
+    "local model selection");
+  find(".brief-generate").click();
+  await waitFor(() => find(".brief-paragraph, .brief-model-status[data-error]"), "offline narrative generation", 600000);
+  const draft = [...dialog.querySelectorAll(".brief-paragraph")];
+  if (!draft.length || draft.some(line => !line.textContent.trim() || !line.nextElementSibling?.querySelector(".brief-source")) ||
+      find(".brief-model").files.length || dialog.textContent.includes("private cottage")) {
+    throw new Error("The packaged model must produce cited text from the selected project and release the file.");
+  }
+  const generated = new Map();
+  for (const link of dialog.querySelectorAll(".brief-output .brief-source")) {
+    link.click();
+    await waitFor(() => find("mark"), "opening a narrative source");
+    if (find(".brief-file").textContent !== "garden.json" || !find("mark").textContent) {
+      throw new Error("A narrative source was outside the selected project.");
+    }
+    generated.set(link.textContent, find("mark").textContent);
+    find(".brief-back").click();
+  }
+  find(".brief-highlights").click();
+  for (const [number, text] of generated) {
+    const link = [...dialog.querySelectorAll(".brief-source")].find(button => button.textContent === number);
+    if (!link) throw new Error("A generated citation does not match the project's evidence.");
+    link.click();
+    await waitFor(() => find("mark"), "cross-checking an original source");
+    if (find("mark").textContent !== text) throw new Error("The same source number highlighted different passages.");
+    find(".brief-back").click();
+  }
+  find(".brief-narrative").click();
+  if (!generated.size || !find(".brief-paragraph")) throw new Error("The generated draft lost its sources.");
+  find(".brief-unload").click();
+  if (find(".brief-paragraph, .brief-source")) throw new Error("Clearing the draft must clear all generated citations.");
+  find(".brief-close").click();
+
+  document.getElementById("discover-projects").click();
+  const project = name => [...dialog.querySelectorAll(".discovery-choice")]
+    .find(label => label.textContent.includes(name)).querySelector("input");
+  project("Swift compiler").click();
+  project("School garden").click();
+  if (!find(".discovery-run").disabled) throw new Error("Discovery must require at least two projects.");
+  project("School garden").click();
+  find(".discovery-run").click();
+  await waitFor(() => find(".discovery-shared"), "finding shared topics after reopening");
+  const counts = find(".brief-stats").textContent;
+  if (!counts.includes("2 projects") || !counts.includes("2 conversations") ||
+      !dialog.textContent.includes("soil moisture") || /Swift compiler|private cottage/.test(dialog.textContent)) {
+    throw new Error("Discovery did not honor the selected projects and saved exclusions.");
+  }
+  find(".discovery-expertise").click();
+  if (dialog.textContent.includes("soil moisture") || !find(".discovery-summary")?.textContent.includes("drip irrigation")) {
+    throw new Error("Expertise must be supported by first-person reports from both projects.");
+  }
+  find(".discovery-summary").click();
+  const reports = dialog.querySelectorAll(".discovery-example");
+  if (reports.length !== 2) throw new Error("Missing cross-project evidence.");
+  for (const [index, row] of reports.entries()) {
+    const excerpt = row.querySelector(".brief-excerpt").textContent;
+    row.querySelector(".brief-source").click();
+    await waitFor(() => find("mark"), "opening a saved discovery source");
+    if (find("mark").textContent !== excerpt) throw new Error("The saved discovery source highlight is incorrect.");
+    if (index === 0) find(".brief-back").click();
+  }
+  document.getElementById("lock").click();
+  if (dialog.open || dialog.childElementCount || !document.getElementById("workspace").hidden) {
+    throw new Error("Lock must clear project evidence and hide the vault.");
+  }
+  return true;
 }
 
 function seedVerificationSources() {
@@ -424,6 +603,16 @@ function seedVerificationSources() {
 }
 
 async function verifyWindow(window, download, fixture) {
+  if (!verifying || !process.env.BYMYSELF_TEST_NARRATIVE_MODEL) {
+    throw new Error("Set BYMYSELF_TEST_NARRATIVE_MODEL to a pre-staged local Qwen2.5 1.5B Instruct Q4_K_M file.");
+  }
+  const modelPath = path.resolve(process.env.BYMYSELF_TEST_NARRATIVE_MODEL);
+  try {
+    if (!fs.statSync(modelPath).isFile()) throw new Error();
+    fs.accessSync(modelPath, fs.constants.R_OK);
+  } catch {
+    throw new Error("BYMYSELF_TEST_NARRATIVE_MODEL must identify a readable local model file.");
+  }
   const passphrase = "bymyself desktop smoke fixture only";
   let timeout;
   const verification = `(${runPageVerification.toString()})`;
@@ -450,8 +639,33 @@ async function verifyWindow(window, download, fixture) {
     throw new Error("The exported vault reader must display the lowercase product name.");
   }
   await window.loadFile(page);
-  await window.webContents.executeJavaScript(`${verification}(${argumentsJSON}, ${JSON.stringify(savedVault)})`, true);
-  return { ...result, encryptedExport: true, brandingVerified: true, projectBriefVerified: true, projectDiscoveryVerified: true };
+  const { webContents } = window;
+  const ready = await webContents.executeJavaScript(`${verification}(${argumentsJSON}, ${JSON.stringify(savedVault)})`, true);
+  const client = webContents.debugger;
+  if (!ready?.readyForModel || webContents.getURL() !== pageURL || client.isAttached()) {
+    throw new Error("The isolated verification window is not ready for the model file.");
+  }
+  // Use only this window's in-process inspector. It selects a disk-backed File
+  // just as the picker does, without a remote debugging port or preload bridge.
+  let attached = false;
+  try {
+    client.attach("1.3");
+    attached = true;
+    const { root } = await client.sendCommand("DOM.getDocument", { depth: 0 });
+    const { nodeId } = await client.sendCommand("DOM.querySelector", {
+      nodeId: root.nodeId, selector: '#brief-dialog[open] input.brief-model[type="file"]',
+    });
+    if (!nodeId || webContents.getURL() !== pageURL) throw new Error();
+    await client.sendCommand("DOM.setFileInputFiles", { nodeId, files: [modelPath] });
+  } catch {
+    throw new Error("The packaged verification window could not select the local model file.");
+  } finally {
+    if (attached && client.isAttached()) client.detach();
+  }
+  const verified = await webContents.executeJavaScript(`(${runNarrativeVerification.toString()})()`, true);
+  if (verified !== true) throw new Error("The packaged project verification did not complete.");
+  return { ...result, encryptedExport: true, brandingVerified: true, projectBriefVerified: true,
+    projectDiscoveryVerified: true, projectPhasesVerified: [1, 2, 3, 4, 5] };
 }
 
 function writeReport(result) {
@@ -475,7 +689,8 @@ async function start() {
       throw new Error("The packaged app name and window title must use lowercase branding.");
     }
     const result = await verifyWindow(window, download, fixture);
-    writeReport({ ...result, kernelSocketsBlocked: process.platform === "linux" });
+    writeReport({ ...result, packageVersion: app.getVersion(),
+      kernelSocketsBlocked: process.platform === "linux", windowsSandboxVerified: windows });
     window.destroy();
     app.exit(0);
     return;

@@ -200,7 +200,7 @@ PRE_DISCOVERY_PUBLIC_SOURCE = PRE_NARRATIVE_PUBLIC_SOURCE | {
 }
 
 
-PUBLIC_SOURCE = PRE_DISCOVERY_PUBLIC_SOURCE | {
+PRE_081_PUBLIC_SOURCE = PRE_DISCOVERY_PUBLIC_SOURCE | {
     "Sources/BYMYSELFApp/ProjectDiscoveryView.swift",
     "Sources/BYMYSELFCore/ProjectDiscovery.swift",
     "Sources/BYMYSELFCore/Resources/ProjectDiscovery.js",
@@ -209,6 +209,22 @@ PUBLIC_SOURCE = PRE_DISCOVERY_PUBLIC_SOURCE | {
     "Tests/BYMYSELFCoreTests/ProjectDiscoveryTests.swift",
     "portable/discovery-engine.test.mjs",
     "portable/project-discovery.test.mjs",
+}
+
+
+PUBLIC_SOURCE = PRE_081_PUBLIC_SOURCE | {
+    "Sources/BYMYSELFApp/OfflineProjectCheck.swift",
+    "desktop/offline-boundary.cjs",
+    "desktop/offline-boundary.test.cjs",
+    "desktop/test_linux_offline.py",
+    "desktop/test_package.py",
+    "desktop/test_release_gate.py",
+    "desktop/verify-linux.py",
+    "desktop/verify-windows.ps1",
+    "desktop/windows-guest.ps1",
+    "desktop/windows-sandbox.ps1",
+    "docs/releases/0.8.1.json",
+    "portable/verify-projects.cjs",
 }
 
 
@@ -249,7 +265,7 @@ def verify_source(blob, *, allow_legacy=False):
     if allow_legacy:
         for layout in (
             PRE_UPDATE_PUBLIC_SOURCE, RELEASE_040_PUBLIC_SOURCE, RELEASE_050_PUBLIC_SOURCE, RELEASE_060_PUBLIC_SOURCE,
-            RELEASE_070_PUBLIC_SOURCE, PRE_BRIEF_PUBLIC_SOURCE, PRE_NARRATIVE_PUBLIC_SOURCE, PRE_DISCOVERY_PUBLIC_SOURCE,
+            RELEASE_070_PUBLIC_SOURCE, PRE_BRIEF_PUBLIC_SOURCE, PRE_NARRATIVE_PUBLIC_SOURCE, PRE_DISCOVERY_PUBLIC_SOURCE, PRE_081_PUBLIC_SOURCE,
             RELEASE_040_PUBLIC_SOURCE | {"site/trust.html", "SECURITY.md"},
         ):
             if files == {f"{SOURCE_ROOT}/{name}" for name in layout}:

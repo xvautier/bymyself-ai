@@ -6,8 +6,8 @@
   const names = { macos: "macOS", windows: "Windows", linux: "Linux" };
   const desktopPlatforms = {
     windows: {
-      system: "Windows 11 x64",
-      launch: "Extract the ZIP and open the app from the extracted folder. Windows may show a publisher warning for this unsigned build."
+      system: "Windows 11 x64 with Windows Sandbox",
+      launch: "Use the included Windows Sandbox launcher with dedicated local Input and Output folders. Follow the README and save to the mapped Output folder before closing the guest."
     },
     linux: {
       system: "Ubuntu 24.04 x64",
@@ -134,6 +134,7 @@
     osChoiceLabel.textContent = "Choose another OS";
     downloadNote.textContent = download.platform === "macos"
       ? "Limited beta for Apple Silicon · macOS 14 or later."
+      : download.platform === "windows" ? "Windows 11 x64 · Requires Windows Sandbox."
       : "Ubuntu 24.04 x64 · Launch from the extracted folder.";
   }
 
@@ -453,16 +454,23 @@
       if (platform === "windows") {
         row.hidden = false;
         status.textContent = "Paused · OS network isolation pending";
-        continue;
+        if (defaultReview?.version !== "0.8.1" || entry?.distribution !== "desktop" ||
+            entry.isolation !== "windows-sandbox") continue;
       }
-      if (defaultReview?.version !== "0.7.1" || entry?.version !== defaultReview.version ||
+      if (!["0.7.1", "0.8.1"].includes(defaultReview?.version) || entry?.version !== defaultReview.version ||
           !["available", "ready"].includes(entry.status) || entry.distribution === "portable") continue;
+      if (platform === "linux" && entry.version === "0.8.1" &&
+          (entry.distribution !== "desktop" || entry.isolation !== "seccomp")) continue;
       const review = reviews.get(entry.version);
       const url = review && artifactUrl(entry.url, review);
       const desktop = entry.distribution === "desktop" ? desktopPlatforms[platform] : null;
       const validDesktop = entry.distribution !== "desktop" || (desktop && entry.architecture === "x64" && url?.endsWith(".zip"));
       if (!review || !url || !validDesktop || typeof entry.sha256 !== "string" || !checksum.test(entry.sha256)) continue;
       const offer = { platform, review, url, sha256: entry.sha256, distribution: entry.distribution, desktop };
+      if (platform === "windows") {
+        row.querySelector(".platform-label").hidden = true;
+        action.hidden = false;
+      }
       downloads.set(platform, offer);
       status.textContent = "v" + review.version;
       if (platform === "macos") status.textContent += " · Apple Silicon beta";
@@ -471,6 +479,9 @@
         location.hash = downloadReviewLink(platform, review.version);
       });
       row.hidden = false;
+    }
+    if (downloads.size && defaultReview.version === "0.8.1") {
+      document.querySelector(".release-scope").textContent = "Desktop beta · v" + defaultReview.version;
     }
     platformList.hidden = downloads.size === 0;
     platformFallback.hidden = downloads.size > 0;

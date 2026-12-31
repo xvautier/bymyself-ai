@@ -60,6 +60,35 @@ node --test portable/narrative-kernel.test.mjs portable/narrative-model.test.mjs
 
 Both real-model cases must run and pass. Stop if either is skipped, produces an empty draft or fails to resolve the quoted passages. On each target, try an unsupported file and confirm both original views remain usable. Try the real weights against synthetic decisions, check every source link, cancel while reading and writing, lock with a draft visible, and reopen the encrypted HTML file. Check that no draft or file selection survives, no external request occurs and inference requires an explicit new selection.
 
+### Check the complete candidate locally
+
+Use a clean source checkout, a new private output directory, Node 24, Python 3.11 or newer, local Playwright with a compatible local Chromium, Swift 6 on macOS, and a pre-staged, trusted model. Set BYMYSELF_TEST_NARRATIVE_MODEL to its absolute path. Supply BYMYSELF_TEST_CHROMIUM if the locally installed browser is outside Playwright’s cache. If any input is missing, pause the affected check. Do not use a model download or an external inference service. The following commands exercise the release source and the exact HTML used in both desktop kits.
+
+~~~sh
+set -eu
+test -r "$BYMYSELF_TEST_NARRATIVE_MODEL"
+mkdir -p out
+swift test
+node --test portable/*.test.mjs desktop/*.test.cjs
+python3 -I -B -m unittest discover -s desktop -p 'test_*.py'
+python3 -I portable/build.py --output out/portable.html
+python3 -I portable/build.py --desktop --output out/desktop.html
+node portable/verify-projects.cjs out/portable.html out/desktop.html
+~~~
+
+Expect no failures or skipped model tests and two PASS lines covering fresh vaults and saved HTML readers. The browser harness disables networking, fails on external requests, and uses synthetic data. For the signed Mac build, run the following from the workspace containing the extracted archive.
+
+~~~sh
+app="$PWD/dist/bymyself.ai.app"
+scripts/verify-app "$app"
+"$app/Contents/MacOS/bymyself" --verify-offline-boundary
+"$app/Contents/MacOS/bymyself" --verify-project-phases
+~~~
+
+The final command exercises a temporary vault and reports phase 4 as skipped without a readable GGUF file. For a complete test, use a separate QA copy of the app with the weights at Contents/Resources/qa-weights.gguf. Ad hoc sign the QA copy with the unchanged vault entitlements, verify the network boundary again, then run its executable with --verify-project-phases and the absolute path to the QA weights. Expect five PASS lines and successful temporary vault cleanup. Never distribute the QA copy or weights. The release ZIP still needs its own signature, boundary and resource checks.
+
+Complete the [Linux and Windows target tests](../desktop/README.md#offline-assembly-and-acceptance) before offering either desktop build. Test assembly kits alone do not authorize distribution. Preserve a known-good encrypted backup when moving between versions. Keep the previous download manifest unchanged until the release checks succeed.
+
 ## Prepare a public release
 
 Prerequisites are a matching Developer ID Application identity with its private key in Keychain, a working notarytool Keychain profile, and an approved public source and download location.

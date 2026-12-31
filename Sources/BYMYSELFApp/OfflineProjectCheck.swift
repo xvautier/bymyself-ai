@@ -1,0 +1,168 @@
+import BYMYSELFCore
+import Darwin
+import Foundation
+
+/// Exercise the packaged reader, native code and bundled scripts before any app or user vault is opened.
+@MainActor
+enum OfflineProjectCheck {
+    private enum Failure: Error {
+        case membership, citations, timeline, encryptedIndex, updates, narrative, discovery
+    }
+
+    static func run(_ arguments: ArraySlice<String>) -> Int32 {
+        guard arguments.count <= 1, arguments.first?.hasPrefix("/") != false else {
+            print("Usage: bymyself --verify-project-phases [absolute-path-to-local-gguf]")
+            return EXIT_FAILURE
+        }
+        let model = arguments.first.map { URL(fileURLWithPath: $0) }
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appending(path: "project-check-\(UUID().uuidString)")
+        do {
+            try files.createDirectory(at: folder, withIntermediateDirectories: false,
+                                      attributes: [.posixPermissions: 0o700])
+            // Wait until the temporary vault has closed, and check cleanup on success and failure.
+            let outcome = Result { try verify(in: folder, model: model) }
+            try files.removeItem(at: folder)
+            try outcome.get()
+            print("PASS temporary vault removed.")
+            return EXIT_SUCCESS
+        } catch let failure as Failure {
+            print("FAIL project check — \(failure).")
+        } catch let failure as ProjectNarrative.Failure {
+            print("FAIL narrative — \(failure.errorDescription ?? "model error")")
+        } catch {
+            print("FAIL project check — \(type(of: error)).")
+        }
+        return EXIT_FAILURE
+    }
+
+    private static func verify(in folder: URL, model: URL?) throws {
+        let project = LocalProject(name: "Community garden", description: "Volunteer watering schedule")
+        let source = UUID()
+        func message(_ id: String, _ text: String, _ day: Int? = nil, path: String = "plan",
+                     role: String = "user") -> InteractionRecord {
+            InteractionRecord(id: id, sourceID: source, sourceName: "Fictional notebook", relativePath: path,
+                              role: role, text: text,
+                              timestamp: day.map { Date(timeIntervalSince1970: 1_780_000_000 + Double($0 * 86_400)) })
+        }
+        let plan = message("first", "We decided to water the garden on Tuesday and Friday mornings.", 1)
+        let idea = message("idea", "I suggest asking the volunteers to water on weekends instead.", 2, role: "assistant")
+        let repeated = message("repeat", plan.text, 3, path: "rota")
+        let change = message("change", "We switched the watering schedule to Monday and Thursday mornings because the gate is locked on Tuesdays.", 4)
+        let restored = message("return", plan.text, 5)
+        let excluded = message("excluded", "We chose a different watering schedule.", 6, path: "excluded")
+        let quote = "Keep the Cafe\u{301} seedlings shaded 🌱."
+        let prefix = "```\r\n\(quote)\r\n```\r\n\r\n" + String(repeating: "💬", count: 40_000) + "\r\n\r\n- "
+        let late = message("late", prefix + quote)
+        let key = UUID().uuidString
+        var vault = Vault(folder: folder)
+        defer { vault.lock() }
+        var data = try vault.create(passphrase: key)
+        data.projects = [project]
+        data.records = [plan, idea, repeated, change, restored, excluded]
+        data.records += (0..<35).map { message("filler-\($0)", "OK.") }
+        data.records.append(late)
+        data.recordProjects = [repeated.id: [project.id], excluded.id: [project.id]]
+        ProjectEvidence.setDecision(true, projectID: project.id, record: plan, in: &data)
+        ProjectEvidence.setDecision(false, projectID: project.id, record: excluded, in: &data)
+        let brief = try ProjectBrief.build(project: project, in: data)
+        let highlights = brief.highlights.flatMap(\.sources)
+        guard brief.stats.first, brief.stats.added == data.records.count - 1,
+              highlights.contains(where: { $0.recordID == idea.id && $0.kind == "proposal" }),
+              !highlights.contains(where: { $0.recordID == excluded.id }) else { throw Failure.membership }
+        print("PASS 1 — project membership, exclusions and highlights.")
+
+        guard let link = highlights.first(where: { $0.recordID == late.id }),
+              let reader = ProjectSource(link, number: 1, in: data), reader.position > 30,
+              reader.passage.record.text[reader.passage.range].utf8.elementsEqual(quote.utf8),
+              NSRange(reader.passage.range, in: late.text).location == prefix.utf16.count else {
+            throw Failure.citations
+        }
+        var edited = data
+        edited.records[edited.records.count - 1] = message(late.id, late.text + " Later edit.")
+        guard ProjectSource(link, number: 1, in: edited) == nil else { throw Failure.citations }
+        print("PASS 2 — exact Unicode passage after 30 messages and stale source rejection.")
+
+        guard brief.timeline.map(\.decision) == ["decision", "reversal", "decision", "direction"],
+              brief.timeline.map(\.count) == [2, 1, 1, 1],
+              brief.timeline.flatMap(\.sources).map(\.recordID) == [plan.id, repeated.id, change.id, restored.id, late.id]
+        else { throw Failure.timeline }
+        data.rememberBrief(brief, project: project)
+        try vault.save(data)
+        vault.lock()
+        let html = try String(contentsOf: vault.indexURL, encoding: .utf8)
+        guard !html.contains(plan.text), !html.contains("{{NARRATIVE_KERNEL}}") else { throw Failure.encryptedIndex }
+        data = try vault.unlock(passphrase: key)
+        let reopened = try ProjectBrief.build(project: project, in: data)
+        guard reopened.stats.reused == brief.stats.added, reopened.timeline == brief.timeline,
+              reopened.highlights == brief.highlights else { throw Failure.encryptedIndex }
+        data.records[data.records.count - 1] = message(late.id, "Keep the seedlings indoors.")
+        let extra = message("added", "How much water is needed?", path: "questions")
+        data.records.append(extra)
+        ProjectEvidence.setDecision(true, projectID: project.id, record: extra, in: &data)
+        ProjectEvidence.setDecision(false, projectID: project.id, record: repeated, in: &data)
+        let update = try ProjectBrief.build(project: project, in: data)
+        var fresh = data
+        fresh.projectBriefCache = nil
+        let cold = try ProjectBrief.build(project: project, in: fresh)
+        guard update.stats.added == 1, update.stats.removed == 1, update.stats.changed == 1,
+              update.stats.reused == brief.stats.added - 2, update.highlights == cold.highlights,
+              update.timeline == cold.timeline else { throw Failure.updates }
+        print("PASS 3 — repeated decision, reversal, reinstatement, encrypted reopen and incremental rebuild.")
+
+        let example = VaultContents(records: [plan, idea, change], projects: [project], recordProjects: [plan.id: [project.id]])
+        try checkNarrative(model, in: folder, project: project, data: example)
+        try checkDiscovery()
+    }
+
+    private static func checkNarrative(_ model: URL?, in folder: URL, project: LocalProject,
+                                       data: VaultContents) throws {
+        let brief = try ProjectBrief.build(project: project, in: data)
+        let bad = folder.appending(path: "invalid-weights")
+        try Data("GGUF".utf8).write(to: bad)
+        do {
+            _ = try ProjectNarrative.generate(file: bad, brief: brief) { _, _, _ in }
+            throw Failure.narrative
+        } catch ProjectNarrative.Failure.format {}
+        guard let model else {
+            print("SKIP 4 — malformed weights rejected. Supply local GGUF weights to verify native generation.")
+            return
+        }
+        let paragraphs = try ProjectNarrative.generate(file: model, brief: brief) { _, _, _ in }
+        let evidence = (brief.timeline + brief.highlights).flatMap(\.sources)
+        guard (1...3).contains(paragraphs.count) else { throw Failure.narrative }
+        for paragraph in paragraphs {
+            guard !paragraph.text.isEmpty, !paragraph.sources.isEmpty else { throw Failure.narrative }
+            for citation in paragraph.sources {
+                guard evidence.contains(citation), ProjectSource(citation, number: 1, in: data) != nil
+                else { throw Failure.narrative }
+            }
+        }
+        print("PASS 4 — native CPU model generated \(paragraphs.count) cited paragraphs.")
+    }
+
+    private static func checkDiscovery() throws {
+        let sample = ProjectDiscovery.sample()
+        let ids = Set((sample.projects ?? []).map(\.id))
+        let report = try ProjectDiscovery.build(in: sample, projectIDs: ids)
+        guard report.projectCount == 3, report.conversationCount == 6,
+              let irrigation = report.expertise.first(where: { $0.label == "drip irrigation" }),
+              Set(irrigation.sources.map(\.project.id)) == ids,
+              irrigation.sources.allSatisfy({ $0.role == "user" && $0.kind == "practice" }),
+              report.knowledge.contains(where: { $0.label == "soil moisture" }),
+              !report.expertise.contains(where: { $0.label == "soil moisture" })
+        else { throw Failure.discovery }
+        for topic in report.knowledge + report.expertise {
+            for citation in topic.sources {
+                guard ProjectSource(citation, number: 1, in: sample) != nil else { throw Failure.discovery }
+            }
+        }
+        let selected = Set(ids.prefix(2))
+        let filtered = try ProjectDiscovery.build(in: sample, projectIDs: selected)
+        guard filtered.projectCount == 2, filtered.conversationCount == 4,
+              filtered.expertise.contains(where: { $0.label == "drip irrigation" }),
+              (filtered.knowledge + filtered.expertise).flatMap(\.sources).allSatisfy({ selected.contains($0.project.id) })
+        else { throw Failure.discovery }
+        print("PASS 5 — three fictional projects, scoped discovery, first-person evidence and exact citations.")
+    }
+}

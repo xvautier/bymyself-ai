@@ -115,17 +115,26 @@ release_args+=(--asset macos "$BYMYSELF_VERIFIED_MAC_ZIP"
   "/releases/$BYMYSELF_RELEASE_VERSION/$(basename "$BYMYSELF_VERIFIED_MAC_ZIP")")
 ```
 
-For Linux, run the packaged x64 build through its offline launcher and verify the kernel denial, import, inference and encrypted save checks. The desktop workflow writes the ZIP SHA-256 to its successful smoke report. Download the tested archive and report together. The release checker rebuilds from the pinned runtime and compares every installed file and its mode. Optionally add `--linux-runtime /path/to/electron-runtime.zip` to use a local copy of the pinned Electron runtime.
+For either x64 desktop target, follow the [offline assembly and verification instructions](../desktop/README.md) on the target OS. Require a successful host rejection test, verified process or VM boundary, the five synthetic project checks with actual model weights, and a receipt bound to those exact archive bytes. A kit or a rendering test cannot substitute for a native receipt. The review tool must reproduce the installed files from the pinned runtime on local storage. Omit unverified platforms entirely.
 
-```bash
-: "${BYMYSELF_VERIFIED_LINUX_ZIP:?Use the Linux ZIP tested on Ubuntu}"
-: "${BYMYSELF_LINUX_SMOKE:?Use its verified smoke.json including archiveSHA256}"
-release_args+=(--desktop linux --linux-smoke "$BYMYSELF_LINUX_SMOKE"
-  --asset linux "$BYMYSELF_VERIFIED_LINUX_ZIP"
-  "https://github.com/$BYMYSELF_GITHUB_REPOSITORY/releases/download/v$BYMYSELF_RELEASE_VERSION/bymyself.ai-Linux-x64.zip")
-```
+For each verified desktop target, append its inputs before running the generator. Set the target variable to either linux or windows.
 
-The Windows download is withheld pending verified OS-level network isolation. The portable offline reader remains buildable from source. Its host browser controls networking. Historical release notes remain accessible on GitHub.
+~~~bash
+: "${target:?Select a verified desktop target}"
+case "$target" in
+  linux) label=Linux ;;
+  windows) label=Windows ;;
+  *) exit 1 ;;
+esac
+: "${archive:?Path to exact tested ZIP}"
+: "${receipt:?Path to matching packaged receipt}"
+: "${runtime:?Path to pinned local Electron ZIP}"
+release_args+=(--desktop "$target" "--$target-smoke" "$receipt" "--$target-runtime" "$runtime"
+  --asset "$target" "$archive"
+  "https://github.com/$BYMYSELF_GITHUB_REPOSITORY/releases/download/v$BYMYSELF_RELEASE_VERSION/bymyself.ai-$label-x64.zip")
+~~~
+
+Use new paths for the draft. The standalone browser app is suitable for local testing and has a separate browser trust boundary.
 
 ```bash
 scripts/release-review "${release_args[@]}"
@@ -135,11 +144,12 @@ Expect a release notes draft and a static manifest. Both include the optional re
 
 ## Inventory and build evidence
 
-From the clean build checkout, run these commands for the targets actually being released. The inventory records every regular ZIP entry and its SHA-256. For Linux it also records the runtime component versions reported by the tested app. System libraries, firmware and every transitive dependency inside third-party binaries are outside this inventory.
+From the clean build checkout, run these commands for the targets actually being released. The inventory records every regular ZIP entry and its SHA-256. For x64 desktop archives it also records the runtime component versions reported by the tested app. System libraries, firmware and every transitive dependency inside third-party binaries are outside this inventory.
 
 ```bash
 scripts/release-inventory "$BYMYSELF_VERIFIED_MAC_ZIP" --revision "$BYMYSELF_RELEASE_SHA" > "$review_work/macos.cdx.json"
 scripts/release-inventory "$BYMYSELF_VERIFIED_LINUX_ZIP" --revision "$BYMYSELF_RELEASE_SHA" --linux-smoke "$BYMYSELF_LINUX_SMOKE" > "$review_work/linux.cdx.json"
+scripts/release-inventory "$BYMYSELF_VERIFIED_WINDOWS_ZIP" --revision "$BYMYSELF_RELEASE_SHA" --windows-smoke "$BYMYSELF_WINDOWS_SMOKE" > "$review_work/windows.cdx.json"
 ```
 
 Attach each inventory, the checksums and a build record to the draft release. Record the commit, compiler and platform, reproducibility checks, the build and acceptance commands actually used, the signing and notarization results where applicable, and outstanding platform or audit limitations. The immutable release attestation binds those files to the release. A maintainer-authored build record and matching file digests still require trust in the build host.

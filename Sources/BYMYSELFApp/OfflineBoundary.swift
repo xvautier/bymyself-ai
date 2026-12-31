@@ -17,6 +17,9 @@ enum VaultLauncher {
                          : "The signed vault sandbox did not demonstrate all required network denials.")
             exit(denied ? EXIT_SUCCESS : EXIT_FAILURE)
         }
+        if CommandLine.arguments.dropFirst().first == "--verify-project-phases" {
+            exit(OfflineProjectCheck.run(CommandLine.arguments.dropFirst(2)))
+        }
         BYMYSELFApp.main()
     }
 

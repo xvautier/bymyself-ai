@@ -120,10 +120,12 @@ public struct InteractionRecord: Codable, Sendable, Identifiable, Equatable {
     public let role: String
     public let text: String
     public let timestamp: Date?
+    /// A leaf folder from the conversation metadata, never a path to follow.
+    public let projectHint: String?
 
     public init(
         id: String, sourceID: UUID, sourceName: String, relativePath: String, role: String, text: String,
-        timestamp: Date?
+        timestamp: Date?, projectHint: String? = nil
     ) {
         self.id = id
         self.sourceID = sourceID
@@ -132,6 +134,7 @@ public struct InteractionRecord: Codable, Sendable, Identifiable, Equatable {
         self.role = role
         self.text = text
         self.timestamp = timestamp
+        self.projectHint = projectHint
     }
 }
 
@@ -387,7 +390,8 @@ public enum LocalScanner {
                     budget.textRemaining -= message.text.utf8.count
                     records.append(InteractionRecord(
                         id: id, sourceID: source.id, sourceName: source.name, relativePath: relative,
-                        role: message.role, text: message.text, timestamp: message.timestamp
+                        role: message.role, text: message.text, timestamp: message.timestamp,
+                        projectHint: outcome.projectHint
                     ))
                 }
             } catch is CancellationError {
@@ -565,6 +569,22 @@ private struct ParsedMessage {
 }
 
 private struct FileOutcome {
+    var projectHint: String?
+
+    mutating func observeProject(_ row: [String: Any]) {
+        guard projectHint == nil else { return }
+        let payload = row["payload"] as? [String: Any]
+        let context = row["context"] as? [String: Any]
+        guard let location = (row["cwd"] ?? payload?["cwd"] ?? context?["cwd"]) as? String,
+              location.utf8.count <= 4096 else { return }
+        let parts = location.split { $0 == "/" || $0 == "\\" }
+        guard let last = parts.last, !last.isEmpty, !last.hasPrefix("."), last.utf16.count <= 80,
+              !["users", "home", "tmp", "desktop", "documents", "downloads", "projects", "dev"].contains(last.lowercased()),
+              !(parts.count == 2 && ["users", "home"].contains(parts[0].lowercased())),
+              !last.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { return }
+        projectHint = String(last)
+    }
+
     var messages: [ParsedMessage] = []
     var invalidLines = 0
     var limited = false
@@ -708,6 +728,7 @@ private extension LocalScanner {
                 for (index, row) in (rows ?? object.map { [$0] } ?? []).enumerated() {
                     try Task.checkCancellation()
                     let number = index + 1
+                    outcome.observeProject(row)
                     guard let message = parse(row, kind: scannedKind, number: number, dates: dates) else { continue }
                     if !append(message, number: number) { break }
                 }
@@ -744,6 +765,7 @@ private extension LocalScanner {
                 outcome.invalidLines += 1
                 return true
             }
+            outcome.observeProject(row)
             if geminiSession != nil {
                 geminiSession?.apply(row, dates: dates)
                 if (geminiSession?.count ?? 0) > entryLimit {

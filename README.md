@@ -1,8 +1,25 @@
 # bymyself.ai
 
-bymyself.ai is a free, open-source app for finding answers in your past AI conversations. Import the chats and notes you choose into an encrypted vault on your computer. Search across tools, read a message in context, and collect related conversations in a project.
+bymyself.ai helps you resume a project across AI tools. Import selected chats and notes into an encrypted vault on your computer. Home shows recent decisions, questions and your saved next step. This checkout previews project continuity. The public 0.8.1 beta predates Home.
 
-Choose **Explore sample dataset** on the opening screen to try it. Search for **watering**, choose a message, and use **Open conversation** to read the community garden’s plan. The sample uses fictional messages and needs no passphrase or imported files.
+## Try it with fictional conversations
+
+Choose **Explore sample dataset**. No passphrase, files or installed model are needed.
+
+1. Open **Orchard · Mobile release** on Home. Ask “Why did we move the release?” and then “What was the previous plan?” Open the numbered sources to see the exact Friday and Monday passages.
+2. Review the suggested QA conversation. Expand the messages and include it only if it belongs in the project. Ask “What still needs testing?” Compare the evidence before and after accepting the suggestion.
+3. Add useful excerpts from different answers to a handoff. Review the selection, mask private terms and edit the draft. Approve the exact text before copying it. Nothing is sent to another app. Your clipboard may be readable by other software.
+4. Save your place with a short next step. After importing new records, ask what changed since you last reviewed the project. Exit the sample to discard all sample changes.
+
+In **Dataset**, search for **watering** to try the independent garden example. The fictional classification exercise uses garden messages.
+
+## Use Home with your own work
+
+Import conversations from **Dataset**. On Mac, **Refresh sources** revisits connected locations. In the browser, import updated files and save the encrypted vault. Home proposes groups using workspace names, conversation paths and recurring topics. Review individual conversations before creating or extending a project. Dismissed suggestions can be restored. The existing **Projects** tab lets you correct membership.
+
+Ask within a project, or choose **All conversations** to search eligible evidence across projects and tools. Try “What did we decide in Orchard from Codex?” or use a quoted phrase. Follow-ups inherit the previous subject where possible. The local search engine ranks original passages, distinguishes decisions from proposals and reports missing evidence. It can miss paraphrases and misunderstand quoted or ambiguous statements. Check the original speaker and surrounding messages before acting. Home runs without Qwen. The optional local model powers classification and narrative briefs separately.
+
+Accepted projects, inclusion decisions, dismissed suggestion identifiers, review fingerprints and next steps travel inside the encrypted vault. Questions, answer text, pins and handoff drafts stay in memory. Locking clears them. A saved HTML reader makes temporary changes only. Server Home works within a single authorized context and keeps review choices in the browser session. The website uses fixed fictional data.
 
 ## Self-hosted Server edition
 
@@ -132,7 +149,7 @@ Select a topic and follow any numbered **Source** to read the highlighted passag
 
 Discovery scans the selected conversations on demand. It respects manual exclusions and runs without classification, a language model or a network connection. Results stay in memory while the view is open. The analysis neither edits the projects nor adds a profile to the vault or its exports.
 
-Try **Explore sample dataset → Discover across projects** to compare three fictional garden projects. Soil moisture appears in discussion, while drip irrigation also appears in first-person reports of completed work.
+Try **Explore sample dataset → Dataset → Discover** to compare three fictional garden projects. Soil moisture appears in discussion, while drip irrigation also appears in first-person reports of completed work.
 
 ### Optional offline narrative
 
@@ -150,7 +167,7 @@ If you used the app under its previous name, open bymyself.ai and use your exist
 
 The signed macOS vault process uses the App Sandbox without incoming or outgoing network entitlements. It has read-only access to the standard conversation directories above and imports their contents when you run an import or refresh. It has no accounts, analytics, background imports, or cloud storage.
 
-This vault build has no update request, donation handoff or online release link. Updates and donations are available on the public website. The native macOS build ships without a network helper. The Linux launcher applies a kernel socket filter before starting Electron. Windows desktop distribution requires a verified Windows Sandbox launch. Opening an HTML vault uses your browser and its permissions. The published [privacy evidence](https://bymyself.ai/trust) and [threat model](docs/threat-model.md) explain the edition and version differences.
+This vault build has no update request, donation handoff or online release link. Visit the public website to check for new releases. The native macOS build ships without a network helper. The Linux launcher applies a kernel socket filter before starting Electron. Windows desktop distribution requires a verified Windows Sandbox launch. Opening an HTML vault uses your browser and its permissions. The published [privacy evidence](https://bymyself.ai/trust) and [threat model](docs/threat-model.md) explain the edition and version differences.
 
 **Shift–Command–P** covers private content before sharing your screen. The automatic cover is on by default and reacts to detected display mirroring or app focus loss while your vault is open. Some macOS capture tools can still capture an uncovered window. The HTML reader locks when the browser reports that its page is hidden. Review [Apple’s window-sharing limitation](https://developer.apple.com/documentation/appkit/nswindow/sharingtype-swift.enum/none).
 
@@ -171,4 +188,4 @@ An owner backup includes the entire saved dataset, source information, preferenc
 
 ## Website
 
-`site/` contains the landing page and opt-in release picker for [bymyself.ai](https://bymyself.ai/). Each release comes with a plain-language explanation, checksums, pinned GitHub source and comparison links, and a prompt you can copy into an AI assistant of your choice. Visit the website yourself for updates. [Release transparency](docs/release-transparency.md) · [Maintainer policy](CONTRIBUTING.md)
+`site/` contains the [bymyself.ai](https://bymyself.ai/) website. Open `site/index.html` locally to try Orchard without importing any files. The downloads show the verified public version and checksums. The preview has separate labels. [Release transparency](docs/release-transparency.md) · [Maintainer policy](CONTRIBUTING.md)

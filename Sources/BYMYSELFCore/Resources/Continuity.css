@@ -1,0 +1,110 @@
+/* Local continuity workspace. Shared across the app, browser reader and the console. */
+.ct-home, .ct-dialog, .ct-readernav {
+  --ct-line:var(--outline,var(--line));
+  --ct-tint:var(--sky,var(--selected));
+  --ct-field:var(--field,#fffdf6);
+  min-width:0; color:var(--ink); overflow-wrap:anywhere; font: .94rem/1.48 Tahoma, Verdana, sans-serif;
+}
+:is(.ct-home,.ct-dialog) :is(h2,h3,p,pre,form){margin:0}
+:is(.ct-home,.ct-dialog) :is(h2,h3){color:var(--ink);letter-spacing:-.04em;font:700 1.16rem/1.25 var(--mono)}
+:is(.ct-home,.ct-dialog) h3{font-size:1rem}
+:is(.ct-home,.ct-dialog,.ct-readernav) button{background:var(--panel);color:var(--accent);font:700 .86rem/1.3 var(--mono);border:1px solid var(--edge);border-radius:0;min-height:2.1rem;max-width:100%;margin:0;cursor:pointer;padding:.48rem .7rem;white-space:normal}
+:is(.ct-home,.ct-dialog) button.primary{color:var(--button,#fff);background:var(--navy,var(--accent));border-color:var(--navy,var(--accent))}
+:is(.ct-home,.ct-dialog) button:not(:disabled):hover{background:var(--ct-tint);color:var(--ink)}
+:is(.ct-home,.ct-dialog) button:disabled{opacity:.52;cursor:default}
+:is(.ct-home,.ct-dialog) :is(input:not([type=checkbox]),textarea){font:inherit;background:var(--ct-field);color:var(--ink);border:1px solid var(--edge);border-radius:0;padding:.64rem .72rem;width:100%;min-width:0;resize:vertical}
+:is(.ct-home,.ct-dialog) :is(input,button,textarea,summary):focus-visible,.ct-readernav button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+:is(.ct-home,.ct-dialog) .ct-row,.ct-readernav,.ct-refs,.ct-homebar{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
+.ct-readernav{margin:.7rem 0 1rem}
+.ct-readernav button[aria-pressed=true]{color:var(--ink);background:var(--ct-tint);border-bottom:3px solid var(--edge)}
+.ct-homebar{justify-content:space-between;gap:.75rem;padding:.55rem 0}
+.ct-homebar>div{display:flex;flex-direction:column;gap:.25rem}
+.ct-homebar h2{font-size:clamp(1.18rem,2.6vw,1.6rem)}
+.ct-home .ct-alert:not(:empty){margin:.55rem 0 1rem;padding:.6rem .8rem;background:var(--ct-tint);border-left:3px solid var(--edge);font-size:.85rem}
+:is(.ct-home,.ct-dialog) .ct-error{color:var(--negative);font-weight:600}
+.ct-layout{display:grid;grid-template-columns:minmax(13rem,27%) minmax(0,1fr);gap:1.12rem;align-items:start;margin-top:.45rem}
+.ct-rail,.ct-ideas,.ct-content,.ct-stream,.ct-past[open],.ct-modal-main{display:grid;gap:.95rem;min-width:0;align-content:start}
+.ct-rail,.ct-ideas,.ct-projects,.ct-content,.ct-stream,.ct-modal-main{grid-template-columns:minmax(0,1fr)}
+.ct-content,.ct-projects,.ct-idea{background:var(--panel);border:1px solid var(--edge);box-shadow:3px 3px 0 var(--shadow)}
+.ct-content{padding:clamp(.95rem,2.4vw,1.55rem)}
+.ct-projects{display:grid}
+.ct-projects>.ct-label{padding:.8rem .85rem .55rem}
+.ct-home button.ct-project{border:0;border-top:1px solid var(--ct-line);padding:.78rem .85rem;text-align:left;background:transparent}
+.ct-home button.ct-project[aria-pressed=true]{background:var(--ct-tint);color:var(--ink);box-shadow:inset 4px 0 var(--accent)}
+.ct-projects small,.ct-idea small{display:block;color:var(--muted);font:400 .78rem/1.45 Tahoma,Verdana,sans-serif}
+.ct-projects small{margin-top:.3rem}
+.ct-home .ct-label,.ct-dialog .ct-label{display:block;color:var(--muted);text-transform:uppercase;letter-spacing:.065em;font:700 .73rem/1.5 var(--mono)}
+.ct-ideas{gap:.7rem}
+.ct-idea{padding:.85rem;display:grid;gap:.45rem}
+.ct-idea strong{font:700 1rem/1.3 var(--mono)}
+:is(.ct-home,.ct-dialog) .ct-hint{font-size:.85rem;line-height:1.5;color:var(--muted)}
+.ct-home .ct-link{border:0;background:transparent;padding:.28rem .32rem;text-decoration:underline;text-underline-offset:3px;justify-self:start;font-size:.8rem}
+.ct-projects .ct-link{padding:.64rem .85rem}
+.ct-content>div:first-child h2{font-size:clamp(1.3rem,3.4vw,1.75rem);margin-top:.22rem}
+.ct-content .ct-ask{display:flex;align-items:stretch;gap:.5rem;width:100%}
+.ct-home .ct-ask>button{padding-inline:1.15rem;flex:0 0 auto;white-space:nowrap}
+.ct-home .ct-ask>input{flex:1 1 0}
+.ct-home .ct-suggestions[hidden]{display:none}
+.ct-ask + .ct-row{gap:.4rem}
+.ct-home button.ct-prompt-link{background:transparent;color:var(--accent);font:600 .8rem/1.4 Tahoma,Verdana,sans-serif;padding:.32rem .55rem;border-color:var(--ct-line)}
+.ct-stream{border-top:1px solid var(--ct-line);padding-top:1.1rem}
+.ct-step,.ct-prompt{padding:.77rem .92rem;background:var(--ct-tint);border-left:3px solid var(--accent);white-space:pre-wrap}
+.ct-prompt{font:700 .97rem/1.45 var(--mono)}
+.ct-home .ct-answer{margin-top:.8rem}
+.ct-evidence{display:grid;gap:.78rem}
+.ct-claim{padding-left:.9rem;border-left:2px solid var(--ct-line);min-width:0}
+.ct-claim[data-kind=Change],.ct-claim[data-kind=Decision]{border-color:var(--accent)}
+.ct-claim[data-kind=Change] .ct-label,.ct-claim[data-kind=Decision] .ct-label{color:var(--accent)}
+.ct-claim[data-kind=Blocker] .ct-label{color:var(--negative)}
+.ct-home .ct-quote,.ct-dialog .ct-quote{line-height:1.52;margin-top:.25rem;white-space:pre-wrap}
+.ct-refs{gap:.45rem;margin-top:.38rem}
+:is(.ct-home,.ct-dialog) button.ct-cite{border:0;background:var(--ct-tint);padding:.3rem .55rem;font:700 .76rem/1.5 var(--mono);min-height:1.75rem;text-align:left}
+:is(.ct-home,.ct-dialog) button.ct-cite:hover{text-decoration:underline}
+.ct-past{padding-top:.7rem;border-top:1px solid var(--ct-line)}
+:is(.ct-home,.ct-dialog) summary{font:700 .86rem/1.45 var(--mono);cursor:pointer;color:var(--accent)}
+dialog.ct-dialog{position:fixed;margin:auto;background:var(--panel);padding:0;box-shadow:4px 4px 0 var(--shadow);border:1px solid var(--edge);width:min(45rem,calc(100% - 1.5rem));max-width:none;max-height:88vh;max-height:88dvh;overflow:auto;overscroll-behavior:contain}
+.ct-dialog::backdrop{background:rgb(7 21 34 / .56)}
+.ct-dialog>.ct-row{padding:.72rem 1rem;position:sticky;top:0;justify-content:space-between;background:var(--paper);border-bottom:1px solid var(--edge);z-index:1}
+.ct-modal-main{padding:1rem 1.2rem}
+.ct-dialog pre{white-space:pre-wrap;font:inherit;color:var(--ink);max-width:100%;overflow-wrap:anywhere;line-height:1.58}
+.ct-dialog .ct-record{padding:.8rem 0;border-top:1px solid var(--ct-line)}
+.ct-dialog .ct-record pre{margin-top:.4rem}
+.ct-dialog .ct-choices,.ct-options{display:grid;gap:.55rem}
+.ct-dialog .ct-choice{border:1px solid var(--ct-line);padding:.8rem;display:grid;gap:.45rem}
+.ct-dialog .ct-line{display:block;white-space:pre-wrap}
+.ct-dialog :is(label.ct-check,.ct-choice>label){display:flex;align-items:flex-start;gap:.62rem;cursor:pointer;margin:0}
+.ct-dialog .ct-check .ct-line{font-weight:400}
+.ct-dialog input[type=checkbox]{width:1.05rem;height:1.05rem;flex:none;margin:.18rem 0 0;accent-color:var(--accent)}
+.ct-dialog .ct-choice details[open] .ct-label{margin-top:1rem}
+.ct-dialog mark{color:#162431;background:#ffe09a;padding:2px 0}
+.ct-dialog :is(label, summary){line-height:1.4}
+.ct-dialog .ct-origin{display:grid;gap:.25rem}
+.ct-dialog .ct-error:empty{display:none}
+.ct-dialog .ct-modal-main>button{justify-self:start}
+.ct-home button.ct-browse{display:none}
+.ct-home .ct-projects input.ct-filter{grid-column:1/-1;border:0;border-top:1px solid var(--ct-line)}
+@media(max-width:48rem){
+  .ct-home button.ct-browse{display:block;text-align:left}
+  .ct-content,.ct-stream{gap:.7rem}
+  .ct-homebar h2{font-size:1.1rem}
+  .ct-home .ct-ask>button{padding-inline:.85rem}
+  .ct-home .ct-stream{padding-top:.75rem}
+  .ct-home button.ct-browse::before{content:"▸ ";color:var(--accent)}
+  .ct-home button.ct-browse[aria-expanded=true]::before{content:"▾ "}
+  .ct-layout:not(.ct-browsing)>.ct-rail{display:none}
+  .ct-layout{grid-template-columns:minmax(0,1fr)}
+  .ct-projects{grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))}
+  .ct-projects>.ct-label,.ct-projects>.ct-link{grid-column:1 / -1}
+  .ct-ideas{grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))}
+  .ct-ideas>.ct-label,.ct-ideas>.ct-restore{grid-column:1 / -1}
+  .ct-modal-main{padding:.9rem}
+}
+@media(pointer:coarse){
+  :is(.ct-home,.ct-dialog,.ct-readernav) button{min-height:44px}
+  :is(.ct-home,.ct-dialog) :is(input,textarea){font-size:16px}
+}
+.ct-claim>.ct-row{justify-content:space-between;gap:.25rem}
+.ct-home button.ct-pin{font-size:.75rem;min-height:1.6rem;text-decoration:none;padding:.26rem .38rem}
+.ct-home button.ct-pin[aria-pressed=true]{background:var(--ct-tint)}
+.ct-dialog #ct-terms{width:auto;flex:1 1 15rem}
+@media(pointer:coarse){.ct-home button.ct-pin{min-height:44px}}

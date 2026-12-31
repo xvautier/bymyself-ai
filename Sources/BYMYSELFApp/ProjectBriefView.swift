@@ -268,6 +268,14 @@ struct ProjectSource: Identifiable {
         self.passage = passage
         self.position = index
     }
+
+    init?(_ citation: Continuity.Citation, number: Int, projectID: UUID?, in contents: VaultContents) {
+        guard let passage = Continuity.resolve(citation, projectID: projectID, in: contents),
+              let index = passage.conversation.firstIndex(where: { $0.id == passage.record.id }) else { return nil }
+        self.id = number
+        self.passage = passage
+        self.position = index
+    }
 }
 
 struct ProjectSourceSheet: View {

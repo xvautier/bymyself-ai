@@ -1,4 +1,10 @@
-# Deploy the BYMYSELF.ai landing page to the current VM
+# Website preview
+
+This app checkout mirrors the static pages and reviewed 0.8.1 manifest. Open `site/index.html` locally to inspect them. The app preview source archive and the public beta source archive are different files. Keep the existing public release archive paired with its own manifest.
+
+Run the offline website checks from [the verification guide](release-app.md). A production release uses the separate website checkout, its validated package and its current deployment and rollback guide. The archived procedure below predates that split and must not be used for the preview.
+
+## Historical deployment procedure
 
 The current production target is the `coompose-web` VM in `coompose-xv-prod`, zone `us-central1-a`. Its Caddy service terminates HTTPS and proxies the apex domain to the static container on `127.0.0.1:3000`. This procedure publishes a new version while the VM serves the site. After the DNS migration, use the [Firebase Hosting procedure](firebase-hosting.md).
 

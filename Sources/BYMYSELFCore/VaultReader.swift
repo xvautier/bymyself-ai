@@ -13,12 +13,13 @@ enum VaultReader {
         var reader = try text("Vault", "html")
         let scripts = ["ProjectMembership", "ProjectBriefEngine", "ProjectBrief", "NarrativeModel",
                        "ProjectNarrative", "ProjectDiscoveryEngine", "ProjectDiscovery",
-                       "ModelActivity", "ProjectBriefView", "ProjectDiscoveryView"]
+                       "ModelActivity", "ProjectBriefView", "ProjectDiscoveryView",
+                       "ContinuityEngine", "Continuity", "ContinuityView"]
         let program = try scripts.map { try text($0, "js") }.joined(separator: "\n")
         guard let kernel = CoreResources.url(forResource: "NarrativeKernel", withExtension: "wasm"),
               program.contains("{{NARRATIVE_KERNEL}}") else { throw VaultError.format }
         let js = try program.replacingOccurrences(of: "{{NARRATIVE_KERNEL}}", with: Data(contentsOf: kernel).base64EncodedString())
-        let css = try text("ProjectBrief", "css")
+        let css = try text("ProjectBrief", "css") + "\n" + text("Continuity", "css")
         for (tag, slot, content) in [("script", "PROJECT_BRIEF", js), ("style", "PROJECT_BRIEF_STYLE", css)] {
             let marker = "/* {{\(slot)}} */"
             let hashSlot = "{{VAULT_\(tag.uppercased())_HASH}}"

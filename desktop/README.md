@@ -2,7 +2,7 @@
 
 ## Open the app
 
-Download your platform’s ZIP from the [bymyself.ai release page](https://bymyself.ai/#download). You can compare it with the SHA-256 in the release review before extracting it.
+Download your platform’s ZIP from the [bymyself.ai release page](https://bymyself.ai/#downloads). You can compare it with the SHA-256 in the release review before extracting it.
 
 - **Windows.** The x64 candidate uses Windows Sandbox. Windows desktop distribution requires verified guest isolation and a successful five-phase check on Windows. Review the local folder requirements below before launching.
 - **Ubuntu 24.04 x64.** Extract the ZIP with executable permissions intact. In a graphical desktop session, run `./bymyself` from the extracted `bymyself.ai` folder as your normal user. The launcher requires the system Python 3 interpreter, libseccomp 2, and a kernel with seccomp filters. The app also uses the system desktop libraries and requires Chromium’s sandbox.
@@ -10,6 +10,10 @@ Download your platform’s ZIP from the [bymyself.ai release page](https://bymys
 On some Ubuntu 24.04 setups, AppArmor restricts the user namespaces Chromium needs. If you see a sandbox or namespace error at launch, ask your system administrator for an AppArmor profile scoped to the absolute path of the extracted `bymyself-runtime` executable with the `userns` permission. Keep the Chromium sandbox enabled. [Ubuntu 24.04 release notes](https://documentation.ubuntu.com/release-notes/24.04/#unprivileged-user-namespace-restrictions)
 
 The Linux ZIP includes Electron and the local classifier. Choose **Explore sample dataset** to try searching fictional conversations. When you create or open your own vault, the app looks for local histories from Codex, Claude Code, Gemini CLI, GitHub Copilot CLI, and Antigravity and suggests available local Documents and Desktop folders. Review the paths under **Dataset**. Select the sources you want and choose **Import selected sources** to read the conversations and supported text files. Use **Check again** to update the list. You can also import individual files from the same panel or repeat the import to bring in new records.
+
+### Project continuity preview
+
+After unlock, Home shows project evidence and suggestions. Import updates in **Dataset**. Compare the new messages with your last saved review point. Click a numbered source to verify the original quote. A suggestion takes effect only after you select its conversations and approve it. Ask follow-up questions, collect excerpts and edit a handoff for a future assistant. Only an explicit review and copy puts that text on the clipboard. A sandbox may restrict clipboard access. Save the encrypted vault to persist project changes. The existing public beta predates this preview.
 
 ### Optional local language model
 
@@ -33,7 +37,7 @@ Use **Save encrypted vault** to write changes to an encrypted `index.html` in a 
 
 The desktop app uses a sandboxed Chromium renderer and blocks its network requests and external page navigation. Classification and vault encryption run locally. The operating system provides file selection and save dialogs. Folder access and screen recording controls depend on your desktop environment.
 
-The launcher installs a kernel filter before Electron starts. The main process and its descendants can create Unix sockets for local desktop IPC. The kernel denies IPv4 and IPv6 sockets, including loopback, and the app checks the inherited policy before accessing the vault. If installation or verification fails, the app stops. Release reviews and donations are available separately on the website.
+The launcher installs a kernel filter before Electron starts. The main process and its descendants can create Unix sockets for local desktop IPC. The kernel denies IPv4 and IPv6 sockets, including loopback, and the app checks the inherited policy before accessing the vault. If installation or verification fails, the app stops. Release notes and checksums are available separately on the website.
 
 ## Offline assembly and acceptance
 

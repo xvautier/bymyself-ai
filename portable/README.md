@@ -9,13 +9,19 @@ python3 portable/build.py --output dist/portable/bymyself.ai.html
 node --test portable/*.test.mjs
 ```
 
-Open the built `bymyself.ai.html` directly from your filesystem. Choose **Explore sample dataset** to search fictional community garden conversations. **Exit sample** returns you to vault setup. If you already have a locked session, you can resume it there.
+Open the built `bymyself.ai.html` directly from your filesystem. Choose **Explore sample dataset** for the fictional Orchard project. Ask why the release moved, follow a numbered citation and review the suggested QA note. In **Dataset**, search for watering to explore the garden conversations. **Exit sample** returns you to vault setup. If you already have a locked session, you can resume it there.
 
 Create a vault or open an existing `index.html` to work with your own files. Your browser grants access to the files you select. The default **Full Import** recognizes Codex, Claude Code, Gemini CLI, GitHub Copilot CLI, Antigravity, and generic transcripts among local TXT, Markdown, JSON, and JSONL files. Save the encrypted vault in a private local folder. Depending on your browser, you may need to choose a save location through the browser's download settings.
 
 The header shows the installed version so you can compare it with the public release notes before choosing to replace your local file.
 
 In **Dataset**, search **Interactions** by message text, source, file, role, tag, or project. Select a message and choose **Open conversation** to read the messages around it. Long conversations open on the page containing the selected message. When your vault has projects, **Add to project** files the whole conversation in the project you choose. Choose **Spatial** to browse the same results as a deck. Select a side card or use the left and right arrow keys to move. Locking the vault clears its messages and returns to the list.
+
+### Pick up a project
+
+**Home** works with no model installed. Select a project or **All conversations**, ask a question and follow up about a previous plan, a reason or the next step. On a narrow screen, choose **Switch project** to see projects and suggestions. Approve only the conversations you want. Pin evidence across answers with **Add to handoff**. Review and edit the exact draft before copying. No assistant receives anything from the app. Check for private information yourself. Your system may synchronize the clipboard.
+
+Choose **Save your place** to compare future imports with the current project and record a next step. Choose **Save encrypted vault** to keep the new review point and project decisions. The reader in the saved file is session-only. Open the file through the full app to save further changes. Browser imports keep earlier records. When a transcript changes, its text-based identifier can make a revised message count as new. Home counts edits where an existing identifier was retained. Review the source and date if two versions disagree.
 
 ### Optional local language model
 

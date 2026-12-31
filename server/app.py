@@ -23,6 +23,8 @@ STATIC = {
     "/" + PORTABLE: (PORTABLE, "application/octet-stream"),
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/continuity.js": ("continuity.js", "text/javascript; charset=utf-8"),
+    "/continuity.css": ("continuity.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/icon.png": ("icon.png", "image/png"),
@@ -39,6 +41,9 @@ def source_classifier():
 
 
 def asset(filename):
+    if filename in ("continuity.js", "continuity.css") and Path(__file__).is_file():
+        from build import continuity_assets
+        return continuity_assets()[filename]
     if filename == PORTABLE and Path(__file__).is_file():
         return source_classifier()
     if hasattr(__loader__, "get_data"):
@@ -277,7 +282,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError
             except ValueError:
                 raise store.Problem(400, "Invalid entry page cursor.") from None
-            return 200, {"context": context, **store.page(db, context_id, before)}
+            return 200, {"context": context, "viewer_id": user["id"] if user else None,
+                         **store.page(db, context_id, before, user)}
         if resource == ["entries"] and method == "POST":
             return 201, store.add_manual(db, user, context, body)
         if resource == ["export"] and method == "GET":

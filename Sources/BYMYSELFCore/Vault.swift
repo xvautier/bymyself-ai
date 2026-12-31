@@ -38,6 +38,7 @@ public struct VaultContents: Codable, Sendable {
     public var projects: [LocalProject]?
     public var recordProjects: [String: [UUID]]?
     public var inferenceEvents: [LocalInferenceEvent]?
+    public var continuity: Continuity.State?
     public var projectBriefCache: [String: ProjectBrief.Cache]?
     public var projectEvidenceOverrides: [String: [String: Bool]]?
     public var historyFingerprints: [String]?

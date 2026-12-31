@@ -134,3 +134,23 @@ dialog form > p, dialog form > .controls { margin: 0; }
 .remove-context { margin-top: 1.4rem; border-top: 1px solid var(--rule); padding-top: .7rem; }
 .remove-context button { color: #762f25; font-size: .85rem; }
 #delete-name { font-family: var(--mono); overflow-wrap: anywhere; }
+
+/* The console and the encrypted reader use the same continuity controls. */
+.ct-home,.ct-dialog {
+  --outline: var(--rule);
+  --accent: var(--blue);
+  --navy: #173b66;
+  --negative: #762f25;
+  --sky: #e6eef8;
+  --button: #fff;
+  --shadow: #b5c9bd;
+}
+.home-scope { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; margin-bottom: .45rem; }
+#home-count { flex: 1 1 12rem; font: 700 .86rem/1.5 var(--mono); }
+#home-panel > .hint { margin-bottom: .6rem; }
+#context-home { container-type: inline-size; }
+@container (max-width: 42rem) {
+  #context-home .ct-layout { grid-template-columns: minmax(0, 1fr); }
+  #context-home .ct-projects, #context-home .ct-ideas { grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); }
+  #context-home .ct-rail .ct-label, #context-home .ct-rail .ct-restore { grid-column: 1 / -1; }
+}

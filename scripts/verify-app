@@ -30,7 +30,8 @@ resources=(Vault.html LocalTagger.json InferenceMap.html)
 if [[ "$allow_legacy" == false ]]; then
     resources+=(ProjectMembership.js ProjectBriefEngine.js ProjectBrief.js ProjectBriefView.js ProjectBrief.css
                 ModelActivity.js NarrativeModel.js ProjectNarrative.js NarrativeKernel.wasm
-                ProjectDiscoveryEngine.js ProjectDiscovery.js ProjectDiscoveryView.js)
+                ProjectDiscoveryEngine.js ProjectDiscovery.js ProjectDiscoveryView.js
+                ContinuityEngine.js Continuity.js ContinuityView.js Continuity.css)
 fi
 for resource in "${resources[@]}"; do
     test -r "$core_resources/$resource"

@@ -7,6 +7,8 @@
   <title>bymyself.ai · Server</title>
   <link rel="icon" href="/icon.png">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/continuity.css">
+  <script defer src="/continuity.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -59,11 +61,21 @@
           </details>
         </header>
         <nav id="section-nav" class="view-nav" aria-label="Context sections">
-          <button type="button" data-view="entries" aria-pressed="true">Entries</button>
+          <button type="button" data-view="home" aria-pressed="true">Home</button>
+          <button type="button" data-view="entries" aria-pressed="false">Entries</button>
           <button type="button" data-view="sources" aria-pressed="false" hidden>Sources</button>
           <button type="button" data-view="sharing" aria-pressed="false" hidden>Sharing</button>
         </nav>
-        <section id="entries-panel" aria-labelledby="entries-title">
+        <section id="home-panel" aria-label="Context home">
+          <div class="home-scope">
+            <span id="home-count" role="status"></span>
+            <button type="button" class="small quiet" id="home-more" hidden>Load older entries</button>
+            <button type="button" class="small quiet" id="home-refresh">Refresh</button>
+          </div>
+          <p class="hint">Search runs on this device. Projects, checkpoints and handoff drafts are temporary. Hiding this page, switching contexts or signing out clears them.</p>
+          <div id="context-home" class="ct-home"></div>
+        </section>
+        <section id="entries-panel" aria-labelledby="entries-title" hidden>
           <div class="row-heading"><h2 id="entries-title">Entries</h2><button type="button" class="small quiet" id="refresh">Refresh</button></div>
           <details id="entry-compose" class="disclosure" hidden>
             <summary>Add an entry</summary>

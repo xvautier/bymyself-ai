@@ -10,7 +10,7 @@
 </head>
 <body>
   <header>
-    <div class="product"><p>{{APP_NAME}}</p><small id="version">Version {{VERSION}}</small></div>
+    <div class="product"><p>{{APP_NAME}}</p><small id="version">Version {{VERSION}}</small> <small>Continuity preview</small></div>
     <div class="header-actions">
       <button id="lock" type="button" hidden>Lock vault</button>
     </div>
@@ -72,12 +72,14 @@
         <button id="exit-sample" type="button" hidden>Exit sample</button>
       </section>
       <nav class="workspace-tabs" id="workspace-tabs" aria-label="Workspace">
-        <button id="dataset-tab" type="button" aria-pressed="true" aria-controls="dataset-panel">Dataset</button>
+        <button id="home-tab" type="button" aria-pressed="true" aria-controls="home-panel">Home</button>
+        <button id="dataset-tab" type="button" aria-pressed="false" aria-controls="dataset-panel">Dataset</button>
         <button id="classification-tab" type="button" aria-pressed="false" aria-controls="classification-panel">Classification</button>
         <button id="projects-tab" type="button" aria-pressed="false" aria-controls="projects-panel">Projects</button>
         <button id="model-activity" type="button" aria-haspopup="dialog">Model Activity</button>
       </nav>
       <p id="status" role="status"></p>
+      <div class="ct-home" id="home-panel" hidden></div>
       <div class="grid" id="dataset-panel">
         <aside id="sample-guide" class="panel" hidden aria-labelledby="sample-guide-title">
           <h2 id="sample-guide-title">Find the watering plan</h2>

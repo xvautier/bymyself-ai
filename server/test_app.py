@@ -125,6 +125,59 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(package.read("static" + route), html)
             self.assertFalse(any(name.lower().endswith(".gguf") for name in package.namelist()))
 
+    def test_context_home_packages_only_the_reviewed_assets(self):
+        context = self.make_context()
+        note = "Private home sample for the owner"
+        self.api("POST", context + "/entries", {"text": note}, token=self.owner, status=201)
+        root = Path(__file__).resolve().parent
+        builder = runpy.run_path(str(root / "build.py"))
+        expected = builder["continuity_assets"]()
+        console = self.call("GET", "/")[1]
+        self.assertIn(b'data-view="home"', console)
+        self.assertIn(b'id="context-home"', console)
+        self.assertLess(console.index(b'/continuity.js'), console.index(b'/app.js'))
+        self.assertEqual(set(expected), {"continuity.js", "continuity.css"})
+        self.assertIn(b"function ContinuityView", expected["continuity.js"])
+        self.assertIn(b"const ContinuityEngine", expected["continuity.js"])
+        self.assertNotIn(b"fetch(", expected["continuity.js"])
+        self.assertNotIn(b"XMLHttpRequest", expected["continuity.js"])
+        self.assertNotIn(b"localStorage", expected["continuity.js"])
+        self.assertNotIn(b"wasm-unsafe-eval", app.CSP.encode())
+        archive = Path(self.tmp.name) / "home.pyz"
+        builder["build"](archive)
+        with ZipFile(archive) as package:
+            for name, data in expected.items():
+                path = "/" + name
+                status, content, headers = self.call("GET", path)
+                self.assertEqual(status, 200)
+                self.assertEqual(content, data)
+                self.assertEqual(package.read("static/" + name), data)
+                self.assertEqual(headers["Content-Security-Policy"], app.CSP)
+                self.assertEqual(headers["Cache-Control"], "no-store")
+                self.assertNotIn(note.encode(), content)
+                self.assertNotIn(self.owner.encode(), content)
+                self.assertEqual(self.call("POST", path, {})[0], 404)
+                self.assertEqual(self.call("GET", path, headers={"Origin": "https://other.example"})[0], 403)
+        self.assertEqual(self.call("GET", "/ContinuityEngine.js")[0], 404)
+        self.assertEqual(self.call("GET", "/static/continuity.js")[0], 404)
+
+    def test_home_checks_manual_authorship_before_attributing_decisions(self):
+        ctx = self.make_context("open")
+        reader = self.member("Visitor")
+        self.api("POST", ctx + "/grants", {"user_id": reader["user"]["id"], "role": "contributor"}, token=self.owner)
+        source = self.make_source(ctx, "Visitor")
+        note = "We decided to publish the mobile app."
+        self.api("POST", ctx + "/entries", {"text": note}, token=self.owner, status=201)
+        self.api("POST", ctx + "/entries", {"text": note}, token=reader["token"], status=201)
+        self.api("POST", "ingest/" + source["source"]["id"], {"text": note, "external_id": "1"},
+                 token=source["token"], status=201)
+        self.api("PATCH", ctx, {"published": True}, token=self.owner)
+        for token, flags in ((self.owner, [0,0,1]), (reader["token"], [0,1,0]), (None, [0,0,0])):
+            entries = self.api("GET", ctx, token=token)["entries"]
+            self.assertEqual([e["authored"] for e in entries], flags)
+            self.assertTrue(all("actor_id" not in entry and "source_id" not in entry for entry in entries))
+        self.assertNotIn(b'"authored"', self.api("GET", ctx + "/export", token=self.owner))
+
     def test_session_lifecycle_and_http_origin(self):
         code, data, headers = self.call("POST", "/api/login", {"token": self.owner})
         self.assertEqual(code, 200)

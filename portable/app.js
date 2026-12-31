@@ -31,6 +31,41 @@
   let sharingDraft = null;
   let inferenceRun = null;
   let workspaceTab = "dataset";
+  let continuityView, sampleHome;
+  const continuityData = () => browsingSample ? sampleHome : session?.data;
+  function home() {
+    if (!continuityData() || typeof ContinuityView === "undefined") return;
+    if (!continuityView) {
+      continuityView = ContinuityView(byId("home-panel"), {
+        get: continuityData,
+        sample: browsingSample,
+        temporary: () => browsingSample,
+        busy: () => busy,
+        library: () => { showWorkspaceTab("dataset"); byId(browsingSample ? "search" : "transcripts").focus(); },
+        projects: browsingSample ? null : () => showWorkspaceTab("projects"),
+        refreshLabel: "Import updates",
+        refresh: browsingSample ? null : () => { showWorkspaceTab("dataset"); byId("transcripts").focus(); },
+        brief: openBrief,
+        commit: async (data,next) => {
+          if (busy || continuityData()!==data) throw new Error("The vault has changed. Reopen Home.");
+          if (browsingSample) { sampleHome=next; renderLibrary(); return; }
+          const runID=generation, current=session;
+          setBusy(true);
+          try {
+            const encrypted=await vaultCore.sealVault(next,current.key,current.salt,reader);
+            if (generation!==runID || current!==session) throw new Error("The vault has changed.");
+            session={...current, data:next, encrypted, briefDirty:false};
+            activity?.clear();
+            renderLibrary();
+            status("Updated locally. Save the encrypted vault to keep your changes.");
+          } finally {
+            if (generation===runID) setBusy(false);
+          }
+        }
+      });
+    }
+    continuityView.open();
+  }
   let editingProject = null;
   let briefView = null;
   let projectEvidence = null;
@@ -64,7 +99,7 @@
   }));
 
   function libraryRecords() {
-    return browsingSample ? sampleRecords : session?.data.records;
+    return browsingSample ? (sampleHome?.records ?? sampleRecords) : session?.data.records;
   }
 
   function status(message, error = false, gate = false) {
@@ -78,6 +113,7 @@
     byId("discover-projects").disabled = busy;
     if (busy) briefView?.clear();
     else if (workspaceTab === "projects") renderProjects();
+    else if (workspaceTab === "home") home();
     for (const id of ["authenticate-button", "explore-sample", "save", "import", "prepare-share", "project-save", "library-projects"]) byId(id).disabled = busy;
     renderAISources();
     refreshInferenceControls();
@@ -141,12 +177,15 @@
   function showWorkspaceTab(selected) {
     workspaceTab = selected;
     const panels = {
-      dataset: "dataset-panel", classification: "classification-panel", projects: "projects-panel",
+      home: "home-panel", dataset: "dataset-panel", classification: "classification-panel", projects: "projects-panel",
     };
     for (const [tab, panelID] of Object.entries(panels)) {
       byId(panelID).hidden = tab !== selected;
       byId(tab + "-tab").setAttribute("aria-pressed", tab === selected);
     }
+    byId("workspace-title").textContent=browsingSample ? "Sample dataset" : (selected==="home" ? "Home" : "Your personal dataset");
+    byId("prepare-share").hidden = selected === "home" || browsingSample;
+    if (selected === "home") home(); else continuityView?.hide();
     if (selected === "projects") renderProjects();
     if (selected === "dataset") renderRecordProjects(selectedRecord);
     if (selected === "classification") renderInferenceLog();
@@ -256,6 +295,7 @@
   function rememberBrief(data, project, cache) {
     if (!cache || session?.data !== data || busy) return;
     session = { ...session, data: ProjectBrief.remember(data, project, cache), briefDirty: true };
+    if (workspaceTab === "home") home();
   }
 
   function renderProjects() {
@@ -360,9 +400,9 @@
     return projectMembershipCache.get(data);
   }
 
-  function projectNamesForRecord(record, names = new Map(localInference.projectList(session?.data)
+  function projectNamesForRecord(record, names = new Map(localInference.projectList(continuityData())
     .map(project => [project.id, project.name]))) {
-    const projects = projectMembership(session?.data).get(localInference.conversationKey(record)) ?? [];
+    const projects = projectMembership(continuityData()).get(localInference.conversationKey(record)) ?? [];
     return Array.from(projects, id => names.get(id)).filter(Boolean);
   }
 
@@ -477,7 +517,8 @@
     if (!data.records.includes(record) || !localInference.projectList(data).some(item => item.id === project.id)) return;
     setBusy(true);
     try {
-      const next = localInference.withEvidenceDecision(data, project, record, action);
+      const edited = localInference.withEvidenceDecision(data, project, record, action);
+      const next = typeof Continuity !== "undefined" ? Continuity.prune(edited) : edited;
       const encrypted = await vaultCore.sealVault(next, key, salt, reader);
       if (active !== generation) return;
       session = { ...session, data: next, encrypted, briefDirty: false };
@@ -744,6 +785,7 @@
   function setSampleMode(enabled) {
     browsingSample = enabled;
     sampleClassification = enabled ? { records: sampleRecords } : null;
+    sampleHome = enabled && typeof Continuity !== "undefined" ? Continuity.sample(sampleRecords) : null;
     byId("workspace-title").textContent = enabled ? "Sample dataset" : "Your personal dataset";
     for (const id of ["projects-tab", "import-panel", "vault-actions"]) byId(id).hidden = enabled;
     for (const id of ["sample-guide", "exit-sample"]) byId(id).hidden = !enabled;
@@ -757,6 +799,7 @@
     byId("gate").hidden = true;
     byId("workspace").hidden = false;
     renderLibrary();
+    if (sampleHome) showWorkspaceTab("home");
     byId("workspace-title").focus();
   }
 
@@ -849,7 +892,7 @@
     const records = libraryRecords();
     if (!records) return;
     const query = byId("search").value.trim().toLocaleLowerCase();
-    const projects = new Map(localInference.projectList(session?.data).map(project => [project.id, project.name]));
+    const projects = new Map(localInference.projectList(continuityData()).map(project => [project.id, project.name]));
     filtered = query ? records.filter(record => [record.text, record.role, record.relativePath, record.sourceName,
       ...tagsForRecord(record), ...projectNamesForRecord(record, projects)]
       .some(value => value.toLocaleLowerCase().includes(query))) : records;
@@ -1218,6 +1261,9 @@
   }
 
   function lock(message = "Vault locked. Unlock to keep working.", retainDraft = true) {
+    continuityView?.clear();
+    continuityView=null;
+    sampleHome=null;
     setSampleMode(false);
     const previous = session;
     const pending = retainDraft && previous ? [...heldInferenceEvents, ...(inferenceRun?.events ?? [])] : [];
@@ -1325,6 +1371,7 @@
       byId("lock").hidden = false;
       status(mode === "create" ? "Vault created. Import a transcript, then save your encrypted vault." : "Vault unlocked.");
       renderLibrary();
+      if (typeof ContinuityView !== "undefined") showWorkspaceTab("home");
       detectAISources(true);
       byId("workspace-title").focus();
     } catch (error) {
@@ -1481,7 +1528,7 @@
       const bySource = new Map(sources.map(source => [keyFor(source), source]));
       const records = new Map(data.records.map(record => [record.id, record]));
       const fingerprints = new Set(data.historyFingerprints);
-      let added = 0, duplicates = 0, unchanged = 0;
+      let added = 0, duplicates = 0, unchanged = 0, hintsAdded = 0;
       let sourcesChanged = false;
       let fingerprintsChanged = false;
       let limit = null;
@@ -1550,11 +1597,20 @@
           const id = await vaultCore.recordID(sourceKind, identity, { text, role, key });
           if (active !== generation) return;
           if (records.has(id)) {
+            // A vault imported before Home can recover a missing workspace
+            // hint on reimport, without changing message IDs or assignments.
+            const old=records.get(id);
+            if (parsed.projectHint && !old.projectHint && source && old.sourceID===source.id &&
+                old.relativePath===relativePath && fit(parsed.projectHint)) {
+              records.set(id,{...old,projectHint:parsed.projectHint});
+              hintsAdded++;
+            }
             duplicates += 1;
             continue;
           }
           const target = source ?? makeTranscriptSource(kind, path, isAutomatic, folderName);
-          const record = { id, sourceID: target.id, sourceName: target.name, relativePath, text, role, timestamp };
+          const record = { id, sourceID: target.id, sourceName: target.name, relativePath, text, role, timestamp,
+            ...(parsed.projectHint ? { projectHint:parsed.projectHint } : {}) };
           if (records.size >= vaultCore.limits.records || !fit(source ? record : [target, record])) {
             if (!approvedSources.length) throw new Error("This vault reached the 50,000-interaction portable limit.");
             limit = "vault";
@@ -1570,7 +1626,7 @@
         }
         remember(fingerprint);
       }
-      const changed = added > 0 || sourcesChanged || fingerprintsChanged;
+      const changed = added > 0 || hintsAdded > 0 || sourcesChanged || fingerprintsChanged;
       if (changed) {
         const next = { ...data, records: Array.from(records.values()), sources };
         if (fingerprintsChanged) next.historyFingerprints = Array.from(fingerprints).slice(-vaultCore.limits.records);
@@ -1589,7 +1645,7 @@
         vault: " This vault is full. Use another vault to import more.",
       }[limit] ?? "";
       status("Imported " + added + (added === 1 ? " interaction." : " interactions.") + duplicateNote + note +
-        unchangedNote + limitNote + (changed ? " Save the encrypted vault to keep this import." : ""));
+        (hintsAdded ? " Updated project hints for " + hintsAdded + "." : "") + unchangedNote + limitNote + (changed ? " Save the encrypted vault to keep this import." : ""));
     } catch (error) {
       if (active === generation) status(error.message, true);
     } finally {
@@ -1673,6 +1729,7 @@
   });
   byId("sample-search").addEventListener("click", () => {
     if (!browsingSample) return;
+    showWorkspaceTab("dataset");
     const search = byId("search");
     search.value = "watering";
     currentPage = currentPosition = 0;
@@ -1698,7 +1755,7 @@
   byId("detect-ai").addEventListener("click", () => detectAISources());
   byId("importer").addEventListener("submit", importTranscripts);
   byId("save").addEventListener("click", save);
-  for (const tab of ["dataset", "classification", "projects"]) {
+  for (const tab of ["home", "dataset", "classification", "projects"]) {
     byId(tab + "-tab").addEventListener("click", () => showWorkspaceTab(tab));
   }
   byId("project-form").addEventListener("submit", saveProject);

@@ -30,6 +30,17 @@ The owner can delete a context by confirming its exact name in **Sharing**. This
 
 The server records receipt times, source identity and the external event ID. Source descriptions and origins are supplied by the operator. A valid token identifies the registered producer. Check its authority and the contents before sharing publicly. Rotating or revoking one source credential affects that source’s ability to add new entries. A person and a source have separate credentials and permissions.
 
+## Resume a project in Home
+
+The continuity preview opens **Home** for the selected context. Its search engine processes only the entries already loaded into this browser tab. Access to the context, refreshing it and loading more entries still require a request to your configured Server. Keep using **Entries** to add contributions and read the original feed.
+
+- Check the count before relying on an answer. The first page includes the 50 most recent entries. Choose **Load older entries** to include earlier pages. **Refresh** checks access again and loads the newest page.
+- Ask about a decision, then ask a follow-up. Select a numbered source to see the highlighted passage in the original entry. Only your own manual entries can be labeled as your decisions. Other people's entries and connected sources stay attributed as source material.
+- Review suggested groups based on shared wording or a common registered source. Inspect the entries and explicitly choose which to include. Each entry counts as one conversation. Save a review point and next step for this temporary project. Switching between sections of the same visible context preserves temporary projects.
+- Choose **Review AI handoff**, select evidence, check the exact text, and approve it before copying. Edits require another review. No prompt is sent to an assistant. Your system clipboard and the apps that can read it remain separate from Server.
+
+Projects, checkpoints, questions and handoff drafts live in this tab's memory. Hiding the page, changing contexts, signing out or reloading the browser clears them. They are never written to the server database. Session-only changes do not require contributor permission. **Sources** and **Sharing** remain owner-only.
+
 ## Classify exported entries offline
 
 In a build with **Classify offline**, open a context you can read. Choose **Export readable JSONL** and **Classify offline**. These are separate downloads. The export contains the context in plaintext. Keep it in a private local folder outside cloud sync. The HTML is a blank portable vault with the local CPU inference engine. It contains no context records, credentials or model weights.
@@ -116,5 +127,7 @@ python3 dist/bymyself-server.pyz --version
 python3 dist/bymyself-server.pyz connect --help
 python3 server/verify.py dist/bymyself-server.pyz
 ```
+
+For the optional browser check, use an installed Node.js, Playwright and local Chromium. Set `BYMYSELF_TEST_CHROMIUM` to the browser executable if necessary. Run `python3 server/verify.py dist/bymyself-server.pyz --ui`. Expect the verification report to include `isolated context home UI`. This uses a temporary loopback instance, synthetic entries, a disposable browser profile with external requests blocked and a simulated clipboard. Stop on any assertion or missing asset.
 
 The builder uses an explicit file list and fixed ZIP metadata. It refuses to overwrite an existing archive. Live credentials and databases stay outside the build. You can also run `python3 server/app.py --data-dir PATH` or `python3 server/connect.py --help` directly from source.

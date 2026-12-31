@@ -208,8 +208,138 @@ async function runPageVerification(passphrase, fixture, savedVault) {
     return byId("brief-dialog");
   };
 
+  // Exercise the packaged UI through its public controls. Only boolean
+  // results leave this renderer, never queries, excerpts or reviewed text.
+  const checkpoint = "Confirm garden access with the Monday volunteer.";
+  const home = selector => byId("home-panel").querySelector(selector);
+  const currentClaim = text => [...byId("home-panel").querySelectorAll(".ct-stream > .ct-evidence .ct-claim")]
+    .find(row => row.querySelector(".ct-quote")?.textContent === text);
+  const edit = (element, value) => {
+    element.value = value;
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  async function expectHome() {
+    await waitFor(() => home(".ct-content h2"), "opening project Home");
+    if (byId("home-panel").hidden || byId("home-tab").getAttribute("aria-pressed") !== "true") {
+      throw new Error("Home must be the first workspace after unlock.");
+    }
+  }
+  async function selectGarden() {
+    await expectHome();
+    const project = [...byId("home-panel").querySelectorAll(".ct-project")]
+      .find(row => row.querySelector("strong")?.textContent === gardenName);
+    if (!project) throw new Error("The saved garden is missing from Home.");
+    project.click();
+    if (home(".ct-content h2").textContent !== gardenName || /private cottage|school greenhouse/.test(home(".ct-stream").textContent)) {
+      throw new Error("Home must show only the chosen project's evidence.");
+    }
+  }
+  async function ask(question) {
+    const input = byId("ct-question");
+    edit(input, question);
+    input.form.requestSubmit();
+    await waitFor(() => !input.disabled && home(".ct-answers .ct-prompt")?.textContent === question, "a local answer");
+  }
+  async function verifyHandoff(chosen, omitted) {
+    // Test the explicit copy action in memory. Never touch the guest or host
+    // clipboard, change a permission handler or grant clipboard access.
+    const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const copies = [];
+    const stub = { writeText: async text => { copies.push(text); } };
+    Object.defineProperty(navigator, "clipboard", { value: stub, configurable: true });
+    try {
+      if (navigator.clipboard !== stub) throw new Error("Cannot isolate the handoff clipboard.");
+      currentClaim(chosen).querySelector(".ct-pin").click();
+      home(".ct-handoff-open").click();
+      const dialog = document.querySelector(".ct-handoff[open]");
+      const preview = byId("ct-preview");
+      const approved = byId("ct-approved");
+      const copy = dialog.querySelector(".ct-copy");
+      if (dialog.querySelectorAll(".ct-choice input:checked").length !== 1 ||
+          !preview.value.includes(chosen) || preview.value.includes(omitted) ||
+          /sync\.jsonl|Hold the announcement|Check both phones/.test(preview.value) || approved.checked || !copy.disabled) {
+        throw new Error("Only pinned evidence belongs in an unapproved handoff.");
+      }
+      approved.click();
+      if (copy.disabled) throw new Error("Reviewing a valid draft must allow explicit copy.");
+      edit(preview, preview.value + "\npassword=fixture-only");
+      if (!approved.disabled || approved.checked || !copy.disabled ||
+          preview.dispatchEvent(new Event("copy", { cancelable: true }))) {
+        throw new Error("A sensitive edit must revoke approval and block direct copy.");
+      }
+      dialog.querySelector(".ct-mask").click();
+      if (preview.value.includes("fixture-only") || !preview.value.includes(chosen) || !copy.disabled || approved.checked) {
+        throw new Error("Masking must preserve the evidence and require fresh review.");
+      }
+      approved.click();
+      edit(preview, preview.value + "\nConfirm before acting.");
+      if (approved.checked || !copy.disabled || copies.length) throw new Error("An edit reused a stale approval.");
+      const final = preview.value;
+      approved.click();
+      copy.click();
+      await waitFor(() => copies.length && !approved.checked && copy.disabled, "copying a reviewed handoff");
+      if (copies.length !== 1 || copies[0] !== final) throw new Error("Copy must contain only the approved text.");
+      dialog.querySelector(".ct-close").click();
+      if (byId("ct-preview")) throw new Error("Closing a draft must clear its text.");
+    } finally {
+      if (previous) Object.defineProperty(navigator, "clipboard", previous);
+      else delete navigator.clipboard;
+    }
+  }
+  async function verifySampleHome() {
+    await expectHome();
+    const original = "We decided to ship the mobile app on Friday.";
+    const change = "We moved the mobile release to Monday because offline sync failed on older phones.";
+    if (!home(".ct-content h2").textContent.includes("Orchard")) throw new Error("The recent sample project was not selected.");
+    home(".ct-changes").click();
+    await waitFor(() => home(".ct-answer") && !byId("ct-question").disabled, "finding changes since review");
+    if (!currentClaim(change) || currentClaim(original)) throw new Error("Changes must exclude previously reviewed messages.");
+    home(".ct-reset").click();
+    const question = "Why did we move the release?";
+    await ask(question);
+    if (!currentClaim(change)) throw new Error("The answer is missing the release decision.");
+    await ask("Why?");
+    if (!currentClaim(change) || !currentClaim(original) || home(".ct-past h3")?.textContent !== question) {
+      throw new Error("The follow-up lost the earlier question or decision history.");
+    }
+    currentClaim(change).querySelector(".ct-cite").click();
+    const source = document.querySelector(".ct-source[open]");
+    const mark = source?.querySelector(".ct-record pre mark");
+    if (mark?.textContent !== change || !mark.previousSibling?.textContent.includes("Hold the announcement.")) {
+      throw new Error("The Home citation must highlight the exact decision in context.");
+    }
+    source.querySelector(".ct-close").click();
+    await verifyHandoff(change, original);
+    const testing = "What still needs testing?";
+    await ask(testing);
+    if (home(".ct-stream").textContent.includes("second test")) throw new Error("Unreviewed evidence entered an answer.");
+    const suggestion = () => [...byId("home-panel").querySelectorAll(".ct-idea")]
+      .find(row => row.querySelector("strong").textContent.includes("Orchard"));
+    if (!suggestion()) throw new Error("Missing the suggested QA conversation.");
+    suggestion().querySelector(".ct-dismiss").click();
+    await waitFor(() => home(".ct-restore") && !suggestion(), "dismissing a suggestion");
+    home(".ct-restore").click();
+    await waitFor(suggestion, "restoring a suggestion");
+    suggestion().querySelector(".ct-inspect").click();
+    const review = document.querySelector(".ct-review[open]");
+    const accept = review.querySelector(".ct-accept");
+    if (!accept.disabled || !byId("ct-project-name").readOnly || review.querySelector("input:checked")) {
+      throw new Error("A suggested addition must wait for an explicit selection.");
+    }
+    review.querySelector(".ct-options input").click();
+    accept.click();
+    await waitFor(() => !review.open && home(".ct-alert")?.textContent.includes("Project updated"), "approving an addition");
+    await ask(testing);
+    if (suggestion() || !home(".ct-stream > .ct-evidence")?.textContent.includes("second test")) {
+      throw new Error("Only reviewed additions should become searchable within this project.");
+    }
+    return { conversationalSearchVerified: true, continuityCitationVerified: true,
+      reviewedHandoffVerified: true, suggestionReviewVerified: true };
+  }
+
   await waitFor(() => !byId("authenticate").hidden, "the local vault form");
   if (savedVault) {
+    if (savedVault.includes(checkpoint)) throw new Error("The next step was exported as plaintext.");
     byId("action").value = "open";
     byId("action").dispatchEvent(new Event("change"));
     const files = new DataTransfer();
@@ -218,6 +348,11 @@ async function runPageVerification(passphrase, fixture, savedVault) {
     byId("passphrase").value = passphrase;
     byId("authenticate").requestSubmit();
     await waitFor(() => !byId("workspace").hidden, "opening the saved vault");
+    await selectGarden();
+    if (!home(".ct-step")?.textContent.includes(checkpoint)) throw new Error("The saved next step was lost.");
+    home(".ct-changes").click();
+    await waitFor(() => home(".ct-answer")?.textContent.includes("No messages have changed"), "the reopened checkpoint");
+    byId("dataset-tab").click();
     await waitFor(() => !byId("import-ai").disabled, "restoring the detected Codex selection");
     if (!byId("context-folders").querySelector('[value="desktop"]').checked ||
         byId("context-folders").querySelector('[value="documents"]').checked) {
@@ -280,10 +415,12 @@ async function runPageVerification(passphrase, fixture, savedVault) {
     if (!dialog.querySelector(".brief-model") || !dialog.querySelector(".brief-generate").disabled) {
       throw new Error("Generation must wait for local model selection.");
     }
-    return { readyForModel: true };
+    return { readyForModel: true, checkpointReopenVerified: true };
   }
 
   byId("explore-sample").click();
+  const sampleEvidence = await verifySampleHome();
+  byId("dataset-tab").click();
   byId("sample-search").click();
   byId("results").querySelector("button").click();
   byId("read-conversation").click();
@@ -331,9 +468,16 @@ async function runPageVerification(passphrase, fixture, savedVault) {
   if (discovery.querySelector("mark").textContent !== quote) throw new Error("Wrong discovery citation.");
   discovery.querySelector(".brief-close").click();
   byId("exit-sample").click();
+  if (byId("home-panel").textContent || document.querySelector(".ct-dialog")) {
+    throw new Error("Exiting the sample must clear its project evidence and drafts.");
+  }
   byId("passphrase").value = byId("confirm").value = passphrase;
   byId("authenticate").requestSubmit();
   await waitFor(() => !byId("workspace").hidden && !byId("import").disabled, "fresh vault creation");
+  await expectHome();
+  if (!home(".ct-import") || home(".ct-step, .ct-claim, .ct-idea, #ct-question")) {
+    throw new Error("A fresh vault must invite import without showing sample data.");
+  }
   byId("classification-tab").click();
   if (byId("enable-inference").hidden || !byId("enable-inference").disabled ||
       !byId("classification-run").hidden || Number(byId("inference-log-count").textContent) !== 0) {
@@ -499,11 +643,20 @@ async function runPageVerification(passphrase, fixture, savedVault) {
       gardenDialog.textContent.includes("private cottage")) throw new Error("Project index did not update incrementally.");
   gardenDialog.querySelector(".brief-close").click();
 
+  byId("home-tab").click();
+  await selectGarden();
+  home(".ct-review-place").click();
+  edit(byId("ct-next-step"), checkpoint);
+  document.querySelector(".ct-review[open] .ct-save-place").click();
+  await waitFor(() => home(".ct-step")?.textContent.includes(checkpoint) && !byId("save").disabled,
+    "saving a confirmed next step");
+
   // The hidden verification window cannot interact with native dialogs.
   // Test the same export blob while routing its save destination to the temporary profile.
   Object.defineProperty(window, "showSaveFilePicker", { value: undefined, configurable: true });
   byId("save").click();
-  return { localInference: true, inferenceOffByDefault: true, networkBlocked, automaticHistoriesVerified: true,
+  return { ...sampleEvidence, continuityHomeVerified: true,
+    localInference: true, inferenceOffByDefault: true, networkBlocked, automaticHistoriesVerified: true,
     liveClassificationVerified: true, sampleLibraryVerified: true, libraryProjectVerified: true,
     liveResultsBeforeCompletion: liveCount, processedRecords, inputTokens };
 }
@@ -583,7 +736,8 @@ async function runNarrativeVerification() {
     if (index === 0) find(".brief-back").click();
   }
   document.getElementById("lock").click();
-  if (dialog.open || dialog.childElementCount || !document.getElementById("workspace").hidden) {
+  if (dialog.open || dialog.childElementCount || !document.getElementById("workspace").hidden ||
+      document.getElementById("home-panel").childElementCount || document.querySelector(".ct-dialog")) {
     throw new Error("Lock must clear project evidence and hide the vault.");
   }
   return true;
@@ -641,6 +795,11 @@ async function verifyWindow(window, download, fixture) {
   await window.loadFile(page);
   const { webContents } = window;
   const ready = await webContents.executeJavaScript(`${verification}(${argumentsJSON}, ${JSON.stringify(savedVault)})`, true);
+  if (ready?.checkpointReopenVerified !== true || result?.continuityHomeVerified !== true ||
+      result.conversationalSearchVerified !== true || result.continuityCitationVerified !== true ||
+      result.suggestionReviewVerified !== true || result.reviewedHandoffVerified !== true) {
+    throw new Error("Missing project continuity acceptance evidence.");
+  }
   const client = webContents.debugger;
   if (!ready?.readyForModel || webContents.getURL() !== pageURL || client.isAttached()) {
     throw new Error("The isolated verification window is not ready for the model file.");
@@ -665,6 +824,7 @@ async function verifyWindow(window, download, fixture) {
   const verified = await webContents.executeJavaScript(`(${runNarrativeVerification.toString()})()`, true);
   if (verified !== true) throw new Error("The packaged project verification did not complete.");
   return { ...result, encryptedExport: true, brandingVerified: true, projectBriefVerified: true,
+    checkpointReopenVerified: ready.checkpointReopenVerified, projectContinuityVerified: true,
     projectDiscoveryVerified: true, projectPhasesVerified: [1, 2, 3, 4, 5] };
 }
 

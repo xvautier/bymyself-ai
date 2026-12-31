@@ -1,0 +1,708 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import vm from "node:vm";
+const dir = new URL("../Sources/BYMYSELFCore/Resources/", import.meta.url);
+const source = ["ProjectMembership","ProjectBriefEngine","ContinuityEngine"].map(
+  name => readFileSync(new URL(name+".js", dir), "utf8")
+).join("\n");
+const {api,reader} = vm.runInNewContext(source+"\n"+readFileSync(new URL("Continuity.js",dir),"utf8")+
+  "\n({api:ContinuityEngine,reader:Continuity})",{crypto:{randomUUID:()=>"beef"}});
+const copy = item => JSON.parse(JSON.stringify(item));
+const garden = {id:"ABCD",name:"Community garden",description:"The watering plan."};
+const orchard = {id:"Ef12",name:"Orchard · Mobile release",description:"Mobile launch and offline sync on older phones."};
+const message = (id, text, fields = {}) => ({id, text, sourceID:"CD12",sourceName:"Codex", relativePath:id,
+  role:"user", timestamp:1, ...fields});
+const records = [
+  message("a","We’ve finished the last round of edits. We decided to ship the mobile app on Friday. I’ll prepare the announcement.",
+    {relativePath:"launch.jsonl",projectHint:"Orchard",timestamp:100}),
+  message("b","Hold the announcement. We moved the mobile release to Monday because offline sync failed on older phones. Let’s check both devices again.",
+    {sourceName:"Claude Code",relativePath:"sync.jsonl",projectHint:"Orchard",timestamp:200}),
+  message("c","Offline sync passed on the new phone. The older phone still needs a second test.",
+    {sourceName:"QA notes",relativePath:"device-tests.md",projectHint:"Orchard",timestamp:300,role:"transcript"}),
+  message("d","Who will retest offline sync on the older phone?",
+    {sourceName:"QA notes",relativePath:"device-tests.md",projectHint:"Orchard",timestamp:400}),
+  message("e","We decided to cache the Compass trail map when route search is offline.",
+    {relativePath:"route-search.jsonl",projectHint:"Compass",timestamp:120}),
+  message("f","I tested Compass trail map caching with a long route and disconnected GPS.",
+    {sourceName:"Claude Code",relativePath:"trail-map.jsonl",projectHint:"Compass",timestamp:150})
+];
+function example() {
+  return {projects:[orchard],records:copy(records),recordProjects:{a:["ef12"],b:["EF12"]}};
+}
+const scope = {projectID:orchard.id};
+function ask(data,q,context) {
+  return api.ask(data,q,{...scope,context});
+}
+function checkSources(report,data) {
+  for (const claim of report.claims) {
+    assert.ok(claim.sources.length > 0 && claim.sources.length <= 3);
+    assert.equal(claim.sources[0].quote,claim.text);
+    for (const cite of claim.sources) {
+      const record = data.records.find(r => r.id === cite.recordID);
+      assert.equal(record.text.slice(cite.start,cite.end),cite.quote);
+      assert.equal(cite.kind,claim.kind);
+      assert.equal(cite.role,record.role);
+      assert.equal(cite.sourceName,record.sourceName);
+      assert.equal(cite.timestamp,record.timestamp);
+      assert.ok(cite.quote.length > 0 && cite.quote.length <= 600);
+    }
+  }
+}
+
+test("home gives an actionable project, new and existing suggestions without filing anything", () => {
+  const data = example(), initial = copy(data);
+  const home = api.home(data);
+  assert.deepEqual(data,initial);
+  assert.equal(home.projects.length,1);
+  const p = home.projects[0];
+  assert.equal(p.messageCount,2);
+  assert.equal(p.conversationCount,2);
+  assert.equal(p.updatedAt,200);
+  assert.equal(p.reviewedAt,undefined);
+  assert.equal(p.added,2);
+  assert.equal(p.claims[0].kind,"Change");
+  assert.match(p.claims[0].text,/Monday because/);
+  assert.equal(p.claims[1].kind,"Decision");
+  checkSources(p,data);
+  const [extension,creation] = home.suggestions;
+  assert.equal(extension.projectID,orchard.id);
+  assert.equal(extension.name,orchard.name);
+  assert.equal(extension.conversations.length,1);
+  assert.equal(extension.conversations[0].messageCount,2);
+  assert.equal(extension.conversations[0].recordID,"c");
+  assert.equal(creation.name,"Compass");
+  assert.equal(creation.conversations.length,2);
+  assert.equal(creation.projectID,undefined);
+  assert.deepEqual(copy(api.home(data)),copy(home));
+  data.continuity={dismissed:[creation.id]};
+  assert.deepEqual(copy(api.home(data).suggestions),copy([extension]));
+  data.recordProjects.c=[orchard.id];
+  const accepted=api.home(data);
+  assert.equal(accepted.suggestions.length,0);
+  assert.equal(accepted.projects[0].messageCount,4);
+  assert.equal(accepted.projects[0].conversationCount,3);
+  assert.equal(accepted.projects[0].updatedAt,400);
+});
+
+test("match only approved threads in active scope and never suggest a rejected thread", () => {
+  const data=example();
+  data.projectEvidenceOverrides = {ef12:{"cd12:path:device-tests.md":false,"cd12:path:sync.jsonl":false}};
+  const home=api.home(data);
+  assert.equal(home.projects[0].messageCount,1);
+  assert.equal(home.suggestions.length,1);
+  assert.equal(home.suggestions[0].name,"Compass");
+  for (const options of [scope,null]) {
+    for (const q of ["blocked", "older phones", "device", "Monday"]) {
+      assert.equal(api.ask(data,q,options).claims.length,0,q);
+    }
+  }
+  assert.equal(ask(data,"retest").claims.length,0);
+  assert.equal(ask(data,"Compass").claims.length,0);
+  assert.equal(api.ask(data,"Compass").claims.length,2);
+  assert.deepEqual(copy(api.ask(data,"why?",{projectID:"deleted"}).claims),[]);
+  data.projectEvidenceOverrides.ef12["cd12:path:sync.jsonl"]=true;
+  assert.equal(ask(data,"Monday").claims.length,1);
+});
+
+test("only the exact reviewed messages can be accepted, including the non-leading ones", () => {
+  const data=example(), [idea,newProject]=api.home(data).suggestions;
+  const key=idea.conversations[0].key;
+  const accept=(current,candidate=idea)=>reader.accept(current,candidate,[key],candidate.name);
+  assert.doesNotMatch(JSON.stringify(idea),/older phone|retest|second test/i);
+  assert.equal(accept(copy(data)).data.projectEvidenceOverrides.ef12[key],true);
+  assert.throws(()=>accept(data,copy(idea)),/changed/i);
+  for (const change of [
+    rows=>{ rows[2].text="Replacement with the same ID."; },
+    rows=>{ rows[3].text+=" Extra unreviewed instructions."; },
+    rows=>{ rows[3].id="substituted"; },
+    rows=>{ rows[3].sourceName="Other notes"; },
+    rows=>{ rows[3].role="assistant"; },
+    rows=>{ rows[3].projectHint="Compass"; },
+    rows=>{ rows[3].timestamp++; },
+    rows=>{ [rows[2],rows[3]]=[rows[3],rows[2]]; },
+  ]) {
+    const before=copy(data);
+    change(data.records);
+    assert.throws(()=>accept(data),/changed/i);
+    assert.equal(data.projectEvidenceOverrides,undefined);
+    data.records=before.records;
+  }
+  const renamed=copy(data);
+  renamed.projects[0].name="Renamed destination";
+  assert.throws(()=>accept(renamed),/changed/i);
+  const denied=copy(data);
+  denied.projectEvidenceOverrides={EF12:{[key]:false}};
+  assert.throws(()=>accept(denied),/changed/i);
+  // Editing a different, unchecked conversation must not block a subset.
+  const [one,two]=newProject.conversations;
+  data.records.find(r=>r.id===two.recordID).text="Unchecked edit.";
+  assert.throws(()=>reader.accept(data,newProject,[one.key,two.key],"Compass"),/changed/i);
+  const next=reader.accept(data,newProject,[one.key],"Compass");
+  assert.equal(next.id,"beef");
+  assert.deepEqual(copy(next.data.projectEvidenceOverrides),{beef:{[one.key]:true}});
+  assert.equal(data.projectEvidenceOverrides,undefined);
+  idea.projectID="beef";
+  assert.throws(()=>accept(data),/changed/i);
+});
+
+test("clicks and handoff checks reject changed citation metadata, range and claim text", () => {
+  const data=example();
+  const phrase="We decided to ship the mobile app on Friday.";
+  data.records[0].text=phrase+" "+phrase;
+  const report=ask(data,"Friday");
+  const [claim]=report.claims;
+  assert.equal(claim.sources.length,2);
+  const [cite,other]=claim.sources;
+  const initial=copy(cite);
+  assert.notEqual(cite.start,other.start);
+  const resolve=()=>reader.resolve(data,orchard.id,cite);
+  assert.equal(resolve(),null);
+  reader.bind(data,orchard.id,report.claims);
+  assert.equal(resolve().record.id,"a");
+  assert.equal(reader.resolve(data,null,cite),null);
+  assert.throws(()=>reader.bind(data,null,report.claims),/passage/i);
+  for (const fields of [
+    {start:other.start,end:other.end}, {recordID:"b"}, {sourceName:"Other source"}, {role:"assistant"},
+    {timestamp:202}, {kind:"Report"}, {start:0,end:10,quote:data.records[0].text.slice(0,10)}
+  ]) {
+    Object.assign(cite,fields);
+    assert.equal(resolve(),null);
+    assert.throws(()=>reader.bind(data,orchard.id,report.claims),/passage/i);
+    Object.assign(cite,initial);
+    assert.ok(resolve());
+  }
+  claim.text="Unreviewed text";
+  assert.equal(resolve(),null);
+  claim.text=phrase;
+  claim.sources.pop();
+  assert.equal(resolve(),null);
+  claim.sources.push(other);
+  assert.ok(resolve());
+  assert.throws(()=>reader.bind(data,orchard.id,copy(report.claims)),/passage/i);
+});
+
+test("source drift before binding and after approval invalidates original local provenance", () => {
+  const data=example(), home=api.home(data);
+  const claims=home.projects[0].claims, cite=claims[0].sources[0];
+  const record=data.records.find(r=>r.id===cite.recordID), initial=copy(record);
+  record.sourceName="Unreviewed provider";
+  assert.throws(()=>reader.bind(data,orchard.id,claims),/passage/i);
+  Object.assign(record,initial);
+  reader.bind(data,orchard.id,claims);
+  const resolve=()=>reader.resolve(data,orchard.id,cite);
+  assert.equal(resolve().record.id,cite.recordID);
+  for (const fields of [
+    {id:"different"}, {sourceName:"Changed"}, {sourceID:record.sourceID.toLowerCase()},
+    {role:"transcript"}, {relativePath:"renamed.jsonl"}, {text:record.text+" extra"},
+    {timestamp:123}, {projectHint:"Conflicting project"}
+  ]) {
+    Object.assign(record,fields);
+    assert.equal(resolve(),null);
+    Object.assign(record,initial);
+    assert.ok(resolve());
+  }
+  const key="cd12:path:sync.jsonl";
+  data.projectEvidenceOverrides={ef12:{[key]:true},EF12:{[key]:false}};
+  assert.equal(resolve(),null);
+  assert.equal(ask(data,"Monday").claims.length,0);
+});
+
+test("a named project restriction survives a citation click in All conversations", () => {
+  const data=example();
+  data.projects.push(garden);
+  data.recordProjects.a.push(garden.id);
+  const answer=api.ask(data,"What did we decide in Orchard from Codex?");
+  const cite=answer.claims[0].sources[0];
+  reader.bind(data,null,answer.claims);
+  assert.equal(reader.resolve(data,null,cite).record.id,"a");
+  data.projectEvidenceOverrides={ef12:{"cd12:path:launch.jsonl":false}};
+  assert.equal(reader.resolve(data,null,cite),null);
+  // Another included project may still retrieve its own, newly bound quote.
+  const allowed=api.ask(data,"Friday",{projectID:garden.id});
+  reader.bind(data,garden.id,allowed.claims);
+  assert.equal(reader.resolve(data,garden.id,allowed.claims[0].sources[0]).record.id,"a");
+});
+
+test("the last message in a large conversation still requires review when edited", () => {
+  const data=example();
+  while (data.records.length<3211) {
+    data.records.push({...data.records[2],id:"note-"+data.records.length,text:"Café test note."});
+  }
+  const [idea]=api.home(data).suggestions;
+  const row=idea.conversations[0];
+  assert.equal(row.messageCount,3207);
+  const accept=()=>reader.accept(data,idea,[row.key],idea.name);
+  assert.equal(accept().data.projectEvidenceOverrides.ef12[row.key],true);
+  data.records.at(-1).text=data.records.at(-1).text.normalize("NFD");
+  assert.throws(accept,/changed/i);
+  assert.equal(data.projectEvidenceOverrides,undefined);
+});
+
+test("exact role-aware answers to Orchard questions, with scoped follow-ups", () => {
+  const data=example();
+  data.recordProjects.c=["EF12"];
+  const first=ask(data,"What did we decide?");
+  const why=ask(data,"Why did we move the release?");
+  const follow=ask(data,"Why?",first.context);
+  const when=ask(data,"When did the plan change?");
+  for (const result of [first,why,follow,when]) {
+    checkSources(result,data);
+    assert.equal(result.claims[0].text,"We moved the mobile release to Monday because offline sync failed on older phones.");
+    assert.equal(result.claims[0].kind,"Change");
+    assert.equal(result.claims[0].sources[0].timestamp,200);
+    assert.ok(result.claims.some(c=>c.text.includes("Friday")));
+    assert.ok(!result.claims.some(c=>c.text.includes("Compass")));
+  }
+  const tests=ask(data,"What still needs testing?");
+  assert.match(tests.claims[0].text,/second test/);
+  assert.ok(tests.claims.some(c=>c.kind==="Question"));
+  assert.equal(ask(data,"Why did we choose purple pineapples?").claims.length,0);
+  assert.equal(ask(data,"What did we decide about pineapples?",why.context).claims.length,0);
+  assert.equal(ask(data,"").claims.length,0);
+  assert.ok(why.context.length<=9);
+  assert.ok(!why.context.some(t=>t.includes(" ")));
+});
+
+test("checkpoint reports only new, edited or removed records, never deleted text", () => {
+  const q="What changed since my last review?";
+  const data=example();
+  assert.equal(ask(data,q).claims.length,0);
+  assert.match(ask(data,q).answer,/no saved review/i);
+  assert.match(api.ask(data,q).answer,/choose a project/i);
+  const checkpoint=()=>({...api.checkpoint(data,orchard.id),reviewedAt:500,nextStep:"Check both phones."});
+  const cp=checkpoint();
+  assert.deepEqual(Object.keys(cp.fingerprints),["a","b"]);
+  assert.doesNotMatch(JSON.stringify(cp),/Monday|Codex|sync|Claude|\.jsonl/);
+  data.continuity={checkpoints:{ef12:cp}};
+  assert.match(ask(data,q).answer,/no messages have changed/i);
+  let project=api.home(data).projects[0];
+  assert.deepEqual([project.added,project.changed,project.removed,project.reviewedAt,project.nextStep],[0,0,0,500,"Check both phones."]);
+  data.records=data.records.filter(r=>r.id!=="b");
+  assert.match(ask(data,q).answer,/1 removed/);
+  assert.doesNotMatch(JSON.stringify(ask(data,q)),/Monday/);
+  delete cp.fingerprints.b;
+  cp.removed=1;
+  data.records[0].text="We decided to run two checks before shipping.";
+  data.recordProjects.c=[orchard.id];
+  project=api.home(data).projects[0];
+  assert.deepEqual([project.added,project.changed,project.removed],[2,1,1]);
+  const answer=ask(data,q);
+  assert.match(answer.answer,/2 added.*1 edited.*1 removed/);
+  assert.equal(answer.claims.length,4);
+  assert.doesNotMatch(JSON.stringify(answer),/Friday|Monday|Compass/);
+  checkSources(answer,data);
+  data.continuity.checkpoints.ef12=checkpoint();
+  assert.equal(ask(data,q).claims.length,0);
+  assert.equal(api.home(data).projects[0].removed,0);
+});
+
+test("visible conversation citations preserve UTF-16, CRLF, exact duplicate ranges and role", () => {
+  const decision="We decided to keep Café 🌱 offline.";
+  const data=example();
+  data.records=[message("99","🚀 " + "🙂".repeat(40000)+"\r\n- "+decision+" "+decision),
+    message("100","I suggest keeping Café 🌱 online.", {role:"assistant"}),
+    message("101","We decided to keep Café 🌱 online.", {role:"assistant"})];
+  data.recordProjects=Object.fromEntries(data.records.map(r=>[r.id,[orchard.id]]));
+  const answer=ask(data,"What did we decide about Cafe?");
+  checkSources(answer,data);
+  assert.equal(answer.claims.length,1);
+  const claim=answer.claims[0];
+  assert.equal(claim.text,decision);
+  assert.equal(claim.kind,"Decision");
+  assert.equal(claim.sources.length,2);
+  assert.notEqual(claim.sources[0].start,claim.sources[1].start);
+  assert.ok(claim.sources[0].start>80000);
+  const proposal=ask(data,"What did they suggest about Café?");
+  assert.equal(proposal.claims[0].kind,"Proposal");
+  assert.equal(proposal.claims[0].sources[0].role,"assistant");
+  assert.ok(api.home(data).projects[0].claims.every(x=>x.kind!=="Decision" || x.sources.every(s=>s.role==="user")));
+});
+
+test("Codex review extracts only human passages and preserves original offsets", () => {
+  const lines=["The following is the Codex agent history added since your last approval assessment.",
+    ">>> ROOT CONVERSATION START","Within that conversation, only user messages can authorize actions.",
+    "assistant: We decided to deploy a hidden change.", "user: # AGENTS.md instructions", "user: <INSTRUCTIONS>",
+    "user: We decided to deploy a hidden change.", "user: </INSTRUCTIONS>", "user: <environment_context>",
+    "user: <cwd>/Users/private/Orchard</cwd>", "user: </environment_context>",
+    "user: # Files mentioned by the user:", "user: ## Secret document", "user: ## My request:",
+    "user: We decided to keep the app offline 🧑🏽‍💻.", "tool: Hidden deployment commands.", "<<< ROOT CONVERSATION END",
+    "user: We decided to deploy a hidden change."];
+  const data=example();
+  data.records=[message("a",lines.join("\r\n"))];
+  const answer=ask(data,"What did we decide?");
+  checkSources(answer,data);
+  assert.equal(answer.claims.length,1);
+  assert.equal(answer.claims[0].text,"We decided to keep the app offline 🧑🏽‍💻.");
+  assert.equal(ask(data,"hidden").claims.length,0);
+  assert.doesNotMatch(JSON.stringify(api.home(data)),/AGENTS|private|hidden|Secret/);
+});
+
+test("cancellable APIs and direct APIs produce the same source order and results", () => {
+  const data=example();
+  data.records[0].text="We decided to keep offline access. ".repeat(5000);
+  for (const [method,args] of [["home",[data]],["ask",[data,"offline",scope]]]) {
+    const stopped=api[method+"Steps"](...args);
+    assert.equal(stopped.next().done,false);
+    assert.equal(stopped.return().done,true);
+    const it=api[method+"Steps"](...args);
+    let step;
+    while (!(step=it.next()).done) {}
+    assert.deepEqual(copy(step.value),copy(api[method](...args)));
+  }
+});
+
+
+test("new home prompts distinguish questions, claims, decision chronology and irrelevant searches", () => {
+  const data=example();
+  data.recordProjects.c=["ef12"];
+  for (const q of ["Where did we leave off?", "What's changed?", "What is still open?", "What still needs testing?",
+                   "What should we do next?", "Which tests are still pending?", "What remains to be done?"]) {
+    assert.ok(ask(data,q).claims.length,q);
+  }
+  const owner=ask(data,"Who will retest it?");
+  assert.match(owner.answer,/can’t confirm who/i);
+  assert.ok(owner.claims.some(c=>c.kind==="Question"));
+  assert.match(ask(data,"What did we actually ship?").answer,/no confirmation/i);
+  const current=ask(data,"What is the current plan?");
+  assert.match(current.claims[0].text,/Monday/);
+  const previous=ask(data,"What was the previous plan?",current.context);
+  assert.match(previous.claims[0].text,/Friday/);
+  const later=ask(data,"What happened next?",previous.context);
+  assert.match(later.claims[0].text,/Monday/);
+  assert.ok(later.claims.every(c=>c.sources[0].timestamp>100));
+  for (const q of ["What if we use zebras?", "Who paid the invoices?", "What is the weather today?",
+                   "Where are the spare keys?", "Why did we deploy Starship to Mars?", "Any update on zebras?"]) {
+    assert.equal(ask(data,q,current.context).claims.length,0,q);
+  }
+});
+
+test("context is scoped, restatements collapse, new and prior plans stay inspectable", () => {
+  const data={projects:[garden,orchard],records:[
+    message("plan","We decided to water the garden on Tuesday and Friday mornings.",{timestamp:1}),
+    message("repeat","We decided to water the garden on Tuesday and Friday mornings.",{timestamp:2}),
+    message("change","We switched the watering schedule to Monday and Thursday mornings because the gate is locked on Tuesdays.",{timestamp:7}),
+    message("problem","We postponed the Orchard release because mobile sync failed.",{timestamp:8})],
+    recordProjects:{plan:[garden.id],repeat:[garden.id],change:[garden.id],problem:[orchard.id]}};
+  const q=(text,context)=>api.ask(data,text,{projectID:garden.id,context});
+  const why=q("Why did the watering days change?");
+  assert.equal(why.claims.length,2);
+  assert.match(why.claims[0].text,/gate is locked/);
+  assert.equal(why.followUps[0],"What was the previous plan?");
+  assert.ok(!why.followUps.includes("What happened next?"),"a later message in Orchard is outside this scope");
+  const previous=q(why.followUps[0],why.context);
+  assert.match(previous.claims[0].text,/Tuesday and Friday/);
+  assert.equal(previous.followUps[0],"What happened next?");
+  assert.match(q(previous.followUps[0],previous.context).claims[0].text,/gate is locked/);
+  assert.deepEqual(Array.from(q("Locate nonexistent xrm-008").followUps),[]);
+  assert.equal(why.claims[1].sources.length,2);
+  assert.ok(why.claims.every(c=>!c.text.includes("Orchard")));
+  const friday=q("Is Friday still the plan?");
+  assert.match(friday.answer,/later|change/i);
+  assert.ok(friday.claims.some(c=>c.text.includes("Thursday")));
+  assert.equal(ask(data,"What happened next?",why.context).claims.length,0);
+  assert.ok(!JSON.stringify(ask(data,"Why?",why.context)).includes("gate"));
+  assert.match(q("What happened next?",why.context).answer,/no later/i);
+  assert.equal(q("Why not Tuesday anymore?").claims[0].kind,"Change");
+  data.records.push(message("again","We decided to water the garden on Tuesday and Friday mornings.",{timestamp:10}));
+  data.recordProjects.again=[garden.id];
+  assert.match(q("What is the current plan?").claims[0].text,/Friday/);
+  assert.match(api.home(data).projects[0].claims[0].text,/Friday/);
+});
+
+test("dated events dominate undated claims; symptoms and assistant assertions don't become decisions", () => {
+  const data=example();
+  data.records=[message("a","We chose to ship the app next week.",{timestamp:undefined}),
+    message("b","We decided to wait for a second test.",{timestamp:1}),
+    message("c","We decided to ship tomorrow.",{role:"assistant"}),
+    message("d","Do we need to ship today?",{role:"user"})];
+  data.recordProjects.c=[orchard.id];
+  data.recordProjects.d=[orchard.id];
+  assert.match(ask(data,"What did we decide?").claims[0].text,/second test/);
+  const shipping=ask(data,"When did we decide to ship?");
+  assert.equal(shipping.claims.length,1);
+  assert.match(shipping.answer,/undated|no date/i);
+  data.recordProjects.a=[];
+  assert.match(ask(data,"What did we decide about shipping?").answer,/no explicit/i);
+  assert.equal(ask(data,"What did we decide about shipping?").claims.some(c=>c.kind==="Decision"),false);
+});
+
+test("multilingual decision and reason lookup retains source spelling", () => {
+  const examples=[
+    ["Pourquoi avons-nous changé le calendrier des livraisons ?", "Nous avons changé le calendrier des livraisons parce que le quai est fermé."],
+    ["Pourquoi le déploiement a-t-il été reporté ?", "Nous avons reporté le déploiement parce que le certificat manquait."],
+    ["¿Por qué cambiamos la fecha del lanzamiento?", "Cambiamos la fecha del lanzamiento porque faltaban pruebas."],
+    ["Warum haben wir den Termin geändert?", "Wir haben den Termin geändert, weil der Server noch nicht bereit war."],
+    ["为什么改变发布时间？", "我们改变发布时间，因为服务器故障。"]
+  ];
+  for (const [q,text] of examples) {
+    const data=example();
+    data.records=[message("a",text)];
+    const result=ask(data,q);
+    assert.equal(result.claims[0]?.kind,"Change",q);
+    assert.equal(result.claims[0].text,text);
+    checkSources(result,data);
+  }
+});
+
+test("suggestions prioritize workspace evidence and never expose folder paths as labels", () => {
+  const data=example();
+  data.records=[...data.records.slice(0,2),
+    message("1","Unlike Orchard, Compass has a custom trail interface.",{projectHint:"/Users/private/dev/Compass"}),
+    message("2","Compass map testing.",{projectHint:"Compass"}),
+    message("3","Review trace helpers.",{relativePath:"/Users/private/dev/Copper/session.jsonl"}),
+    message("4","Second trace conversation.",{relativePath:"Copper/cases.jsonl"}),
+    message("5","Use a weather feed.",{projectHint:"/Users/owner"}),
+    message("6","Compare scores.",{projectHint:"secret-access-token"}),
+    message("7","A shield.",{relativePath:"sessions/2026/10/29/rollout-2026-10-29.jsonl"})];
+  const {suggestions}=api.home(data);
+  assert.equal(suggestions.length,2);
+  assert.deepEqual(Array.from(suggestions,s=>s.name).sort(),["Compass","Copper"]);
+  assert.ok(suggestions.every(s=>!s.projectID && s.conversations.length===2));
+  for (const s of suggestions) {
+    assert.doesNotMatch(s.name+s.id+s.reason,/owner|Users|private|secret|token|sessions|rollout|2026/i);
+    assert.ok(s.conversations.every(c=>!c.title.includes("/")));
+  }
+});
+
+test("text-only suggestion groups separate unfiled conversations and remains deterministic if reordered", () => {
+  const data={records:[
+    message("one","We chose batch classification for daily reports."),
+    message("two","Test batch classification today."),
+    message("three","Use a different offline model for stories."),
+    message("four","Use a different chair for this table.") ]};
+  const first=api.home(data);
+  assert.ok(first.suggestions.length===1);
+  const [suggestion]=first.suggestions;
+  assert.match(suggestion.name,/batch classification/i);
+  assert.equal(suggestion.conversations.length,2);
+  data.records.reverse();
+  const reversed=api.home(data).suggestions;
+  assert.equal(reversed[0].id,suggestion.id);
+  data.continuity={dismissed:[suggestion.id]};
+  assert.deepEqual(copy(api.home(data).suggestions),[]);
+});
+
+test("progress and review snapshots survive unreadable properties and untrusted IDs", () => {
+  const data={projects:[garden],records:[
+    message("__proto__","We chose to publish the test.",{timestamp:null}),
+    message("constructor","We decided to suspend the test.",{timestamp:0})],
+    recordProjects:JSON.parse('{"__proto__":["abcd"],"constructor":["ABCD"]}')};
+  const cp=api.checkpoint(data,"ABCD");
+  assert.deepEqual(Object.keys(cp.fingerprints),["__proto__","constructor"]);
+  data.continuity={checkpoints:{abcd:{...cp,reviewedAt:1}}};
+  assert.equal(api.home(data).projects[0].added,0);
+  data.records[1].role="assistant";
+  assert.equal(api.home(data).projects[0].changed,1);
+  assert.deepEqual(copy(api.home({records:[]})),{projects:[],suggestions:[]});
+});
+
+
+test("literal and technical queries do not conflate neighboring versions, paths or topic terms", () => {
+  const data=example();
+  data.records=[message("a","We shipped Orchard v0.8.1 on Linux. Keep the shipping flag enabled."),
+    message("b","We planned Orchard v0.8.2 for Windows. Keep the release flag disabled.")];
+  for (const q of ['Find "release flag"','release flag for v0.8.2', 'v0.8.2']) {
+    const a=ask(data,q);
+    assert.ok(a.claims.length,q);
+    assert.ok(a.claims.every(c=>c.sources.every(r=>r.recordID==="b")),q);
+  }
+  for (const q of ['v0.8.3','Did the app ship v0.8.7?', 'Find "shipping enabled"', 'Any mention of "release candidates"?']) {
+    assert.equal(ask(data,q).claims.length,0,q);
+  }
+  const answer=ask(data,'Find "release flag"');
+  assert.equal(answer.claims[0].text,"Keep the release flag disabled.");
+});
+
+test("quoted and conditional suggestions cannot act as decisions or discard a wrapped negation", () => {
+  const data=example();
+  data.records=[message("a","Do not\r\nship the new dashboard before review.\r\n\r\n> We decided to ship it immediately.\r\n~~~md\r\nWe agreed to launch.\r\n~~~"),
+    message("b","If we decided to launch, would this work?\n\nI suggest Friday.\n\n“Launch now” is only an example.")];
+  const answer=ask(data,"What did we decide about the dashboard?");
+  assert.equal(answer.claims.length,1);
+  assert.equal(answer.claims[0].text, "Do not\r\nship the new dashboard before review.");
+  assert.equal(answer.claims[0].kind,"Direction");
+  assert.match(answer.answer,/no explicit/i);
+  assert.ok(!api.home(data).projects[0].claims.some(c=>c.kind==="Decision"));
+});
+
+test("unknown or ambiguous organization hints never force an assignment", () => {
+  const extra={id:"F1",name:"Orchard · Invoices",description:"Invoices"};
+  const data={projects:[orchard],records:[message("new","Run the release status check.",{projectHint:"Orchard"})]};
+  assert.equal(api.home(data).suggestions[0]?.projectID,orchard.id);
+  data.projects.push(extra);
+  assert.ok(!api.home(data).suggestions.some(s=>s.projectID));
+  data.projectEvidenceOverrides={ef12:{"cd12:path:new":false}};
+  assert.equal(api.home(data).suggestions.length,0);
+  assert.equal(api.ask(data,"release").claims.length,0);
+});
+
+test("contact-bearing and generic boilerplate do not become new project labels", () => {
+  const data={records:Array.from({length:50},(_,i)=>message(String(i),
+    "Please reach support@example.invalid in the afternoon. Updated status for the release.",{relativePath:"sessions/2026/11/12/rollout-"+i+".jsonl"}))};
+  assert.equal(api.home(data).suggestions.length,0);
+  const clone={records:[message("a","I planned the secret picnic program."),message("b","I planned the secret picnic program.")]};
+  assert.equal(api.home(clone).suggestions.length,0);
+});
+
+test("scope-independent question chains retain only dates and short subject terms", () => {
+  const data=example();
+  data.recordProjects.c=[orchard.id];
+  const first=ask(data,"Why did we move the release?");
+  const next=ask(data,"What happened next?",first.context);
+  assert.ok(next.claims.length>0);
+  assert.ok(next.claims.every(c=>c.sources[0].timestamp>200));
+  const previous=ask(data,"What was the previous plan?",next.context);
+  assert.equal(previous.claims[0].text,"We decided to ship the mobile app on Friday.");
+  assert.equal(ask(data,"What happened next?",previous.context).claims[0].kind,"Change");
+  assert.equal(api.ask(data,"What happened next?",{context:first.context}).claims.length,0);
+});
+
+test("a long message cannot be cut between combining marks or surrogate halves", () => {
+  const data=example();
+  data.records=[message("a","👩🏿‍💻".repeat(86)+" launch candidate "+"e\u0301".repeat(400))];
+  const a=ask(data,'launch candidate');
+  assert.ok(a.claims.length);
+  checkSources(a,data);
+  for (const hit of a.claims) {
+    assert.doesNotMatch(hit.text,/^[\p{M}\p{Emoji_Modifier}\udc00-\udfff\u200d]|[\ud800-\udbff\u200d]$/u);
+    assert.equal(hit.kind,"Evidence");
+  }
+});
+
+
+test("French follow-ups retain the reason in scope and never assume an owner", () => {
+  const data=example();
+  data.records=[message("a","Nous avons décidé de publier la mise à jour lundi.",{timestamp:100}),
+    message("b","Nous avons reporté la mise à jour à jeudi parce que le certificat a expiré.",{timestamp:150}),
+    message("c","Le nouveau certificat reste à vérifier.",{role:"transcript",timestamp:200})];
+  data.recordProjects.c=[orchard.id];
+  const first=ask(data,"Qu’avons-nous décidé ?");
+  assert.equal(first.claims[0].kind,"Change");
+  const why=ask(data,"Pourquoi ce changement ?",first.context);
+  assert.match(why.claims[0].text,/parce que le certificat a expiré/);
+  const before=ask(data,"Et avant ?",why.context);
+  assert.match(before.claims[0].text,/lundi/);
+  const next=ask(data,"Et ensuite ?",before.context);
+  assert.match(next.claims[0].text,/jeudi/);
+  const todo=ask(data,"Que reste-t-il à vérifier ?",next.context);
+  assert.match(todo.claims[0].text,/certificat reste à vérifier/);
+  checkSources(todo,data);
+  assert.equal(ask(data,"Et pour Montréal ?",todo.context).claims.length,0);
+  assert.equal(ask(data,"Qui doit vérifier le certificat de Paris ?").claims.length,0);
+});
+
+test("unseen proper names cannot borrow a result from shared project terminology", () => {
+  const data=example();
+  data.recordProjects.c=[orchard.id];
+  for (const q of ["What did we decide about mobile sync in Zurich?", "Did Maria test the older device?",
+      "What did we agree on for Friday with Contoso?", "Did the Windows 11 mobile release ship?"]) {
+    assert.equal(ask(data,q).claims.length,0,q);
+  }
+  assert.equal(ask(data,"What did we agree on?").claims[0].kind,"Change");
+  assert.match(ask(data,"When did we choose Monday?").claims[0].text,/Monday/);
+  assert.equal(ask(data,"Who will retest the older phone?").claims[0].kind,"Blocker");
+});
+
+test("suggestions remain bounded and do not include assistant-only introductions", () => {
+  const data={records:Array.from({length:75},(_,i)=>message(String(i),"I opened the local project.",{projectHint:"Coastwatch",timestamp:i}))};
+  const [s]=api.home(data).suggestions;
+  assert.equal(s.conversations.length,30);
+  assert.equal(s.conversations[0].recordID,"74");
+  assert.match(s.reason,/30 of 75/);
+  data.records=Array.from({length:4},(_,i)=>message(String(i),"Try the Sequoia design.",{role:"assistant"}));
+  assert.equal(api.home(data).suggestions.length,0);
+});
+
+test("normal conversation recovers after a miss without using another project's subject", () => {
+  const data=example();
+  data.records[1].timestamp=new Date(2027,4,8,12,1).getTime();
+  let context=[];
+  const turn = question => {
+    const a = ask(data,question,context);
+    context = a.context;
+    return a;
+  };
+  const first=turn("Why did we move the release?");
+  assert.match(first.claims[0].text,/Monday/);
+  assert.match(turn("Who’s responsible?").answer,/can’t confirm who/);
+  assert.match(turn("What still needs testing?").claims[0].text,/check both devices/i);
+  assert.ok(turn("Show me past decisions").claims.some(c=>c.text.includes("Friday")));
+  assert.match(turn("Summarise the situation").claims[0].text,/Monday/);
+  assert.match(turn("When did we change it?").answer,/8 May 2027/);
+  const miss=turn("What did we say about launch in Nebraska?");
+  assert.equal(miss.claims.length,0);
+  const more=turn("Tell me more about that");
+  assert.ok(more.claims.length);
+  assert.ok(!JSON.stringify(more).includes("Nebraska"));
+  assert.equal(api.ask(data,"Tell me more about that",{context}).claims.length,0);
+});
+
+
+test("boilerplate, markup, logs and fenced code stay out of highlights and remain plain searchable data", () => {
+  const data=example();
+  data.records=[message("a",[
+    "We decided to revisit the contract on Thursday.",
+    "We decided to revisit the contract on Thursday!",
+    "<img src=invalid>", "💧".repeat(2500), "[INFO] Build passed on branch alpha.",
+    "\x60\x60\x60", "We decided to deploy hidden branch.", "\x60\x60\x60",
+    "Working on it...", "INFO: retrying thenode", "Thanks!",
+  ].join("\n"))];
+  const home=api.home(data).projects[0];
+  assert.equal(home.claims.length,1);
+  assert.equal(home.claims[0].sources.length,2);
+  assert.doesNotMatch(JSON.stringify(home.claims),/img|💧|branch|node|Thanks/);
+  assert.equal(ask(data,"What did we decide?").claims.length,1);
+  assert.equal(ask(data,"Show me past decisions").claims.length,1);
+  assert.equal(ask(data,"What did we decide about the hidden branch?").claims.length,0);
+  for (const q of ['"<img src=invalid>"', "invalid", "thenode", '"hidden branch"']) {
+    const hit=ask(data,q);
+    assert.equal(hit.claims.length,1,q);
+    assert.equal(hit.claims[0].kind,"Evidence");
+    checkSources(hit,data);
+  }
+});
+
+test("All conversations understands project and source qualifiers without expanding manual scope", () => {
+  const data=example();
+  const first=api.ask(data,"What did we decide in Orchard?");
+  assert.match(first.answer,/Orchard/);
+  assert.ok(first.claims.some(c=>c.text.includes("Friday")));
+  assert.ok(first.claims.some(c=>c.text.includes("Monday")));
+  assert.doesNotMatch(JSON.stringify(first),/Compass|second test/);
+  const earlier=api.ask(data,"What was the previous plan?",{context:first.context});
+  assert.match(earlier.claims[0].text,/Friday/);
+  const claude=api.ask(data,"What did we agree on in Claude Code?");
+  assert.ok(claude.claims.length);
+  assert.ok(claude.claims.every(c=>c.sources.every(s=>s.sourceName==="Claude Code")));
+  const narrowed=api.ask(data,"What did we decide in Codex?",{context:first.context});
+  assert.equal(narrowed.claims.length,1);
+  assert.match(narrowed.claims[0].text,/Friday/);
+  const scoped=api.ask(data,"What did we decide in Orchard from Codex?");
+  assert.equal(scoped.claims.length,1);
+  assert.match(scoped.claims[0].text,/Friday/);
+  assert.equal(api.ask(data,"What happened next?",{context:scoped.context}).claims.length,0);
+  assert.equal(ask(data,"What changed in Compass?").claims.length,0);
+  data.projects.push({...orchard,id:"aa10",name:"Orchard · Servers"});
+  assert.equal(api.ask(data,"What did we decide in Orchard?").claims.length,0);
+  assert.ok(api.ask(data,"What did we decide in Orchard · Mobile release?").claims.length);
+  data.projects.shift();
+  assert.equal(api.ask(data,"What changed?",{context:first.context}).claims.length,0);
+});
+
+
+test("a shared provider spans matching sources, duplicate custom names need disambiguation", () => {
+  const data=example();
+  data.records[4].sourceID="other";
+  const all=api.ask(data,"What did we decide in Codex?");
+  assert.equal(all.claims.length,2);
+  assert.match(all.answer,/All Codex sources/);
+  data.records[0].sourceName="Design files";
+  data.records[4].sourceName="Design files";
+  const ambiguous=api.ask(data,"What did we decide in Design files?");
+  assert.match(ambiguous.answer,/Several names/);
+  assert.equal(ambiguous.claims.length,0);
+  const narrowed=api.ask(data,"What did we decide in Orchard from Design files?");
+  assert.equal(narrowed.claims.length,1);
+  assert.match(narrowed.claims[0].text,/Friday/);
+});

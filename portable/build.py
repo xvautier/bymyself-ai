@@ -22,13 +22,15 @@ RESOURCES = ROOT.parent / "Sources/BYMYSELFCore/Resources"
 def brief_assets():
     scripts = ("ProjectMembership", "ProjectBriefEngine", "ProjectBrief", "NarrativeModel",
                "ProjectNarrative", "ProjectDiscoveryEngine", "ProjectDiscovery",
-               "ModelActivity", "ProjectBriefView", "ProjectDiscoveryView")
+               "ModelActivity", "ProjectBriefView", "ProjectDiscoveryView",
+               "ContinuityEngine", "Continuity", "ContinuityView")
     js = "\n".join((RESOURCES / (name + ".js")).read_text(encoding="utf-8") for name in scripts)
     marker = "{{NARRATIVE_KERNEL}}"
     kernel = (RESOURCES / "NarrativeKernel.wasm").read_bytes()
     if js.count(marker) != 1 or not kernel.startswith(b"\x00asm"):
         raise ValueError("Invalid embedded inference module.")
-    css = (RESOURCES / "ProjectBrief.css").read_text(encoding="utf-8")
+    css = "\n".join((RESOURCES / f"{name}.css").read_text(encoding="utf-8")
+                    for name in ("ProjectBrief","Continuity"))
     return js.replace(marker, base64.b64encode(kernel).decode("ascii")), css
 
 

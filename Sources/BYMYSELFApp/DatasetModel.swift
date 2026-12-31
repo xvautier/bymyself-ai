@@ -25,6 +25,7 @@ struct SourceSuggestions: Equatable {
 @MainActor
 final class DatasetModel: ObservableObject {
     let activity = ModelActivityLog()
+    let continuity = ContinuitySession()
 
     @Published private(set) var contents: VaultContents? {
         didSet {
@@ -36,6 +37,7 @@ final class DatasetModel: ObservableObject {
                     oldValue?.recordProjects != contents?.recordProjects ||
                     oldValue?.projectEvidenceOverrides != contents?.projectEvidenceOverrides {
                     activity.clear()
+                    continuity.invalidate(resetSelection: contents == nil)
                 }
             }
         }
@@ -327,6 +329,7 @@ final class DatasetModel: ObservableObject {
             }
             contents.inferenceEvents?.removeAll { removedIDs.contains($0.recordID) }
             contents.records.removeAll { $0.sourceID == source.id }
+            Continuity.prune(in: &contents)
         }
     }
 
@@ -378,6 +381,7 @@ final class DatasetModel: ObservableObject {
                 return remaining.isEmpty ? nil : remaining
             }
             ProjectEvidence.removeDecisions(forProject: id, in: &contents)
+            Continuity.remove(projectID: id, in: &contents)
         }
     }
 
@@ -414,6 +418,7 @@ final class DatasetModel: ObservableObject {
             return
         }
 
+        if decision != true { Continuity.prune(in: &contents) }
         let updated = contents
         run { generation in
             do {
@@ -427,6 +432,42 @@ final class DatasetModel: ObservableObject {
             guard self.generation == generation else { return }
             self.contents = updated
             completion(nil)
+        }
+    }
+
+    /// Save the evidence and its checkpoint as one vault write. Computing fingerprints
+    /// and validating suggested conversations must not block the main window.
+    func saveContinuity(_ edit: ContinuityEdit, revision: Int, completion: @escaping ContinuityCompletion) {
+        guard let contents, continuity.revision == revision else {
+            completion(nil, "Your sources changed. Open Home to review them again.")
+            return
+        }
+        guard !busy else {
+            completion(nil, "Wait for the current vault operation to finish.")
+            return
+        }
+        run { generation in
+            do {
+                let task = Task.detached(priority: .userInitiated) { try edit.applying(to: contents) }
+                let (updated, projectID) = try await withTaskCancellationHandler {
+                    try await task.value
+                } onCancel: {
+                    task.cancel()
+                }
+                try Task.checkCancellation()
+                guard self.generation == generation, self.continuity.revision == revision else { return }
+                try await self.storage.save(updated, generation: generation)
+                guard self.generation == generation else { return }
+                self.contents = updated
+                if self.continuity.revision == revision { self.continuity.invalidate() }
+                if let projectID { self.continuity.select(projectID) }
+                self.status = edit.confirmation
+                completion(projectID, nil)
+            } catch {
+                guard self.generation == generation else { return }
+                completion(nil, error.localizedDescription)
+                throw error
+            }
         }
     }
 
@@ -588,6 +629,30 @@ final class DatasetModel: ObservableObject {
             await worker.value
         } onCancel: {
             worker.cancel()
+        }
+    }
+
+    /// A refresh only revisits approved roots. A newly discovered location
+    /// must be reviewed before it can join an existing automatic source.
+    func refreshConnectedSources() {
+        guard let contents, !busy, !contents.sources.isEmpty else { return }
+        run(cancellable: .suggestedImport) { generation in
+            self.status = "Checking connected sources…"
+            let automatic = contents.sources.filter(\.isAutomatic)
+            let current = try await self.discoverProviders(automatic.map(\.kind))
+            var notices: [String] = []
+            let approved = contents.sources.filter { source in
+                if !source.isAutomatic {
+                    if source.bookmark != nil { return true }
+                } else if let found = current.first(where: { $0.kind == source.kind }) {
+                    let paths = Set([found.path] + found.additionalPaths)
+                    if Set([source.path] + source.additionalPaths).isSubset(of: paths) { return true }
+                }
+                notices.append("Check the location of " + source.name + " in Dataset.")
+                return false
+            }
+            try await self.importSources(approved, in: contents, generation: generation, notices: notices,
+                                         emptyMessage: "No connected sources could be refreshed.")
         }
     }
 
@@ -766,7 +831,8 @@ final class DatasetModel: ObservableObject {
             if let previousPath = previousPaths[scanned.sourceID]?[scanned.relativePath] {
                 record = InteractionRecord(
                     id: scanned.id, sourceID: scanned.sourceID, sourceName: scanned.sourceName,
-                    relativePath: previousPath, role: scanned.role, text: scanned.text, timestamp: scanned.timestamp
+                    relativePath: previousPath, role: scanned.role, text: scanned.text, timestamp: scanned.timestamp,
+                    projectHint: scanned.projectHint
                 )
             } else {
                 record = scanned
@@ -787,6 +853,7 @@ final class DatasetModel: ObservableObject {
                 added += 1
             }
         }
+        if refreshed > 0 { Continuity.prune(in: &contents) }
         return (added, refreshed)
     }
 

@@ -7,6 +7,7 @@ struct ProjectsTab: View {
     let contents: VaultContents
 
     @Binding var selectedProjectID: UUID?
+    @Binding var requestedBrief: UUID?
     @State private var editor: ProjectEditor?
     @State private var conversation: InteractionRecord?
     @State private var confirmRemoval = false
@@ -59,6 +60,12 @@ struct ProjectsTab: View {
                     .foregroundStyle(evidenceError == nil && model.failure == nil ? WorkbenchTheme.muted : WorkbenchTheme.error)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+        }
+        .onAppear {
+            if requestedBrief != nil, requestedBrief == selectedProjectID, selectedProject != nil {
+                showingBrief = true
+            }
+            requestedBrief = nil
         }
         .onChange(of: projects.map(\.id), initial: true) { _, ids in
             if let selectedProjectID, ids.contains(selectedProjectID) { return }

@@ -6,7 +6,12 @@ struct SampleLibraryView: View {
     let close: () -> Void
     @State private var selectedRecord: String?
     @State private var search = ""
-    @State private var showingBrief = false
+    private enum Screen { case home, records, brief }
+    @StateObject private var continuity = ContinuitySession()
+    @State private var homeData = Continuity.sample(addingTo: Self.example)
+    @State private var homeStatus: String?
+    @State private var screen = Screen.home
+    @State private var briefID: UUID?
     @State private var showingDiscovery = false
     @StateObject private var activity = ModelActivityLog()
     @State private var showingActivity = false
@@ -14,42 +19,59 @@ struct SampleLibraryView: View {
     @State private var selectedEvent: UUID?
     @State private var sampleData = Self.example
 
+    private var briefProject: LocalProject {
+        homeData.projects?.first { $0.id == briefID } ?? Self.project
+    }
+
     var body: some View {
-        VStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text(Self.project.name).font(WorkbenchTheme.mono(24, bold: true))
-                    Spacer()
-                    ModelActivityButton(log: activity, classifying: false, showing: $showingActivity)
-                    Button(exitLabel, action: close)
+        VStack(spacing: 12) {
+            HStack(spacing: 8) {
+                Button("Home") { screen = .home; showingActivity = false }
+                    .buttonStyle(WorkbenchButtonStyle(prominent: !showingActivity && screen == .home))
+                Button("Dataset") { screen = .records; showingActivity = false }
+                    .buttonStyle(WorkbenchButtonStyle(prominent: !showingActivity && screen == .records))
+                if screen != .home && !showingActivity {
+                    Menu("Build Brief") {
+                        ForEach(homeData.projects ?? []) { project in
+                            Button(project.name) { openBrief(project.id) }
+                        }
+                    }.fixedSize()
+                    Button("Discover") { showingDiscovery = true }
                         .buttonStyle(WorkbenchButtonStyle())
-                        .keyboardShortcut(.cancelAction)
+                        .help("Discover across projects")
                 }
-                if !showingActivity {
-                    HStack(spacing: 12) {
-                        Text(showingBrief ? "Open the decision timeline to see why the garden volunteers changed watering days."
-                             : "Search these fictional conversations for “watering” or build a brief to find the latest schedule.")
-                            .foregroundStyle(WorkbenchTheme.muted)
-                        Spacer()
-                        Button("Discover across projects") { showingDiscovery = true }
-                            .buttonStyle(WorkbenchButtonStyle())
-                            .fixedSize()
-                        Button(showingBrief ? "Show Records" : "Build Brief") { showingBrief.toggle() }
-                            .buttonStyle(WorkbenchButtonStyle(prominent: true))
-                            .fixedSize()
-                    }
-                }
+                Spacer(minLength: 0)
+                ModelActivityButton(log: activity, classifying: false, showing: $showingActivity)
+                Button(exitLabel, action: close)
+                    .buttonStyle(WorkbenchButtonStyle())
+                    .keyboardShortcut(.cancelAction)
             }
-            .padding(16)
-            .workbenchPanel()
             Group {
-                if showingBrief {
-                    ProjectBriefView(project: Self.project, contents: Self.example, model: nil, activity: activity, cancel: { showingBrief = false })
-                } else {
-                    LibraryBrowser(contents: Self.example, selectedRecord: $selectedRecord, search: $search)
+                switch screen {
+                case .home:
+                    ContinuityHome(session: continuity, contents: homeData, busy: false, status: homeStatus,
+                                   failed: false, save: saveHome, openBrief: openBrief,
+                                   openRecords: { screen = .records }, openProjects: { screen = .records },
+                                   sample: true)
+                case .records:
+                    LibraryBrowser(contents: homeData, selectedRecord: $selectedRecord, search: $search)
+                        .workbenchPanel()
+                case .brief:
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text(briefProject.name).font(WorkbenchTheme.mono(17, bold: true))
+                            Spacer()
+                            Button("Show Records") { screen = .records }
+                                .buttonStyle(WorkbenchButtonStyle())
+                        }.padding(14)
+                        Divider()
+                        ProjectBriefView(project: briefProject, contents: homeData, model: nil, activity: activity,
+                                         cancel: { screen = .home })
+                            .id(briefProject.id)
+                    }
+                    .workbenchPanel()
                 }
             }
-            .workbenchPanel()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .opacity(showingActivity ? 0 : 1)
             .disabled(showingActivity)
@@ -57,13 +79,13 @@ struct SampleLibraryView: View {
             .overlay {
                 if showingActivity {
                     ModelActivityView(log: activity, eventCount: sampleEvents.count, sample: true,
-                                      preferLLM: showingBrief || !activity.calls.isEmpty,
+                                      preferLLM: screen == .brief || !activity.calls.isEmpty,
                                       controls: QwenControls(session: activity.qwen, count: sampleData.records.count,
                                           pending: sampleData.records.filter { sampleData.needsQwen($0) }.count,
                                           blocked: activity.running, start: startQwen),
                                       close: { showingActivity = false }) { showQwen in
                         HStack {
-                            Text("Only fictional messages are classified here.")
+                            Text("Classification uses the 13 fictional Community garden messages.")
                                 .font(.callout).foregroundStyle(WorkbenchTheme.muted)
                             Spacer()
                             Button("Use Qwen", action: showQwen).buttonStyle(WorkbenchButtonStyle())
@@ -88,6 +110,25 @@ struct SampleLibraryView: View {
         .onDisappear { activity.reset() }
         .sheet(isPresented: $showingDiscovery) {
             ProjectDiscoveryView(contents: ProjectDiscovery.sample())
+        }
+    }
+
+    private func openBrief(_ id: UUID) {
+        briefID = id
+        screen = .brief
+    }
+
+    private func saveHome(_ edit: ContinuityEdit, revision: Int, completion: @escaping ContinuityCompletion) {
+        guard revision == continuity.revision else { completion(nil, "Review this suggestion again."); return }
+        do {
+            let (updated, target) = try edit.applying(to: homeData)
+            homeData = updated
+            continuity.invalidate()
+            if let target { continuity.select(target) }
+            homeStatus = edit.confirmation
+            completion(target, nil)
+        } catch {
+            completion(nil, error.localizedDescription)
         }
     }
 

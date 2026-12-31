@@ -35,6 +35,7 @@ async function prepare(page, password) {
   await page.fill("#passphrase", password);
   await page.fill("#confirm", password);
   await page.click("#authenticate-button");
+  await page.click("#dataset-tab");
   await page.selectOption("#source-kind", "genericFolder");
   await page.setInputFiles("#transcripts", [
     file("garden.json", garden), file("school.json", greenhouse), file("excluded.json", [user(outside, 7)]),
@@ -374,7 +375,9 @@ async function verify(browser, filename, edition, folder) {
     await page.locator("#unlock-status").filter({ hasText: /incorrect/ }).waitFor();
     await page.fill("#passphrase", password);
     await page.click("#unlock-button");
+    await page.click("#dataset-tab");
     await inspectClassification(page, true);
+    await page.click("#dataset-tab");
     await verifyBrief(page, true);
     await verifyDiscovery(page);
     await lock(page);

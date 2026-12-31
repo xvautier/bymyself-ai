@@ -109,6 +109,12 @@
         <p id="total" class="note"></p>
         <button type="button" id="model-activity">Model Activity</button>
       </div>
+      <nav class="ct-readernav" aria-label="Workspace">
+        <button id="home-tab" type="button" aria-pressed="true" aria-controls="home-panel">Home</button>
+        <button id="dataset-tab" type="button" aria-pressed="false" aria-controls="reader-library">Dataset</button>
+      </nav>
+      <div class="ct-home" id="home-panel"></div>
+      <div id="reader-library" hidden>
       <details class="panel reader-llm" id="reader-classification">
         <summary>Classify with local LLM</summary>
         <p class="note">Choose a local Qwen2.5 1.5B Instruct Q4_K_M GGUF file. This read-only viewer keeps new tags in memory until lock. Use the app to save changes.</p>
@@ -183,6 +189,7 @@
         <ul id="source-list"></ul>
         <p id="no-sources" class="note" hidden>No sources have been configured.</p>
       </details>
+      </div>
     </section>
   </main>
 
@@ -196,7 +203,10 @@
       const encoder = new TextEncoder();
       // The standalone reader can reuse a saved index but never writes back to its file.
       const briefView = ProjectBriefView(byId('brief-dialog'), (data, project, cache) => {
-        if (contents === data && cache) contents = ProjectBrief.remember(data, project, cache);
+        if (contents === data && cache) {
+          contents = ProjectBrief.remember(data, project, cache);
+          if (!byId('home-panel').hidden) continuity.open(project.id);
+        }
       });
       const pageSize = 30;
       let contents = null;
@@ -207,6 +217,25 @@
       let threadPage = 0;
       let page = 0;
       let unlockAttempt = 0;
+      const continuity = ContinuityView(byId('home-panel'), {
+        get: () => contents, temporary: () => true, busy: () => !!batch,
+        library: () => switchView(false),
+        brief: (data,project) => briefView.open(data,project),
+        commit: async (before,after) => {
+          if (!contents || contents!==before || batch) throw new Error("The reader has changed.");
+          contents = after;
+          listProjects(after);
+        },
+      });
+      function switchView(home) {
+        byId('home-panel').hidden=!home;
+        byId('reader-library').hidden=home;
+        byId('home-tab').setAttribute('aria-pressed',String(home));
+        byId('dataset-tab').setAttribute('aria-pressed',String(!home));
+        if (home) continuity.open(); else continuity.hide();
+      }
+      byId('home-tab').addEventListener('click',()=>switchView(true));
+      byId('dataset-tab').addEventListener('click',()=>switchView(false));
 
       // The saved HTML reader never rewrites its encrypted payload. Only in-memory
       // labels for this unlocked session can be changed here.
@@ -441,14 +470,18 @@
         renderPage();
       }
 
-      function showDataset(dataset) {
-        contents = dataset;
-        ModelInstaller.unlock();
+      function listProjects(dataset) {
         const projectSelector = byId('brief-project');
+        projectSelector.replaceChildren();
         for (const project of ProjectMembership.projectList(dataset)) {
           projectSelector.add(new Option(project.name, project.id));
         }
         byId('brief-panel').hidden = !projectSelector.length;
+      }
+      function showDataset(dataset) {
+        contents = dataset;
+        ModelInstaller.unlock();
+        listProjects(dataset);
         for (const record of dataset.records) {
           const key = conversationKey(record);
           if (!conversations.has(key)) conversations.set(key, []);
@@ -471,11 +504,13 @@
         byId('unlocked').hidden = false;
         byId('lock').hidden = false;
         filterRecords();
+        switchView(true);
         byId('dataset-heading').focus();
       }
 
       function lockDataset(message = '') {
         unlockAttempt += 1;
+        continuity.clear();
         clearReader();
         briefView.clear();
         byId('brief-panel').hidden = true;

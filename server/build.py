@@ -23,6 +23,17 @@ FILES = {
 }
 
 
+def continuity_assets():
+    # Only the shared retrieval and review code belongs in the console. No
+    # weights, model runtime, vault payload, account credentials or context data.
+    resources = ROOT.parent / "Sources/BYMYSELFCore/Resources"
+    modules = ("ProjectMembership", "ProjectBriefEngine", "ContinuityEngine", "Continuity", "ContinuityView")
+    return {
+        "continuity.js": b"\n".join((resources / (name + ".js")).read_bytes() for name in modules),
+        "continuity.css": (resources / "Continuity.css").read_bytes(),
+    }
+
+
 def portable_html():
     # Build the same empty, self-contained HTML used by the standalone edition.
     builder = runpy.run_path(str(ROOT.parent / "portable/build.py"))
@@ -35,6 +46,7 @@ def build(output):
             stream.write(b"#!/usr/bin/env python3\n")
             assets = {name: path.read_bytes() for name, path in FILES.items()}
             assets["static/bymyself.ai-portable.html"] = portable_html()
+            assets.update({"static/" + name: data for name, data in continuity_assets().items()})
             with ZipFile(stream, "w") as archive:
                 for name, data in sorted(assets.items()):
                     info = ZipInfo(name)

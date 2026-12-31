@@ -202,7 +202,7 @@ struct LibraryView: View {
     }
 }
 
-private struct SourceReviewPicker: View {
+struct SourceReviewPicker: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var model: DatasetModel
     @State private var selectedProviders: Set<SourceKind> = []

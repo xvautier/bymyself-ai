@@ -2,36 +2,39 @@
   "platforms": {
     "macos": {
       "status": "available",
-      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.7.1/bymyself.ai-macOS.zip",
-      "version": "0.7.1",
-      "sha256": "fe422e501bab5b73755c8d252837a06b821d56a5e75703707e6861f95dbcf04d"
+      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.8.1/bymyself.ai-macOS.zip",
+      "version": "0.8.1",
+      "sha256": "405f8ad51c0eab89d9e183e91699a27d1419616f36b1ac237d2954a1133899bb"
     },
     "windows": {
       "status": "unavailable"
     },
     "linux": {
       "status": "available",
-      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.7.1/bymyself.ai-Linux-x64.zip",
-      "version": "0.7.1",
-      "sha256": "b96ad7416a0d84376b3ab98b3d8d71ac8345e31e3978b9ca70fc4f06bd810135",
+      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.8.1/bymyself.ai-Linux-x64.zip",
+      "version": "0.8.1",
+      "sha256": "1e292c467e548e55332402e4b348844d201ecdfe0eeee03e70eb094d559af854",
       "distribution": "desktop",
-      "architecture": "x64"
+      "architecture": "x64",
+      "isolation": "seccomp"
     }
   },
   "review": {
     "repository": "https://github.com/xvautier/bymyself-ai",
-    "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.7.1",
-    "comparison": "https://github.com/xvautier/bymyself-ai/compare/0f033c6c610281be57b56e03f201556671bc639b...84698495f2a4115c5f4797b2d2dfc997796d3612",
-    "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/0f033c6c610281be57b56e03f201556671bc639b",
-    "toRevision": "https://github.com/xvautier/bymyself-ai/tree/84698495f2a4115c5f4797b2d2dfc997796d3612",
-    "version": "0.7.1",
+    "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.8.1",
+    "comparison": "https://github.com/xvautier/bymyself-ai/compare/84698495f2a4115c5f4797b2d2dfc997796d3612...322737056a8d3823559e8d1b6ba820c0b2827cb6",
+    "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/84698495f2a4115c5f4797b2d2dfc997796d3612",
+    "toRevision": "https://github.com/xvautier/bymyself-ai/tree/322737056a8d3823559e8d1b6ba820c0b2827cb6",
+    "version": "0.8.1",
     "summary": [
-      "The website and app use the compact mint, cream and navy design, with monospaced headings, thin borders and square controls.",
-      "The app opens your personal dataset with an interaction count and Dataset, Classification and Projects tabs. You can still explore the fictional sample, open matching conversations and add them to projects."
+      "Build an offline project brief and follow numbered links to the exact passages behind it.",
+      "Review repeated decisions and changes of direction. Updated briefs reuse unchanged work in the encrypted vault.",
+      "Generate a short draft with an optional local model and compare recurring topics and hands-on experience across projects."
     ],
     "reviewQuestions": [
-      "Which changes affect the dataset layout, visual styles or labels?",
-      "Check that the sample works before unlock and that search, classification and project decisions still use the existing local data and permissions."
+      "Can a removed conversation still support a visible citation after rebuilding?",
+      "How are source passages assigned to narrative paragraphs and cleared on lock?",
+      "What prevents an unverified desktop archive from being offered?"
     ]
   },
   "reviews": {
@@ -206,6 +209,37 @@
         "Which changes affect the dataset layout, visual styles or labels?",
         "Check that the sample works before unlock and that search, classification and project decisions still use the existing local data and permissions."
       ]
+    },
+    "0.8.1": {
+      "repository": "https://github.com/xvautier/bymyself-ai",
+      "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.8.1",
+      "comparison": "https://github.com/xvautier/bymyself-ai/compare/84698495f2a4115c5f4797b2d2dfc997796d3612...322737056a8d3823559e8d1b6ba820c0b2827cb6",
+      "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/84698495f2a4115c5f4797b2d2dfc997796d3612",
+      "toRevision": "https://github.com/xvautier/bymyself-ai/tree/322737056a8d3823559e8d1b6ba820c0b2827cb6",
+      "version": "0.8.1",
+      "summary": [
+        "Build an offline project brief and follow numbered links to the exact passages behind it.",
+        "Review repeated decisions and changes of direction. Updated briefs reuse unchanged work in the encrypted vault.",
+        "Generate a short draft with an optional local model and compare recurring topics and hands-on experience across projects."
+      ],
+      "reviewQuestions": [
+        "Can a removed conversation still support a visible citation after rebuilding?",
+        "How are source passages assigned to narrative paragraphs and cleared on lock?",
+        "What prevents an unverified desktop archive from being offered?"
+      ]
     }
+  },
+  "portable": {
+    "status": "available",
+    "version": "0.8.1",
+    "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.8.1/bymyself.ai-portable.zip",
+    "sha256": "fd46325b2cc75a41bad24015f1b096034a0d329c1a8dc82a734bb4e62024ad1e",
+    "distribution": "browser"
+  },
+  "source": {
+    "status": "available",
+    "version": "0.8.1",
+    "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.8.1/bymyself.ai-source.zip",
+    "sha256": "7bf5c68b7933ef6c8396efbcda4e1790a9604689847b6ab615b2c381b608aa15"
   }
 }

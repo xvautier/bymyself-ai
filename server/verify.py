@@ -14,7 +14,170 @@ from zipfile import ZipFile
 import time
 
 
-def verify(archive, folder):
+def verify_home(address, owner, request):
+    """Run only against the temporary loopback server started by verify()."""
+    empty = request("POST", "/api/contexts", {"name": "No entries", "level": "personal"}, owner, 201)["context"]
+    orchard = request("POST", "/api/contexts", {"name": "Orchard", "level": "personal"}, owner, 201)["context"]
+    another = request("POST", "/api/contexts", {"name": "Trail Guide", "level": "open"}, owner, 201)["context"]
+    project = "/api/contexts/" + orchard["id"]
+    other = "/api/contexts/" + another["id"]
+    request("POST", other + "/entries", {"text": "The public maple trail reopened."}, owner, 201)
+    request("PATCH", other, {"published": True}, owner)
+    request("POST", project + "/entries", {"text": "The oldest entry mentions kumquats."}, owner, 201)
+    for i in range(46):
+        request("POST", project + "/entries", {"text": "Reference " + str(i)}, owner, 201)
+    for title, text in (("Release plan", "We decided to ship the mobile app on Friday."),
+                        ("Release date", "We moved the mobile release to Monday because offline sync failed on older phones.")):
+        request("POST", project + "/entries", {"title": title, "text": text}, owner, 201)
+    source = request("POST", project + "/sources", {"name": "Orchard QA", "origin": "Synthetic notes",
+                                                   "kind": "jsonl", "authorized": True}, owner, 201)
+    for i, text in enumerate(["Offline sync passed on the new phone.", "The older phone still needs a second test."]):
+        request("POST", "/api/ingest/" + source["source"]["id"], {"external_id": str(i), "text": text}, source["token"], 201)
+    # The randomly generated fixture credential is passed only on stdin, never as an argument.
+    check = subprocess.run(["node", "-e", HOME_UI], input=json.dumps({"address": address, "owner": owner,
+                           "orchard": orchard["id"], "other": another["id"], "empty": empty["id"]}), text=True,
+                           capture_output=True, timeout=100)
+    if check.returncode:
+        raise RuntimeError("Server Home check failed. " + check.stderr[:900])
+    if request("GET", project, token=owner)["context"]["entry_count"] != 51:
+        raise RuntimeError("A temporary Home action unexpectedly changed the context.")
+
+
+HOME_UI = r"""
+"use strict";
+const assert = require("node:assert/strict");
+const {chromium} = require("playwright");
+const {address, owner, orchard, other, empty} = JSON.parse(require("fs").readFileSync(0, "utf8"));
+async function main() {
+  const browser = await chromium.launch({executablePath:process.env.BYMYSELF_TEST_CHROMIUM});
+  try {
+    const ctx = await browser.newContext({serviceWorkers:"block", reducedMotion:"reduce"});
+    const errors = [], requests = [];
+    await ctx.route("**/*", route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin !== address) { errors.push("Unexpected remote request"); return route.abort(); }
+      requests.push(request.method() + " " + url.pathname);
+      return route.continue();
+    });
+    const session = await ctx.request.post(address + "/api/login", {data:{token:owner}});
+    assert.equal(session.status(), 200);
+    const page = await ctx.newPage();
+    page.on("pageerror", e => errors.push(e.message));
+    page.setDefaultTimeout(5000);
+    await page.addInitScript(() => {
+      window.testCopies = [];
+      Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>window.testCopies.push(text)}});
+    });
+    const at = selector => page.locator(selector);
+    const text = selector => at(selector).innerText();
+    const go = id => page.goto(address + "/#context=" + id);
+    const noOverflow = async width => {
+      await page.setViewportSize({width,height:850});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth), "Overflow at "+width+" px");
+    };
+    const ask = async question => {
+      await at("#ct-question").fill(question);
+      await at("#ct-question").press("Enter");
+      await at(".ct-prompt").filter({hasText:question}).waitFor();
+    };
+    await go(empty);
+    await at("#context-home").filter({hasText:"No entries in this context yet"}).waitFor();
+    assert.equal(await at(".ct-idea").count(),0);
+    assert.equal(await at("#ct-question").count(),0);
+    assert.match(await text("#home-count"), /0 of 0/);
+    await go(orchard);
+    await at("#ct-question:enabled").waitFor();
+    assert.match(await text("#home-count"), /50 of 51/);
+    assert.match(await text("#home-count"), /Older entries excluded/);
+    assert.doesNotMatch(await text("#workspace"), /maple trail|kumquats/);
+    await at("#home-more").click();
+    await at("#home-count").filter({hasText:"51 of 51"}).waitFor();
+    await at("#ct-question:enabled").waitFor();
+    assert.ok(await at("#home-more").isHidden());
+    await noOverflow(390);
+    const before = requests.length;
+    await ask("Why did we move the release?");
+    const claim = at(".ct-claim").filter({hasText:"because offline sync failed"}).first();
+    await claim.locator(".ct-cite").first().click();
+    assert.equal(await text(".ct-source mark"), "We moved the mobile release to Monday because offline sync failed on older phones.");
+    await at(".ct-source .ct-close").click();
+    await ask("What still needs testing?");
+    assert.match(await text(".ct-stream"), /older phone/i);
+    await noOverflow(1050);
+    await at(".ct-inspect").filter({hasText:"Review"}).first().waitFor();
+    await page.getByRole("button",{name:"Review Orchard QA", exact:true}).click();
+    assert.ok(await at(".ct-accept").isDisabled());
+    assert.equal(await at(".ct-choice").count(),2);
+    await at(".ct-choice input").first().check();
+    await at(".ct-accept").click();
+    await at(".ct-review-place").click();
+    await at("#ct-next-step").fill("Check the older phone.");
+    await at(".ct-save-place").click();
+    await at(".ct-step").filter({hasText:"Check the older phone."}).waitFor();
+    await at(".ct-handoff-open").click();
+    assert.ok(await at(".ct-copy").isDisabled());
+    await at(".ct-handoff .ct-choice input").first().check();
+    await at("#ct-approved").check();
+    const preview = await at("#ct-preview").inputValue();
+    assert.doesNotMatch(preview,/maple trail|kumquats/);
+    await at("#ct-preview").fill(preview + " Check again before launch.");
+    assert.ok(!await at("#ct-approved").isChecked());
+    assert.ok(await at(".ct-copy").isDisabled());
+    assert.deepEqual(await page.evaluate(()=>window.testCopies),[]);
+    await at("#ct-approved").check();
+    await at(".ct-copy").click();
+    assert.deepEqual(await page.evaluate(()=>window.testCopies),[preview + " Check again before launch."]);
+    assert.equal(requests.length,before,"Local actions sent data to Server");
+    await at(".ct-handoff .ct-close").click();
+    await at("#home-refresh").click();
+    await at(".ct-step").filter({hasText:"Check the older phone."}).waitFor();
+    await at(".ct-handoff-open").click();
+    await at(".ct-handoff .ct-choice input").first().check();
+    await at("#ct-approved").check();
+    await page.evaluate(()=>{
+      Object.defineProperty(document,"hidden",{configurable:true,value:true});
+      document.dispatchEvent(new Event("visibilitychange"));
+      delete document.hidden;
+    });
+    assert.equal(await at(".ct-dialog").count(),0);
+    assert.equal(await at("#context-home").textContent(),"");
+    assert.equal(await at("#entry-list").textContent(),"");
+    await at("#welcome-action").click();
+    await at("#ct-question:enabled").waitFor();
+    assert.equal(await at(".ct-step").count(),0);
+    await ask("Why did we move the release?");
+    await at(".ct-handoff-open").click();
+    await at(".ct-handoff .ct-choice input").first().check();
+    await at("#ct-approved").check();
+    await go(other);
+    await at("#context-name").filter({hasText:"Trail Guide"}).waitFor();
+    await at("#ct-question:enabled").waitFor();
+    assert.doesNotMatch(await text("#workspace"), /Orchard|older phone|kumquats/);
+    assert.equal(await at(".ct-dialog").count(),0);
+    assert.equal(await at("#ct-approved").count(),0);
+    await at("#logout-button").click();
+    await at("#login-button").waitFor();
+    await at("#ct-question:enabled").waitFor();
+    assert.equal(await text("#context-role"),"Public reader");
+    assert.match(await text("#home-count"), /1 of 1 entry loaded/);
+    assert.equal(await at(".ct-idea").count(),0);
+    assert.ok(await at('[data-view="sharing"]').isHidden());
+    await ask("What reopened?");
+    assert.match(await text(".ct-stream"), /maple trail/);
+    await go(orchard);
+    await at("#welcome-title").filter({hasText:"Context unavailable"}).waitFor();
+    assert.equal(await at(".ct-dialog").count(),0);
+    assert.equal(await at("#context-home").textContent(),"");
+    assert.equal(await at("#entry-list").textContent(),"");
+    assert.deepEqual(errors,[]);
+  } finally {await browser.close();}
+}
+main().catch(error=>{console.error(error.message);process.exitCode=1});
+"""
+
+
+def verify(archive, folder, ui=False):
     data = folder / "data"
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -67,7 +230,7 @@ def verify(archive, folder):
     version = subprocess.check_output([sys.executable, str(archive), "--version"], text=True).strip()
     process = start()
     try:
-        for route in ("/", "/styles.css", "/app.js", "/icon.png"):
+        for route in ("/", "/styles.css", "/app.js", "/icon.png", "/continuity.js", "/continuity.css"):
             if not request("GET", route):
                 raise RuntimeError("Missing packaged console resource " + route)
         classifier = "/bymyself.ai-portable.html"
@@ -76,6 +239,8 @@ def verify(archive, folder):
         if request("GET", classifier) != blank or b'id="classification-model"' not in blank or b'id="model-activity"' not in blank:
             raise RuntimeError("The packaged offline classifier is missing or differs from its archive.")
         owner = (data / "owner-token").read_text().strip()
+        if ui:
+            verify_home(address, owner, request)
         context = request("POST", "/api/contexts", {"name": "Fixture", "level": "family"}, owner, 201)["context"]
         route = "/api/contexts/" + context["id"]
         request("GET", route, expected=404)
@@ -117,7 +282,8 @@ def verify(archive, folder):
         stop(process)
     return {"version": version, "artifactSHA256": hashlib.sha256(archive.read_bytes()).hexdigest(),
             "system": platform.system(), "architecture": platform.machine(), "python": platform.python_version(),
-            "verified": ["console assets", "blank offline classifier", "private context", "named reader", "source registration",
+            "verified": ["console assets", "continuity resources", *(["isolated context home UI"] if ui else []),
+                         "blank offline classifier", "private context", "named reader", "source registration",
                          "JSONL ingestion and retry", "export provenance", "read-only permissions",
                          "explicit publication", "withdrawal", "restart persistence"]}
 
@@ -125,6 +291,7 @@ def verify(archive, folder):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
+    parser.add_argument("--ui", action="store_true", help="Also run the isolated Playwright UI check with Node.js")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="bymyself-server-verify-") as directory:
-        print(json.dumps(verify(args.archive.resolve(), Path(directory)), indent=2))
+        print(json.dumps(verify(args.archive.resolve(), Path(directory), args.ui), indent=2))

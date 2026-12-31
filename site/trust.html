@@ -3,56 +3,86 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf9f2">
   <meta name="referrer" content="no-referrer">
-  <link rel="canonical" href="https://bymyself.ai/trust">
-  <link rel="icon" href="/icon.png">
-  <link rel="stylesheet" href="/styles.css">
-  <title>Privacy and security · bymyself.ai</title>
+  <link rel="icon" href="icon.png">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="app.js"></script>
+  <title>Privacy and offline use — bymyself.ai</title>
+  <meta name="description" content="Understand what the vault reads, which data stays on your computer, and how to check a project handoff before sharing any text.">
 </head>
-<body class="trust-page">
-  <header class="site-header shell">
-    <a class="wordmark" href="/"><span class="spark" aria-hidden="true">✳</span>bymyself.ai</a>
-    <a class="button" href="/#download">Downloads</a>
-  </header>
-  <main class="shell">
-    <h1>Privacy and security</h1>
-    <p>A vault keeps your chosen conversations on your computer. Opening it, exporting from it, and handing someone a copy give different people access. Here is what each step allows.</p>
-
-    <h2 id="server">Self-hosted Server edition</h2>
-    <p>BYMYSELF Server accepts data from sources its owner registers. Its local web console listens on loopback. To accept remote webhooks or share a context across computers, the operator sets up an HTTPS reverse proxy. RSS and Atom connectors contact the public feeds the operator configures. The BYMYSELF website does not receive your server’s data.</p>
-    <p>New contexts are private. The owner grants read or contribute access to named people. An open context becomes readable without an account only when its owner publishes it. Revoking access stops future reads through the server. People can keep copies they already exported. The server stores entries in SQLite on the host, where the system administrator and backup tools can read them. Use host disk encryption and protect the data folder, backups and credentials. The offline desktop vault uses its own encrypted format. <a href="/#server">Server overview</a></p>
-
-    <h2 id="editions">Offline desktop beta · v0.7.1</h2>
-    <p>The macOS and Ubuntu apps import, search, classify records, and prepare shares on your device. Visit this website for releases and donations. <a href="https://github.com/xvautier/bymyself-ai/releases/tag/v0.7.1">0.7.1 release evidence</a> · <a href="https://github.com/xvautier/bymyself-ai/blob/84698495f2a4115c5f4797b2d2dfc997796d3612/docs/threat-model.md">Threat model</a></p>
-    <ul>
-      <li><strong>macOS 14 or later, Apple Silicon beta.</strong> The app uses Apple’s App Sandbox without client or server network entitlements. See the build record for the tested architectures and bundle checks. <a href="https://github.com/xvautier/bymyself-ai/blob/84698495f2a4115c5f4797b2d2dfc997796d3612/packaging/BYMYSELF.entitlements">App entitlement configuration</a> · <a href="https://github.com/xvautier/bymyself-ai/blob/84698495f2a4115c5f4797b2d2dfc997796d3612/scripts/verify-app">Bundle verification</a></li>
-      <li><strong>Ubuntu 24.04 x64.</strong> Before Electron starts, the launcher installs a kernel filter that denies Internet socket creation. Local Unix sockets support the graphical desktop. The app checks that it inherited the filter before opening the vault. Start it with the supplied <code>bymyself</code> launcher. <a href="https://github.com/xvautier/bymyself-ai/blob/84698495f2a4115c5f4797b2d2dfc997796d3612/desktop/linux-offline.py">Linux socket filter</a> · <a href="https://github.com/xvautier/bymyself-ai/blob/84698495f2a4115c5f4797b2d2dfc997796d3612/desktop/main.cjs">Desktop startup check</a></li>
-      <li><strong>Windows.</strong> Downloads are paused until the packaged app has a verified operating-system network boundary. <a href="https://github.com/xvautier/bymyself-ai/blob/84698495f2a4115c5f4797b2d2dfc997796d3612/desktop/package.py">Windows packaging gate</a></li>
-      <li><strong>Portable HTML.</strong> The local reader works offline. Your browser and extensions control their own network connections and can access decrypted content according to their permissions. You can disconnect the device and use a browser profile you trust. <a href="https://github.com/xvautier/bymyself-ai/blob/84698495f2a4115c5f4797b2d2dfc997796d3612/portable/README.md">Browser protections and limits</a></li>
-    </ul>
-
-    <h2>Finding and importing conversations</h2>
-    <p>The sample uses fictional messages. After you create or unlock your vault, the desktop app checks supported local AI history locations and suggests folders. You can review the paths and leave them unchecked. Selecting a source and choosing Import lets the app read its supported files. Refreshing a connected source reads it again. A broad selection may include someone else’s messages or confidential work. The portable app reads the files you select. <a href="https://github.com/xvautier/bymyself-ai/blob/84698495f2a4115c5f4797b2d2dfc997796d3612/Sources/BYMYSELFCore/LocalSourceDiscovery.swift">Discovery</a> · <a href="https://github.com/xvautier/bymyself-ai/blob/84698495f2a4115c5f4797b2d2dfc997796d3612/Sources/BYMYSELFCore/Scanner.swift">Import rules</a></p>
-
-    <h2 id="older">Earlier installations</h2>
-    <p>Older installed copies keep their original behavior until you replace them yourself. macOS 0.4.0 uses a separate helper to check for updates at startup. Linux 0.4.0 requests the public release list from Electron’s main process. The release service receives ordinary connection information such as the requesting IP address. The request contains no transcripts or vault passphrase. Earlier desktop releases also offered a donation link that opened the browser. <a href="https://github.com/xvautier/bymyself-ai/blob/v0.4.0/Sources/BYMYSELFReleaseCheck/ReleaseCheckService.swift">macOS 0.4.0 helper</a> · <a href="https://github.com/xvautier/bymyself-ai/blob/v0.4.0/desktop/updates.cjs">Linux 0.4.0 lookup</a> · <a href="https://github.com/xvautier/bymyself-ai/blob/v0.3.2/desktop/main.cjs">Windows 0.3.2</a></p>
-
-    <h2>What the vault protects</h2>
-    <p>The 0.7.1 vault encrypts records with AES-256-GCM, a per-vault salt, and a key derived from your passphrase with 600,000 PBKDF2-SHA-256 rounds. Your passphrase is required to open it. An unlocked app displays readable data. Someone who controls your device, changes the HTML reader, or captures your screen may see it. <a href="https://github.com/xvautier/bymyself-ai/blob/84698495f2a4115c5f4797b2d2dfc997796d3612/Sources/BYMYSELFCore/Vault.swift">Vault format</a></p>
-    <p>Choose Start classification to see topic tags or an Unclassified result as the local model checks each record. The encrypted vault stores the classification history and the conversations you associate with projects. Choose the conversations in Projects. <a href="https://github.com/xvautier/bymyself-ai/blob/84698495f2a4115c5f4797b2d2dfc997796d3612/Sources/BYMYSELFApp/LocalInferenceViews.swift">Classification</a> · <a href="https://github.com/xvautier/bymyself-ai/blob/84698495f2a4115c5f4797b2d2dfc997796d3612/Sources/BYMYSELFApp/ProjectViews.swift">Project evidence</a></p>
-
-    <h2>Your experience and permission to share</h2>
-    <p>Your judgment has value, including the skills you develop on a contract. You can preserve a lesson in your own words and credit the people who contributed. Permission to read a company transcript, keep a personal copy, disclose it to someone else, and sell it are separate decisions. Before importing or exporting, check the terms that apply and the privacy of clients, colleagues and other people mentioned.</p>
-    <p>In 0.7.1, review the exact listing and records and confirm permission before exporting. The default file, <code>share.bymyself.json</code>, encrypts the approved material with a separate recipient passphrase. You deliver the file and passphrase yourself. The app creates no public listing and makes no payment or delivery arrangements. <a href="https://github.com/xvautier/bymyself-ai/blob/84698495f2a4115c5f4797b2d2dfc997796d3612/Sources/BYMYSELFCore/ShareDraft.swift">Recipient package format</a></p>
-    <p>Optional de-identification gives repeated identifiers consistent aliases. The correspondence table linking aliases to originals stays in your encrypted owner vault and is excluded from the recipient package. Review what remains recognizable from the text, including uncommon details, credentials, writing style and combinations of facts. <a href="https://github.com/xvautier/bymyself-ai/blob/84698495f2a4115c5f4797b2d2dfc997796d3612/Sources/BYMYSELFCore/ShareTextFilter.swift">Assisted redaction</a> · <a href="https://github.com/xvautier/bymyself-ai/blob/84698495f2a4115c5f4797b2d2dfc997796d3612/portable/core.js">Portable implementation</a></p>
-    <p>Advanced plaintext export writes readable JSON after an additional confirmation. Earlier releases exported readable <code>listing.json</code> and <code>data.json</code>. Anyone with access to those files or their backups can read them. Keep an encrypted backup of your current vault before downgrading. Older apps can discard the private correspondence tables when saving. <a href="https://github.com/xvautier/bymyself-ai/blob/84698495f2a4115c5f4797b2d2dfc997796d3612/docs/releases/0.7.1.json">Migration and rollback</a></p>
-
-    <h2>Removing your copies</h2>
-    <p>On macOS, use Show Vault Folder, quit the app, then remove the vault and any local share drafts you want to discard. In the browser and desktop editions, remove each saved vault or export from the destination you chose. Check your Trash, Downloads, sync services, version history and backups separately. Recipients control the copies you have already given them. Original source conversations remain with their respective tools.</p>
-
-    <h2>Checking a release</h2>
-    <p>Open the review for your platform to see its source revision and download checksum. The build record describes the checks run on each edition. GitHub’s immutable release attestation ties the files to a tag, and a code signature identifies the publisher. These checks still require trust in the maintainer and build environment. <a href="/#updates">Release reviews</a> · <a href="https://github.com/xvautier/bymyself-ai/releases/download/v0.7.1/build-record.json">0.7.1 build record</a></p>
-    <p>If you find a privacy or security problem, include your platform, release and a synthetic example in a <a href="https://github.com/xvautier/bymyself-ai/security/advisories/new">private report to the maintainer</a>.</p>
-  </main>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<svg aria-hidden="true" width="0" height="0" class="symbols" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+  <symbol id="up" viewBox="0 0 24 24"><path d="M5 19 19 5H6m13 0v13"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12L7 10m5 5 5-5M4 15v5h16v-5"/></symbol>
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM2 10h20"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="11" rx="2.5"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></symbol>
+</svg>
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="/" data-file="index.html" aria-label="bymyself.ai home"><img src="icon.png" width="34" height="34" alt="">bymyself.ai</a>
+    <nav aria-label="Main">
+      <a href="/#project-briefs" data-file="index.html#project-briefs">Try the preview</a>
+      <a href="/trust" aria-current="page" data-file="trust.html">Privacy</a>
+      <a class="gh" href="https://github.com/xvautier/bymyself-ai/tree/v0.8.1">GitHub <svg aria-hidden="true" class="ico"><use href="#up"/></svg></a>
+    </nav>
+    <a class="button small" href="/#downloads" data-file="index.html#downloads">Download beta <svg aria-hidden="true" class="ico"><use href="#down"/></svg></a>
+  </div>
+</header>
+<main id="main" class="wrap guide">
+  <div class="eyebrow"><svg aria-hidden="true" class="ico"><use href="#lock"/></svg> Privacy guide</div>
+  <h1>Your work stays<br> <em>on your device.</em></h1>
+  <p>The vault works offline. You choose the conversations and files to import. Search, classification, project briefs and optional language model inference run on your computer.</p>
+  <h2>What the vault can read</h2>
+  <p>Desktop Vault can identify local histories in supported tools’ standard folders. Review the paths before importing. A broad folder selection can include private transcripts or documents you didn’t intend to add. The app scans connected sources when you ask it to refresh.</p>
+  <p>Your records, preferences and project choices are encrypted in an <code>index.html</code> file with a built-in reader. On Mac, choose <strong>Show Vault Folder</strong> to locate it. In the browser and on Linux, choose <strong>Save encrypted vault</strong> and keep that file in a private folder outside cloud sync.</p>
+  <p>Choose a strong passphrase, keep it somewhere safe and back up the encrypted file. There’s no passphrase reset. Anyone with access to an unlocked screen, a plaintext export or the original files may still read their contents.</p>
+  <h2 id="project-privacy">Inside a project</h2>
+  <p>In the 0.8.1 beta, choose which conversations to include in a project. A numbered source opens the original message and highlights the supporting passage. Rebuilding a brief can reuse an index of unchanged messages inside the encrypted vault.</p>
+  <p>Cross-project discovery starts with eligible projects selected. Review the list before choosing <strong>Analyze</strong>. A first-person description of work may indicate experience. Open the original passage to check what the author actually did.</p>
+  <p>The optional narrative in 0.8.1 uses a model file you select separately. Each generated paragraph links to its source group. Check the original text before acting on a draft. Closing the brief or locking the vault clears the draft.</p>
+  <section id="continuity-privacy" class="preview-privacy" aria-labelledby="continuity-title">
+    <div class="eyebrow">Project continuity · preview</div>
+    <h2 id="continuity-title">What a handoff includes</h2>
+    <p>In the upcoming workflow, review a project suggestion before including the conversation. Check which project you’re asking about and use the citations to verify what changed. A suggested next step can still be an open question.</p>
+    <p>Choose the material for your handoff, inspect the final text and approve it before copying. If the draft changes, review it again. Look for sensitive names, credentials or private details even after filtering.</p>
+    <p>Copying puts text on your system clipboard. Other apps, clipboard managers and synced devices may have access. If you paste into another assistant, its own data handling terms apply. The vault never sends the handoff for you.</p>
+    <a class="more" href="/#project-briefs" data-file="index.html#project-briefs">Try the fictional example <svg aria-hidden="true" class="ico"><use href="#arrow"/></svg></a>
+  </section>
+  <h2>Which controls apply?</h2>
+  <h3>Native macOS</h3>
+  <p>The signed vault runs in the macOS App Sandbox without incoming or outgoing network entitlements. It can read supported history locations and files you authorize. Press <strong>Shift–Command–P</strong> to cover your vault before sharing your screen.</p>
+  <h3>Linux desktop</h3>
+  <p>The <code>./bymyself</code> launcher applies a kernel filter before the app starts. It blocks IPv4 and IPv6 sockets, including loopback. Local desktop communication uses Unix sockets. If the launcher fails its checks, keep the vault closed.</p>
+  <h3>Portable edition and saved HTML</h3>
+  <p>Open the extracted HTML file directly from your computer. Your browser controls file access, downloads and extensions. Use a trusted browser profile. For additional isolation, disconnect before unlocking. Windows users can use this edition.</p>
+  <h3>Self-hosted Server</h3>
+  <p>The separate Server edition stores contexts in a local SQLite database. It uses a local HTTP service and can be made available remotely through a proxy you configure. Its storage and permissions differ from the encrypted vault. Review the <a href="https://github.com/xvautier/bymyself-ai/blob/server-v0.1.0/server/README.md">Server guide</a> before collecting or publishing entries.</p>
+  <h2>Sharing and updates</h2>
+  <p>Review each field before exporting a share. Aliases can miss identifying details. Plaintext files are readable by anyone with access. Older copies, exports and backups remain wherever you saved them.</p>
+  <p>The current vault has no automatic update check. Visiting this site and following GitHub links makes normal web requests. The homepage demo uses only fictional records. It cannot see your vault and keeps your demo choices in the current page.</p>
+  <p>Review the <a href="https://github.com/xvautier/bymyself-ai/blob/v0.8.1/docs/threat-model.md">threat model</a> and the <a href="https://github.com/xvautier/bymyself-ai/releases/tag/v0.8.1">release checks</a> for the scope of testing. The project has no independent offline certification.</p>
+  <h2 id="support">Get help safely</h2>
+  <p>Try the same steps with <strong>Explore sample dataset</strong> in the app. Include your edition, version, operating system and what you expected to happen. If you need a screenshot, use fictional data and check every visible detail first.</p>
+  <p>Keep vault files, private chats, passphrases, credentials and personal file paths out of every report. The links below open GitHub in your browser. Nothing from your vault is attached.</p>
+  <h3>Security or privacy concerns</h3>
+  <p><a href="https://github.com/xvautier/bymyself-ai/security/advisories/new">Send a private vulnerability report</a> to the maintainer. Keep those details out of public issues.</p>
+  <h3>Questions or bugs</h3>
+  <p>Ask a question in <a href="https://github.com/xvautier/bymyself-ai/discussions">Discussions</a> or <a href="https://github.com/xvautier/bymyself-ai/issues">report a bug in Issues</a>. Anyone can read these public posts.</p>
+  <a class="button" href="/#downloads" data-file="index.html#downloads">Choose a download <svg aria-hidden="true" class="ico"><use href="#arrow"/></svg></a>
+</main>
+<footer>
+  <div class="wrap foot">
+    <a class="brand" href="/" data-file="index.html"><img src="icon.png" width="29" height="29" alt="">bymyself.ai</a>
+    <nav aria-label="Footer">
+      <a href="/trust" data-file="trust.html">Privacy</a>
+      <a href="https://github.com/xvautier/bymyself-ai/releases">Releases</a>
+      <a href="#support">Get help</a>
+    </nav>
+    <span>Free and open source · MIT</span>
+  </div>
+</footer>
 </body>
 </html>

@@ -1,8 +1,8 @@
 "use strict";
 
 const byId = id => document.getElementById(id);
-const views = ["entries", "sources", "sharing"];
-const state = { user: null, csrf: null, contexts: [], context: null, view: "entries", next: null };
+const views = ["home", "entries", "sources", "sharing"];
+const state = { user: null, csrf: null, contexts: [], context: null, view: "home", next: null };
 let pageVersion = 0;
 let panelVersion = 0;
 let authVersion = 0;
@@ -51,6 +51,85 @@ const remove = path => api(path, {method: "DELETE"});
 const contextPath = id => "contexts/" + encodeURIComponent(id);
 const contextHash = id => "#context=" + encodeURIComponent(id);
 const selectedId = () => new URLSearchParams(location.hash.slice(1)).get("context");
+
+// Only authorized, already-delivered entries reach the continuity engine.
+// Never copy credentials, grants, origin URLs, or other context objects into it.
+let homeData = null;
+const showable = () => !document.hidden && state.context && state.context.id === selectedId();
+const home = ContinuityView(byId("context-home"), {
+  server: true,
+  get: () => state.view === "home" && showable() ? homeData : null,
+  temporary: () => true,
+  busy: () => false,
+  commit: async (previous, next) => {
+    if (!showable() || state.view !== "home" || previous !== homeData || previous.records !== next.records) {
+      throw new Error("The context has changed. Return to Home and review it again.");
+    }
+    homeData = next;
+  }
+});
+
+function clearHome() {
+  home.clear();
+  homeData = null;
+  byId("home-count").textContent = "";
+  byId("home-more").hidden = true;
+}
+
+function discardContext() {
+  clearHome();
+  state.context = null;
+  state.next = null;
+  byId("workspace").hidden = true;
+  byId("export").removeAttribute("href");
+  byId("entry-list").replaceChildren();
+  byId("load-more").hidden = true;
+  for (const id of ["context-name", "context-description", "context-level", "context-role", "context-visibility",
+                    "entries-title", "source-list", "grant-list", "grant-person", "public-summary", "sharing-summary"]) {
+    byId(id).replaceChildren();
+  }
+  document.title = "bymyself.ai · Server";
+}
+
+function homeRecord(entry) {
+  const id = state.context.id + "-" + entry.id;
+  const timestamp = Date.parse(entry.created_at);
+  // Each entry is a separate conversation. A name or article title cannot
+  // impersonate the current user or merge unrelated notes with identical titles.
+  const manual = entry.source_kind === "manual";
+  const sourceName = entry.source || "Manual entry";
+  const title = entry.title?.replace(/[\\/]/g, " ").trim() || "Entry " + entry.id;
+  return {
+    id, sourceID: id, sourceName, relativePath: title, text: entry.text,
+    role: manual && entry.authored === 1 ? "user" : "transcript",
+    timestamp: Number.isFinite(timestamp) ? timestamp : null,
+    projectHint: manual ? "" : sourceName,
+  };
+}
+
+function renderCoverage() {
+  const n = homeData.records.length;
+  const total = state.context.entry_count;
+  const older = state.next != null;
+  byId("home-count").textContent = n.toLocaleString() + " of " + total.toLocaleString() +
+    (total === 1 ? " entry loaded" : " entries loaded") +
+    (older ? " · Older entries excluded" : total !== n ? " · Refresh for newer entries" : "");
+  byId("home-more").hidden = !older;
+}
+
+function pauseHome() {
+  // Do not retain questions, drafts, suggestions, citations or temporary
+  // projects behind another tab. Do not reset unrelated entry or token forms.
+  if (state.context && state.view !== "home") {
+    clearHome();
+    return;
+  }
+  ++pageVersion;
+  ++panelVersion;
+  discardContext();
+  welcome("Home paused", "Reopen this context to check access and load entries again.",
+    "Reopen context", loadPage);
+}
 
 function showDialog(id) {
   const dialog = byId(id);
@@ -118,23 +197,19 @@ function showCredential(title, message, token) {
 }
 
 function clearPrivateState() {
+  discardContext();
   ++pageVersion;
   ++panelVersion;
   ++authVersion;
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
   for (const form of document.forms) form.reset();
-  for (const id of ["context-name", "context-description", "context-level", "context-role", "session-name",
-    "secret-title", "secret-message", "confirm-title", "confirm-message", "context-list", "entry-list",
-    "source-list", "grant-list", "people-list", "grant-person"]) byId(id).replaceChildren();
+  for (const id of ["secret-title", "secret-message", "confirm-title", "confirm-message",
+    "context-list", "people-list", "delete-name"]) byId(id).replaceChildren();
   byId("new-token").value = "";
-  byId("workspace").hidden = true;
-  state.context = null;
   state.contexts = [];
   state.user = null;
   state.csrf = null;
-  state.next = null;
-  state.view = "entries";
-  document.title = "bymyself.ai · Server";
+  state.view = "home";
   renderAccount();
 }
 
@@ -198,16 +273,28 @@ function appendEntries(entries, next) {
   byId("entries-empty").hidden = list.children.length > 0;
   byId("entries-empty").textContent = state.context.role === "reader" ? "No entries have been shared here yet." : "This context has no entries yet.";
   state.next = next;
+  // Pages arrive newest first. Replace the immutable array to refresh
+  // membership indexes and re-bind citations to the new snapshot.
+  homeData = { ...homeData, records: entries.map(homeRecord).reverse().concat(homeData.records) };
+  renderCoverage();
   byId("load-more").hidden = next == null;
 }
 
 async function loadPage() {
+  if (document.hidden) { pauseHome(); return; }
   const version = ++pageVersion;
   ++panelVersion;
+  const prior = state.context;
+  const same = prior && prior.id === selectedId();
+  const viewer = state.user?.id;
+  const local = same && homeData ? {
+    projects: homeData.projects, projectEvidenceOverrides: homeData.projectEvidenceOverrides, continuity: homeData.continuity,
+  } : null;
+  discardContext();
   byId("retry").hidden = true;
   try {
     const [me, {contexts}] = await Promise.all([api("me"), api("contexts")]);
-    if (pageVersion !== version) return;
+    if (pageVersion !== version || document.hidden) return;
     if (state.user && me.user?.id !== state.user.id) {
       clearPrivateState();
       return loadPage();
@@ -230,13 +317,21 @@ async function loadPage() {
       return;
     }
     const detail = await api(contextPath(id));
-    if (pageVersion !== version) return;
-    const changed = state.context?.id !== id;
+    if (pageVersion !== version || document.hidden) return;
+    if (detail.context.id !== id || selectedId() !== id) return;
+    // A second tab could have changed the cookie between the two requests.
+    if (detail.viewer_id !== (me.user?.id ?? null)) {
+      clearPrivateState();
+      welcome("Sign-in changed", "Reopen this context to confirm access.", "Check access", loadPage);
+      return;
+    }
+    const changed = !same || viewer !== me.user?.id || prior.role !== detail.context.role || prior.published !== detail.context.published;
     if (changed) {
       clearPersonalForms();
-      state.view = "entries";
+      state.view = "home";
     }
     state.context = detail.context;
+    homeData = { records: [], projects: [], ...(!changed && local ? local : {}) };
     byId("workspace").hidden = false;
     byId("welcome").hidden = true;
     byId("context-name").textContent = state.context.name;
@@ -247,16 +342,15 @@ async function loadPage() {
     byId("context-role").textContent = state.user ? "Your access · " + label(state.context.role) : "Public reader";
     byId("export").href = "/api/" + contextPath(id) + "/export";
     const owner = state.context.role === "owner";
-    byId("section-nav").hidden = !owner;
     byId("entries-title").textContent = state.context.entry_count + (state.context.entry_count === 1 ? " entry" : " entries");
     byId("entry-compose").hidden = !["owner", "contributor"].includes(state.context.role);
-    for (const tab of document.querySelectorAll("[data-view]")) tab.hidden = !owner && tab.dataset.view !== "entries";
+    for (const tab of document.querySelectorAll("[data-view]")) tab.hidden = !owner && !["home","entries"].includes(tab.dataset.view);
     byId("entry-list").replaceChildren();
     appendEntries(detail.entries, detail.next_before);
-    await showView(owner ? state.view : "entries");
+    await showView(state.view);
   } catch (error) {
-    if (pageVersion !== version) return;
-    state.context = null;
+    if (pageVersion !== version || document.hidden) return;
+    discardContext();
     const restricted = [401,403,404].includes(error.status);
     welcome(restricted ? "Context unavailable" : "Server unavailable", restricted ? "Check the link and sign in with an account that has access." : error.message,
       restricted && !state.user ? "Sign in" : "", () => showDialog("login-dialog"));
@@ -274,11 +368,15 @@ function clearPersonalForms() {
 async function showView(view) {
   const version = ++panelVersion;
   const ctx = state.context;
-  if (!ctx) return;
+  if (!showable() || !views.includes(view)) return;
+  if (ctx.role !== "owner" && !["home","entries"].includes(view)) return;
+  if (view !== "home") home.clear();
   state.view = view;
+  if (view === "home" && !homeData) return loadPage();
   for (const name of views) byId(name + "-panel").hidden = name !== view;
   for (const tab of document.querySelectorAll("[data-view]")) tab.setAttribute("aria-pressed", String(tab.dataset.view === view));
-  if (view === "entries" || ctx.role !== "owner") return;
+  if (view === "home") return home.open();
+  if (view === "entries") return;
   const base = contextPath(ctx.id);
   try {
     if (view === "sources") {
@@ -447,7 +545,9 @@ for (const tab of document.querySelectorAll("[data-view]")) tab.addEventListener
   notify();
   void showView(tab.dataset.view);
 });
-byId("refresh").addEventListener("click", event => void action(event.currentTarget, loadPage));
+for (const id of ["refresh", "home-refresh"]) {
+  byId(id).addEventListener("click", event => void action(event.currentTarget, loadPage));
+}
 byId("copy-link").addEventListener("click", event => void action(event.currentTarget, async () => {
   const link = location.origin + "/" + contextHash(state.context.id);
   try {
@@ -478,6 +578,9 @@ onForm("login-form", async (data, form) => {
   await loadPage();
 });
 byId("logout-button").addEventListener("click", event => void action(event.currentTarget, async () => {
+  ++pageVersion;
+  ++panelVersion;
+  discardContext();
   await create("logout", {});
   clearPrivateState();
   history.replaceState(null, "", "/");
@@ -560,11 +663,46 @@ byId("publish-button").addEventListener("click", event => void action(event.curr
   await loadPage();
   notify(published ? "Public access is on." : "Public access ended.");
 }));
-byId("load-more").addEventListener("click", event => void action(event.currentTarget, async () => {
+async function moreEntries() {
+  if (!showable() || state.next == null) return;
+  if (!homeData) {
+    const prior = state.context.id;
+    await loadPage();
+    if (!showable() || prior !== state.context.id || !homeData || state.next == null) return;
+  }
   const version = pageVersion;
-  const {entries, next_before} = await api(contextPath(state.context.id) + "?before=" + encodeURIComponent(state.next));
-  if (version === pageVersion) appendEntries(entries, next_before);
-}));
+  const ctx = state.context;
+  const before = state.next;
+  let detail;
+  try {
+    detail = await api(contextPath(ctx.id) + "?before=" + encodeURIComponent(before));
+  } catch (error) {
+    if (version !== pageVersion) return;
+    if ([401,403,404].includes(error.status)) {
+      ++pageVersion;
+      discardContext();
+      welcome("Context unavailable", "Check that you still have permission to open this context.",
+        "Check access", loadPage);
+    }
+    throw error;
+  }
+  if (version !== pageVersion || ctx !== state.context || state.next !== before || !homeData || !showable()) return;
+  if (detail.context.id !== ctx.id || detail.viewer_id !== (state.user?.id ?? null) ||
+      detail.context.role !== ctx.role || detail.context.published !== ctx.published) {
+    discardContext();
+    await loadPage();
+    return;
+  }
+  state.context = detail.context;
+  byId("entries-title").textContent = state.context.entry_count + (state.context.entry_count === 1 ? " entry" : " entries");
+  appendEntries(detail.entries, detail.next_before);
+  if (state.view === "home") await home.open();
+}
+for (const id of ["home-more", "load-more"]) {
+  byId(id).addEventListener("click", event => void action(event.currentTarget, moreEntries));
+}
+
+document.addEventListener("visibilitychange", () => { if (document.hidden) pauseHome(); });
 
 window.addEventListener("hashchange", () => {
   notify();

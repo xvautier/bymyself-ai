@@ -233,10 +233,27 @@ PRE_INSTALLER_PUBLIC_SOURCE = RELEASE_081_PUBLIC_SOURCE | {
     "scripts/release-evidence",
     "scripts/test_release_evidence.py",
 }
-PUBLIC_SOURCE = PRE_INSTALLER_PUBLIC_SOURCE | {
+PRE_CONTINUITY_PUBLIC_SOURCE = PRE_INSTALLER_PUBLIC_SOURCE | {
     "Sources/BYMYSELFApp/ModelInstallation.swift",
     "Sources/BYMYSELFCore/OfflineModelStore.swift",
     "Tests/BYMYSELFCoreTests/OfflineModelStoreTests.swift",
+}
+PUBLIC_SOURCE = PRE_CONTINUITY_PUBLIC_SOURCE | {
+    "Sources/BYMYSELFApp/ContinuityHome.swift",
+    "Sources/BYMYSELFApp/ContinuityReview.swift",
+    "Sources/BYMYSELFCore/Continuity.swift",
+    "Sources/BYMYSELFCore/Resources/ContinuityEngine.js",
+    "Sources/BYMYSELFCore/Resources/Continuity.js",
+    "Sources/BYMYSELFCore/Resources/ContinuityView.js",
+    "Sources/BYMYSELFCore/Resources/Continuity.css",
+    "Tests/BYMYSELFCoreTests/ContinuityTests.swift",
+    "portable/continuity.test.mjs",
+    "portable/verify-continuity.cjs",
+    "portable/verify-interchange.cjs",
+    "desktop/verify-renderer.cjs",
+    "scripts/verify-continuity-site.cjs",
+    "scripts/verify-vault-downloads",
+    "scripts/test_vault_downloads.py",
 }
 
 
@@ -277,7 +294,7 @@ def verify_source(blob, *, allow_legacy=False):
     if allow_legacy:
         for layout in (
             PRE_UPDATE_PUBLIC_SOURCE, RELEASE_040_PUBLIC_SOURCE, RELEASE_050_PUBLIC_SOURCE, RELEASE_060_PUBLIC_SOURCE,
-            RELEASE_070_PUBLIC_SOURCE, PRE_BRIEF_PUBLIC_SOURCE, PRE_NARRATIVE_PUBLIC_SOURCE, PRE_DISCOVERY_PUBLIC_SOURCE, PRE_081_PUBLIC_SOURCE, RELEASE_081_PUBLIC_SOURCE, PRE_INSTALLER_PUBLIC_SOURCE,
+            RELEASE_070_PUBLIC_SOURCE, PRE_BRIEF_PUBLIC_SOURCE, PRE_NARRATIVE_PUBLIC_SOURCE, PRE_DISCOVERY_PUBLIC_SOURCE, PRE_081_PUBLIC_SOURCE, RELEASE_081_PUBLIC_SOURCE, PRE_INSTALLER_PUBLIC_SOURCE, PRE_CONTINUITY_PUBLIC_SOURCE,
             RELEASE_040_PUBLIC_SOURCE | {"site/trust.html", "SECURITY.md"},
         ):
             if files == {f"{SOURCE_ROOT}/{name}" for name in layout}:

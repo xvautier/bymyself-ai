@@ -40,6 +40,7 @@ final class BYMYSELFDelegate: NSObject, NSApplicationDelegate {
 
 private struct DatasetWindow: View {
     private enum Tab: String, CaseIterable {
+        case home = "Home"
         case dataset = "Dataset"
         case classification = "Classification"
         case projects = "Projects"
@@ -52,7 +53,9 @@ private struct DatasetWindow: View {
     @State private var screenshotInterval: ClosedRange<Date>?
     @State private var active = NSApp.isActive
     @State private var mirrored = displayIsMirrored()
-    @State private var selectedTab: Tab = .dataset
+    @State private var selectedTab: Tab = .home
+    @State private var requestedBrief: UUID?
+    @State private var homeImport = false
     @State private var showShareDraft = false
     @State private var selectedSource: UUID?
     @State private var selectedRecord: String?
@@ -137,7 +140,9 @@ private struct DatasetWindow: View {
                 showingActivity = false
                 preferLLM = false
                 activitySelection = nil
-                selectedTab = .dataset
+                selectedTab = .home
+                requestedBrief = nil
+                homeImport = false
                 showShareDraft = false
                 selectedSource = nil
                 selectedRecord = nil
@@ -223,53 +228,82 @@ private struct DatasetWindow: View {
         .padding(.horizontal, 24)
     }
 
+    private func home(_ contents: VaultContents) -> ContinuityHome {
+        let persist: ContinuityWriter = { edit, revision, completion in
+            model.saveContinuity(edit, revision: revision, completion: completion)
+        }
+        let refresh: (() -> Void)? = contents.sources.isEmpty ? nil : { model.refreshConnectedSources() }
+        let stop: (() -> Void)? = model.canStopImport ? { model.stopImport() } : nil
+        return ContinuityHome(
+            session: model.continuity, contents: contents, busy: model.busy,
+            status: model.failure ?? model.status, failed: model.failure != nil,
+            save: persist,
+            openBrief: { projectID in
+                selectedProject = projectID
+                requestedBrief = projectID
+                selectedTab = .projects
+            },
+            openRecords: { selectedTab = .dataset },
+            openProjects: { selectedTab = .projects },
+            reviewSources: { homeImport = true },
+            importFolder: { model.fullImport() },
+            refresh: refresh,
+            stopImport: stop,
+            protectHandoff: { endScreenshots() }
+        )
+    }
+
+    private var tabs: some View {
+        HStack(spacing: 4) {
+            ForEach(Tab.allCases, id: \.self) { tab in
+                Button { showingActivity = false; selectedTab = tab } label: {
+                    Text(tab.rawValue)
+                        .font(WorkbenchTheme.mono(14, bold: true))
+                        .foregroundStyle(!showingActivity && selectedTab == tab ? WorkbenchTheme.ink : WorkbenchTheme.blue)
+                        .padding(.horizontal, 15)
+                        .padding(.vertical, 10)
+                        .background(!showingActivity && selectedTab == tab ? WorkbenchTheme.panel : Color.clear)
+                        .overlay {
+                            if !showingActivity && selectedTab == tab { Rectangle().strokeBorder(WorkbenchTheme.edge) }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(!showingActivity && selectedTab == tab ? .isSelected : [])
+            }
+            Spacer(minLength: 0)
+            ModelActivityButton(log: model.activity, classifying: model.localInferenceProgress != nil,
+                                showing: $showingActivity)
+                .padding(.bottom, 5)
+        }
+        .onChange(of: showingActivity) { _, visible in if !visible { preferLLM = false } }
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(WorkbenchTheme.edge).frame(height: 1)
+        }
+    }
+
     private func workspace(_ contents: VaultContents) -> some View {
         VStack(spacing: 12) {
-            HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Your personal dataset").font(WorkbenchTheme.mono(29, bold: true))
-                        .accessibilityAddTraits(.isHeader)
+            if selectedTab == .dataset && !showingActivity {
+                HStack {
                     Text("\(contents.records.count.formatted()) \(contents.records.count == 1 ? "interaction" : "interactions")")
-                        .font(.callout)
+                        .font(WorkbenchTheme.mono(14, bold: true))
                         .foregroundStyle(WorkbenchTheme.muted)
-                }
-                Spacer()
-                Button("Prepare to Share…", systemImage: "square.and.arrow.up") {
-                    endScreenshots()
-                    showShareDraft = true
-                }
-                .buttonStyle(WorkbenchButtonStyle())
-                .disabled(model.busy)
-                .help("Review and save a local sharing draft")
-            }
-            HStack(spacing: 4) {
-                ForEach(Tab.allCases, id: \.self) { tab in
-                    Button { showingActivity = false; selectedTab = tab } label: {
-                        Text(tab.rawValue)
-                            .font(WorkbenchTheme.mono(14, bold: true))
-                            .foregroundStyle(!showingActivity && selectedTab == tab ? WorkbenchTheme.ink : WorkbenchTheme.blue)
-                            .padding(.horizontal, 15)
-                            .padding(.vertical, 10)
-                            .background(!showingActivity && selectedTab == tab ? WorkbenchTheme.panel : Color.clear)
-                            .overlay {
-                                if !showingActivity && selectedTab == tab { Rectangle().strokeBorder(WorkbenchTheme.edge) }
-                            }
-                            .contentShape(Rectangle())
+                    Spacer()
+                    Button("Prepare to Share…", systemImage: "square.and.arrow.up") {
+                        endScreenshots()
+                        showShareDraft = true
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(!showingActivity && selectedTab == tab ? .isSelected : [])
+                    .buttonStyle(WorkbenchButtonStyle())
+                    .disabled(model.busy)
+                    .help("Review and save a local sharing draft")
                 }
-                Spacer(minLength: 0)
-                ModelActivityButton(log: model.activity, classifying: model.localInferenceProgress != nil,
-                                    showing: $showingActivity)
-                    .padding(.bottom, 5)
             }
-            .onChange(of: showingActivity) { _, visible in if !visible { preferLLM = false } }
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(WorkbenchTheme.edge).frame(height: 1)
-            }
+            tabs
             Group {
                 switch selectedTab {
+                case .home:
+                    home(contents)
                 case .dataset:
                     LibraryView(model: model, contents: contents, selectedSource: $selectedSource,
                                 selectedRecord: $selectedRecord, search: $datasetSearch, endScreenshots: endScreenshots)
@@ -279,7 +313,8 @@ private struct DatasetWindow: View {
                         showingActivity = true
                     }
                 case .projects:
-                    ProjectsTab(model: model, contents: contents, selectedProjectID: $selectedProject)
+                    ProjectsTab(model: model, contents: contents, selectedProjectID: $selectedProject,
+                                requestedBrief: $requestedBrief)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -302,6 +337,11 @@ private struct DatasetWindow: View {
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 20)
+        .onChange(of: model.sourceSuggestions, initial: true) {
+            guard selectedTab == .home, !showingActivity, contents.records.isEmpty else { return }
+            if model.shouldOfferStartupSources(in: contents) { homeImport = true }
+        }
+        .sheet(isPresented: $homeImport) { SourceReviewPicker(model: model) }
         .sheet(isPresented: $showShareDraft) {
             ShareDraftView(model: model, records: contents.records)
         }

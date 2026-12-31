@@ -1,5 +1,29 @@
 # Build, verify, and distribute bymyself.ai
 
+## Verify continuity before packaging
+
+Use a clean checkout, a local copy of the approved model, Node with Playwright and Chromium installed, and a Mac with Swift and Python. The tests use fictional examples, encrypted temporary files and an isolated browser. Keep the machine offline. Use a fresh private temporary directory and set `BYMYSELF_TEST_CHROMIUM` if Chromium is outside the Playwright cache.
+
+```sh
+set -eu
+: "${BYMYSELF_TEST_NARRATIVE_MODEL:?Set the absolute path to the approved local Qwen GGUF file}"
+export BYMYSELF_TEST_NARRATIVE_MODEL
+work=$(mktemp -d)
+swift test --disable-sandbox --no-parallel
+node --test portable/*.test.mjs desktop/*.test.cjs
+python3 -I -B portable/build.py --output "$work/portable.html"
+python3 -I -B portable/build.py --desktop --output "$work/desktop.html"
+node portable/verify-continuity.cjs "$work/portable.html" "$work/desktop.html"
+node portable/verify-projects.cjs "$work/portable.html" "$work/desktop.html"
+node desktop/verify-renderer.cjs "$work/desktop.html"
+python3 -I -B server/build.py --output "$work/server.pyz"
+python3 -I -B server/verify.py "$work/server.pyz" --ui
+python3 -I -B scripts/test_vault_downloads.py
+node scripts/verify-continuity-site.cjs
+```
+
+Stop if the encrypted interchange test skips, a real-model run fails, an edition attempts an external request, a stale citation opens, unapproved text reaches the clipboard or locking leaves readable content. Test the signed Mac executable with `--verify-project-phases` and the absolute local weights path. A model-included preview can use its bundled pack directly. Require the continuity check and all five project checks. For public distribution, retain the separate native target checks, notarization and release evidence requirements below.
+
 ## Verify a development build
 
 ```sh

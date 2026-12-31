@@ -466,9 +466,18 @@ const vaultCore = (() => {
     } else {
       throw new Error("The chosen format does not support this file extension.");
     }
+    let projectHint;
     const messages = [];
     const equivalent = new Map();
     lines.forEach((row, index) => {
+      if (!projectHint) {
+        const cwd = row?.cwd ?? row?.payload?.cwd ?? row?.context?.cwd;
+        if (typeof cwd === "string" && cwd.length <= 4096) {
+          const parts = cwd.split(/[\\/]/).filter(Boolean), leaf=parts.at(-1);
+          if (leaf && leaf.length <= 80 && !/^(?:[.]|(?:users|home|tmp|desktop|documents|downloads|projects|dev)$)/i.test(leaf)
+              && !/[\u0000-\u001f]/.test(leaf) && !(parts.length===2 && /^(users|home)$/i.test(parts[0]))) projectHint=leaf;
+        }
+      }
       const parsed = parseMessage(row, gemini ? "geminiCLI" : automatic ? detectKind(row) : kind, index);
       if (!parsed) return;
       if (parsed.format) {
@@ -484,7 +493,7 @@ const vaultCore = (() => {
       }
       messages.push(parsed);
     });
-    return { messages, invalid };
+    return { messages, invalid, ...(projectHint ? { projectHint } : {}) };
   }
 
   async function recordID(kind, relativePath, message) {

@@ -394,9 +394,12 @@ def add_manual(db, user, context, data):
 FIELDS = "id,title,text,source,source_kind,origin,external_id,created_at"
 
 
-def page(db, context_id, before):
-    sql = "SELECT " + FIELDS + " FROM entries WHERE context_id=? AND (? IS NULL OR id<?) ORDER BY id DESC LIMIT ?"
-    rows = [dict(r) for r in db.execute(sql, (context_id, before, before, ENTRY_PAGE + 1))]
+def page(db, context_id, before, user=None):
+    # A matching display name is not proof of authorship. Only the signed-in
+    # writer's own manual entries can be treated as their decisions in Home.
+    sql = ("SELECT " + FIELDS + ", (actor_id=? AND source_kind='manual') IS TRUE AS authored "
+           "FROM entries WHERE context_id=? AND (? IS NULL OR id<?) ORDER BY id DESC LIMIT ?")
+    rows = [dict(r) for r in db.execute(sql, (user["id"] if user else None, context_id, before, before, ENTRY_PAGE + 1))]
     return {"entries": rows[:ENTRY_PAGE], "next_before": rows[ENTRY_PAGE - 1]["id"] if len(rows) > ENTRY_PAGE else None}
 
 

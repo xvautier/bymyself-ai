@@ -6,7 +6,7 @@ import Foundation
 @MainActor
 enum OfflineProjectCheck {
     private enum Failure: Error {
-        case membership, citations, timeline, encryptedIndex, updates, narrative, discovery, activity, installation
+        case membership, citations, timeline, encryptedIndex, updates, narrative, discovery, activity, installation, continuity
     }
 
     static func run(_ arguments: ArraySlice<String>) -> Int32 {
@@ -131,6 +131,7 @@ enum OfflineProjectCheck {
         try checkNarrative(model, in: folder, project: project, data: example)
         try checkDiscovery()
         try checkActivity()
+        try checkContinuity(in: folder)
         if let model { try checkQwen(model) }
     }
 
@@ -148,6 +149,51 @@ enum OfflineProjectCheck {
         guard money.cleaned, code.cleaned, money.tags == first.tags, code.tags == second.tags,
               money.inputTokens == first.inputTokens, code.inputTokens == second.inputTokens else { throw Failure.activity }
         print("PASS Qwen classification — distinct budget and software requests survived the same long review history.")
+    }
+
+    private static func checkContinuity(in folder: URL) throws {
+        var data = Continuity.sample(addingTo: VaultContents())
+        let home = try Continuity.home(in: data)
+        guard let orchard = home.projects.first, orchard.added == 1,
+              let addition = home.suggestions.first(where: { $0.projectID == orchard.id }),
+              let note = addition.conversations.first else { throw Failure.continuity }
+        let why = try Continuity.ask("Why did we move the release?", projectID: orchard.id, context: [], in: data)
+        guard let move = why.claims.first(where: { $0.text.contains("Monday") }),
+              let ref = move.sources.first,
+              let passage = Continuity.resolve(ref, projectID: orchard.id, in: data),
+              String(passage.record.text[passage.range]) == ref.quote else { throw Failure.continuity }
+        let past = try Continuity.ask("What was the previous plan?", projectID: orchard.id, context: why.context, in: data)
+        guard past.claims.contains(where: { $0.text.contains("Friday") }) else { throw Failure.continuity }
+        try Continuity.review(projectID: orchard.id, nextStep: "Check the older phone.", in: &data)
+        try Continuity.accept(addition, keys: [note.key], name: addition.name, in: &data)
+        var vault = Vault(folder: folder.appending(path: "continuity"))
+        let password = UUID().uuidString
+        _ = try vault.create(passphrase: password)
+        try vault.save(data)
+        vault.lock()
+        let restored = try vault.unlock(passphrase: password)
+        defer { vault.lock() }
+        let again = try Continuity.home(in: restored)
+        guard again.projects.first?.added == 2 else { throw Failure.continuity }
+        let draft = Continuity.handoff(projectName: orchard.name, claims: [move], nextStep: "Test the phone.")
+        var gate = HandoffApproval()
+        gate.edit(draft)
+        guard !gate.canCopy else { throw Failure.continuity }
+        gate.review(true)
+        guard gate.canCopy else { throw Failure.continuity }
+        gate.edit(draft + " Revision")
+        guard !gate.canCopy else { throw Failure.continuity }
+        gate.edit("password=secret123")
+        gate.review(true)
+        guard !gate.canCopy else { throw Failure.continuity }
+        gate.privateTerms = ["FictionalName"]
+        gate.edit("FictionalName will test the phone")
+        gate.review(true)
+        guard !gate.canCopy else { throw Failure.continuity }
+        gate.edit(draft)
+        gate.review(true)
+        guard gate.consume() == draft, !gate.canCopy else { throw Failure.continuity }
+        print("PASS continuity — suggestions, scoped follow-up, exact citation, encrypted checkpoint and reviewed handoff.")
     }
 
     private static func checkActivity() throws {

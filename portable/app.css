@@ -350,6 +350,13 @@ footer { text-align: center; padding: .65rem var(--gutter) 1.35rem; }
   .result-meta, .result-snippet { display: block; overflow-wrap: anywhere; }
   .result-snippet { color: var(--ink); font: .94rem/1.48 Tahoma, Verdana, sans-serif; }
   .overview { align-items: flex-start; flex-direction: column; }
+  .overview:has(#exit-sample:not([hidden])) { flex-direction: row; align-items: center; gap:.4rem; }
+  .overview #exit-sample { flex:none; }
+  .overview:has(#exit-sample:not([hidden])) h1 { font-size:1.34rem; }
+  .overview:has(#exit-sample:not([hidden])) #summary { font-size:.8rem; }
+  .workspace-tabs { margin:.5rem 0; }
+  .workspace-tabs button { font-size:.81rem; padding:.42rem .36rem; }
+  main { padding-top:.75rem; }
 }
 
 #share-exact, #share-reader-output, #share-map-history {

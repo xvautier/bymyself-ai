@@ -28,8 +28,7 @@ rollback_image=coompose-app:before-$release
 app=coompose-app-1
 edge=coompose-caddy-1
 candidate_port=13000
-site_assets=(index.html trust.html specs.html styles.css icon.png app.js releases.json
-    concept-one.webp concept-living.webp concept-service.webp
+site_assets=(index.html trust.html styles.css icon.png app.js releases.json
     source/BYMYSELF.ai-source.zip source/BYMYSELF.ai-source.zip.sha256)
 exec 9>/opt/coompose-releases/.personal-dataset.lock
 flock -n 9 || fail "Another Coompose site operation is active."
@@ -50,14 +49,20 @@ probe_site() (
         path=$file
         case "$file" in
             index.html) path= ;;
-            trust.html|specs.html) path=${file%.html} ;;
+            trust.html) path=${file%.html} ;;
         esac
         curl --noproxy '*' -fsS --max-time 10 "$@" "$base/$path" |
             cmp - "$release_dir/site/$file" || return 1
     done
     health=$(curl --noproxy '*' -fsS --max-time 10 "$@" "$base/health") || return 1
     [[ "$health" == ok ]] || return 1
-    for path in /library /api /mcp /feed.xml /Caddyfile.site /.env /themes.css /spatial.css /spatial.js; do
+    for path in /specs /specs/ /specs.html; do
+        redirect=$(curl --noproxy '*' -sS --max-time 10 "$@" --output /dev/null \
+            --write-out '%{http_code} %{redirect_url}' "$base$path") || return 1
+        [[ "$redirect" == "308 $base/" ]] || { printf 'Unexpected redirect for %s: %s\n' "$path" "$redirect" >&2; return 1; }
+    done
+    for path in /library /api /mcp /feed.xml /Caddyfile.site /.env /themes.css /spatial.css /spatial.js \
+        /concept-one.webp /concept-living.webp /concept-service.webp; do
         code=$(curl --noproxy '*' -sS --max-time 10 "$@" --output /dev/null --write-out '%{http_code}' "$base$path") || return 1
         [[ "$code" == 404 ]] || { printf '%s returned %s, expected 404\n' "$path" "$code" >&2; return 1; }
     done
@@ -156,7 +161,7 @@ case "$1" in
             docker volume inspect "$old_volume" >"$release_dir/prior-app-volume.json"
         else
             old_image=$(docker inspect --format '{{.Config.Image}}' "$app")
-            [[ "$old_image" =~ ^coompose-site:personal-dataset-[a-z0-9-]+$ ]] ||
+            [[ "$old_image" =~ ^(coompose-site:|coompose-app:before-)personal-dataset-[a-z0-9-]+$ ]] ||
                 fail "Expected the legacy app data volume or a known static release."
             [[ -z "$(docker inspect --format '{{range .Mounts}}{{if or (eq .Type "bind") (eq .Type "volume")}}{{.Destination}}{{end}}{{end}}' "$app")" ]] ||
                 fail "Unexpected data mounts on the previous static release."

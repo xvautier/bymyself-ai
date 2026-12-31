@@ -1,0 +1,261 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+origin=https://bymyself.ai
+vm=coompose-web
+vm_id=7466490176819613612
+address=34.58.82.201
+base_commit=fae8bf41c2a2422316d5dd0e16984f0d7814dd1e
+release_api=https://api.github.com/repos/xvautier/bymyself-ai/releases/tags
+source_name=source/BYMYSELF.ai-source.zip
+csp="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+base_assets=(index.html trust.html styles.css icon.png app.js releases.json "$source_name" "$source_name.sha256")
+legacy_assets=(concept-one.webp concept-living.webp concept-service.webp specs.html)
+checkout_files=(.dockerignore Dockerfile Caddyfile Caddyfile.site compose.yaml scripts/deploy-site.sh infra/edge/Caddyfile.legacy)
+for asset in "${base_assets[@]:0:6}"; do checkout_files+=("site/$asset"); done
+bundle_files=("${checkout_files[@]}" "site/$source_name" "site/$source_name.sha256")
+
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+sha() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
+fetch() { curl -q --noproxy '*' -fsS --max-time 20 -H 'Cache-Control: no-cache' "$@"; }
+endpoint() {
+    case "$1" in
+        index.html) printf / ;;
+        trust.html|specs.html) printf '/%s' "${1%.html}" ;;
+        *) printf '/%s' "$1" ;;
+    esac
+}
+
+ssh_vm() { gcloud compute ssh "$vm" "${gcp[@]}" --tunnel-through-iap --strict-host-key-checking=yes --quiet --command="$1"; }
+remote_release() {
+    local directory
+    directory=$(cat "$work/stage-directory")
+    [[ "$directory" =~ ^/opt/coompose-releases/personal-dataset-vault-[a-f0-9]{12}-[0-9]{14}$ ]] || return 1
+    ssh_vm "sudo -n bash '$directory/scripts/deploy-site.sh' $1"
+}
+
+verify_package() {
+    local asset
+    [[ "$(cat "$work/commit")" == "$(git -C "$repo" rev-parse HEAD)" ]] || fail 'Use the reviewed checkout that made the package.'
+    [[ -z "$(git -C "$repo" status --porcelain)" ]] || fail 'The website checkout changed after packaging.'
+    [[ "$(sha "$work/site.tar.gz")" == "$(cat "$work/archive-sha256")" ]] || fail 'Prepared archive failed its checksum.'
+    for asset in "${checkout_files[@]}"; do cmp "$repo/$asset" "$work/context/$asset"; done
+    for asset in "${bundle_files[@]}"; do tar -xOf "$work/site.tar.gz" "$asset" | cmp - "$work/context/$asset"; done
+}
+
+check_release() {
+    local tag
+    tag=$(python3 -I "$repo/scripts/verify-vault-downloads" "$work/context/site")
+    fetch "$release_api/$tag" -o "$work/public-release.json"
+    python3 -I "$repo/scripts/verify-vault-downloads" "$work/context/site" "$work/public-release.json"
+    printf 'Published manifest, source and active download digests verified.\n'
+}
+
+package() {
+    local input=$1 commit tag
+    [[ -f "$input" && ! -L "$input" && -s "$input" ]] || fail 'Supply the reviewed source ZIP.'
+    commit=$(git -C "$repo" rev-parse HEAD)
+    [[ -z "$(git -C "$repo" status --porcelain)" ]] || fail 'Package a clean reviewed checkout.'
+    git -C "$repo" merge-base --is-ancestor "$base_commit" "$commit" || fail 'Expected a descendant of the last verified production site.'
+    mkdir -m 700 "$work" "$work/context"
+    git -C "$repo" archive "$commit" -- "${checkout_files[@]}" | tar -xf - -C "$work/context"
+    for asset in "${checkout_files[@]}"; do
+        [[ -f "$work/context/$asset" && ! -L "$work/context/$asset" ]] || fail "Missing or unsafe package input: $asset"
+    done
+    mkdir "$work/context/site/source"
+    install -m 644 "$input" "$work/context/site/$source_name"
+    (cd "$work/context/site/source" && shasum -a 256 BYMYSELF.ai-source.zip > BYMYSELF.ai-source.zip.sha256)
+    tag=$(python3 -I "$repo/scripts/verify-vault-downloads" "$work/context/site")
+    COPYFILE_DISABLE=1 tar --format=ustar -C "$work/context" -czf "$work/site.tar.gz" -- "${bundle_files[@]}"
+    printf '%s\n' "$commit" > "$work/commit"
+    sha "$work/site.tar.gz" > "$work/archive-sha256"
+    verify_package
+    printf 'Packaged %s using the reviewed %s release source archive.\n' "$commit" "$tag"
+}
+
+check_public() {
+    local directory=$1 asset response retired alias header_lines
+    shift
+    for asset in "$@"; do fetch "$origin$(endpoint "$asset")" | cmp - "$directory/$asset" || return 1; done
+    [[ "$(fetch "$origin/health")" == ok ]] || return 1
+    header_lines=$(fetch -D - -o /dev/null "$origin/" | tr -d '\r') || return 1
+    printf '%s\n' "$header_lines" | grep -Fxi "content-security-policy: $csp" >/dev/null || return 1
+    printf '%s\n' "$header_lines" | grep -Fxi 'x-content-type-options: nosniff' >/dev/null || return 1
+    printf '%s\n' "$header_lines" | grep -Fxi 'referrer-policy: no-referrer' >/dev/null || return 1
+    header_lines=$(fetch -D - -o /dev/null "$origin/$source_name" | tr -d '\r') || return 1
+    printf '%s\n' "$header_lines" | grep -Eix 'content-disposition: attachment([;].*)?' >/dev/null || return 1
+    for retired in /library /api /mcp /feed.xml /Caddyfile.site /.env /themes.css /spatial.css /spatial.js; do
+        response=$(curl -q --noproxy '*' -sS --max-time 15 -o /dev/null -w '%{http_code}' "$origin$retired") || return 1
+        [[ "$response" == 404 ]] || return 1
+    done
+    if [[ ! -f "$directory/specs.html" ]]; then
+        for retired in /concept-one.webp /concept-living.webp /concept-service.webp; do
+            response=$(curl -q --noproxy '*' -sS --max-time 15 -o /dev/null -w '%{http_code}' "$origin$retired") || return 1
+            [[ "$response" == 404 ]] || return 1
+        done
+        for retired in /specs /specs/ /specs.html; do
+            response=$(fetch -o /dev/null -w '%{http_code} %{redirect_url}' "$origin$retired") || return 1
+            [[ "$response" == "308 $origin/" ]] || return 1
+        done
+    fi
+    for alias in www.bymyself.ai coompose.com www.coompose.com; do
+        response=$(fetch -o /dev/null -w '%{http_code} %{redirect_url}' "https://$alias/?from=rollout-check") || return 1
+        [[ "$response" == "308 $origin/?from=rollout-check" ]] || return 1
+    done
+    printf 'Public asset bytes, download headers, health, redirects and retired paths verified.\n'
+}
+
+verify_baseline() {
+    local assets=("${base_assets[@]}")
+    if [[ -f "$work/previous/specs.html" ]]; then assets+=("${legacy_assets[@]}"); fi
+    check_public "$work/previous" "${assets[@]}"
+}
+
+verify_candidate() {
+    check_public "$work/context/site" "${base_assets[@]}"
+}
+
+review_baseline() {
+    local prior=$1 prior_stage=$2 prior_commit asset assets=("${base_assets[@]}")
+    prior_commit=$(cat "$prior/commit")
+    [[ "$prior_stage" =~ ^/opt/coompose-releases/personal-dataset-(commercial|vault)-[a-f0-9]{12}-[0-9]{14}$ &&
+        "$prior_commit" =~ ^[a-f0-9]{40}$ && "$prior_stage" == *-"${prior_commit:0:12}"-* ]] || fail 'Invalid prior release receipt.'
+    if [[ "$prior_stage" == *-commercial-* ]]; then
+        [[ "$prior_commit" == "$base_commit" ]] || fail 'The commercial site has advanced. Reconcile the production baseline.'
+        assets+=("${legacy_assets[@]}")
+    fi
+    if [[ -z "$work" ]]; then
+        check_public "$prior/context/site" "${assets[@]}"
+        return
+    fi
+    if [[ -f "$work/previous-stage" ]]; then
+        [[ "$(cat "$work/previous-stage")" == "$prior_stage" ]] || fail 'Production advanced. Use a fresh package.'
+    else
+        mkdir -p "$work/previous/source"
+        for asset in "${assets[@]}"; do install -m 600 "$prior/context/site/$asset" "$work/previous/$asset"; done
+        printf '%s\n' "$prior_stage" > "$work/previous-stage"
+    fi
+    if ! cmp -s "$work/previous/releases.json" "$work/context/site/releases.json"; then
+        python3 -I - "$work/previous/releases.json" "$work/context/site/releases.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+old, new = (json.loads(Path(path).read_bytes()) for path in sys.argv[1:])
+if (old["review"]["version"], new["review"]["version"]) != ("0.7.1", "0.8.1"):
+    raise SystemExit("Unexpected release change. Review the current deployment before proceeding.")
+if any(new["reviews"].get(k) != v for k, v in old["reviews"].items()):
+    raise SystemExit("Previously published review history changed.")
+PYTHON
+    fi
+    verify_baseline
+}
+
+check_vm() {
+    [[ "$(gcloud compute instances describe "$vm" "${gcp[@]}" --format='value(status,id,networkInterfaces[0].accessConfigs[0].natIP)')" == "$(printf 'RUNNING\t%s\t%s' "$vm_id" "$address")" ]] || fail 'The production VM identity changed.'
+}
+
+preflight() {
+    local digest prior_stage
+    : "${BYMYSELF_PREVIOUS_RECEIPT:?Provide the verified production rollout directory}"
+    if [[ -n "$work" ]]; then
+        [[ ! -e "$work/stage-directory" ]] || fail 'Choose a fresh package directory for a new rollout.'
+        verify_package
+        if [[ "$action" == plan ]]; then
+            python3 -I "$repo/scripts/verify-vault-downloads" "$work/context/site"
+        else
+            check_release
+        fi
+    fi
+    [[ "$(dig +time=3 +tries=1 @nse1.squarespacedns.com bymyself.ai A +short)" == "$address" ]] || fail 'Apex no longer points at the production VM.'
+    prior_stage=$(cat "$BYMYSELF_PREVIOUS_RECEIPT/stage-directory")
+    review_baseline "$BYMYSELF_PREVIOUS_RECEIPT" "$prior_stage"
+    check_vm
+    digest=$(sha "$repo/Caddyfile")
+    ssh_vm "bash -s -- '$digest' 'coompose-site:${prior_stage##*/}'" <<'REMOTE'
+set -euo pipefail
+for name in docker curl cmp flock python3 sha256sum ss tar; do command -v "$name" >/dev/null; done
+sudo -n docker compose version
+[[ "$(sudo -n stat -c '%u:%a' /opt/coompose-releases)" == 0:700 ]]
+[[ "$(sudo -n sha256sum /opt/coompose/Caddyfile | cut -d' ' -f1)" == "$1" ]]
+[[ "$(sudo -n docker inspect -f '{{.Image}}' coompose-app-1)" == "$(sudo -n docker image inspect -f '{{.Id}}' "$2")" ]]
+[[ "$(sudo -n docker inspect -f '{{.State.Health.Status}}' coompose-app-1)" == healthy ]]
+[[ "$(sudo -n docker inspect -f '{{.State.Running}}' coompose-caddy-1)" == true ]]
+[[ -z "$(ss -H -ltn 'sport = :13000')" ]]
+[[ "$(df -Pk /opt | tail -1 | awk '{print $4}')" -ge 131072 ]]
+[[ "$(curl -q --noproxy '*' -fsS --max-time 12 http://127.0.0.1:3000/health)" == ok ]]
+sudo -n docker image inspect caddy:2-alpine --format '{{.Id}}'
+REMOTE
+    printf 'Production baseline and recovery prerequisites verified. No upload or traffic change.\n'
+}
+
+rollout() {
+    local commit release stage remote incoming digest
+    preflight
+    commit=$(cat "$work/commit")
+    [[ "$commit" =~ ^[a-f0-9]{40}$ ]] || fail 'Invalid package commit.'
+    release="personal-dataset-vault-${commit:0:12}-$(date -u +%Y%m%d%H%M%S)"
+    stage="/opt/coompose-releases/$release"
+    digest=$(cat "$work/archive-sha256")
+    [[ "$digest" =~ ^[a-f0-9]{64}$ ]] || fail 'Invalid package checksum.'
+    remote=$(ssh_vm 'umask 077; mktemp -d /tmp/coompose-site.XXXXXXXX')
+    [[ "$remote" =~ ^/tmp/coompose-site\.[A-Za-z0-9]+$ ]] || fail 'Unexpected remote upload directory.'
+    incoming="$remote/$release.tar.gz"
+    gcloud compute scp "${gcp[@]}" --tunnel-through-iap --strict-host-key-checking=yes --quiet "$work/site.tar.gz" "$vm:$incoming"
+    printf '%s\n' "$stage" > "$work/stage-directory"
+    ssh_vm "set -e; printf '%s  %s\\n' '$digest' '$incoming' | sha256sum -c -; sudo -n mkdir -m 700 '$stage'; sudo -n tar -xzf '$incoming' -C '$stage' --no-same-owner --no-same-permissions -- ${bundle_files[*]}; rm -- '$incoming'; rmdir -- '$remote'; sudo -n bash '$stage/scripts/deploy-site.sh' prepare" | tee "$work/prepare.log"
+    verify_baseline
+    verify_package
+    if remote_release activate | tee "$work/activate.log"; then
+        if verify_candidate | tee "$work/verify.log"; then
+            printf 'Activated and verified %s. Keep %s for rollback.\n' "$stage" "$work"
+            return 0
+        fi
+    elif verify_baseline; then
+        fail 'Activation failed and the original public website was verified.'
+    fi
+    if ! remote_release rollback | tee "$work/rollback.log" || ! verify_baseline; then
+        fail 'Recovery could not be verified. Retain the receipt and inspect the saved VM release.'
+    fi
+    fail 'Public verification failed. The original public website was restored and verified.'
+}
+
+action=${1:-}
+case "$action" in
+    package)
+        [[ $# == 3 ]] || fail 'Usage: rollout-vault-site package WORK_DIRECTORY PUBLISHED_SOURCE_ZIP'
+        work=$2
+        package "$3"
+        ;;
+    plan|preflight|deploy|verify|rollback)
+        [[ ( $# == 2 && -n "${2:-}" ) || ( "$action" == plan && $# == 1 ) ]] ||
+            fail 'Usage: rollout-vault-site plan [WORK_DIRECTORY] or preflight|deploy|verify|rollback WORK_DIRECTORY'
+        work=${2:-}
+        case "$action" in
+            verify)
+                verify_candidate ;;
+            plan|preflight|deploy|rollback)
+                : "${BYMYSELF_OPERATOR_ACCOUNT:?Set the authorized production GCP account}"
+                unset GOOGLE_APPLICATION_CREDENTIALS CLOUDSDK_CONFIG CLOUDSDK_AUTH_ACCESS_TOKEN \
+                    CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE CLOUDSDK_AUTH_ACCESS_TOKEN_FILE \
+                    CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT CLOUDSDK_BILLING_QUOTA_PROJECT
+                export CLOUDSDK_CORE_ACCOUNT="$BYMYSELF_OPERATOR_ACCOUNT" CLOUDSDK_CORE_PROJECT=coompose-xv-prod
+                export CLOUDSDK_ACTIVE_CONFIG_NAME=bymyself-site-session CLOUDSDK_CORE_DISABLE_PROMPTS=true
+                export CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true
+                gcp=(--project=coompose-xv-prod --zone=us-central1-a --account="$BYMYSELF_OPERATOR_ACCOUNT")
+                if [[ "$action" == preflight || "$action" == plan ]]; then
+                    preflight
+                elif [[ "$action" == deploy ]]; then
+                    rollout
+                else
+                    check_vm
+                    remote_release rollback | tee "$work/manual-rollback.log"
+                    verify_baseline
+                fi
+                ;;
+        esac
+        ;;
+    *) fail 'Usage: rollout-vault-site package|plan|preflight|deploy|verify|rollback ...' ;;
+esac

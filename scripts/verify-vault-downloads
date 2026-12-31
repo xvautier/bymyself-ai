@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Bind a website package to a reviewed release before it is served."""
+
+import argparse
+import hashlib
+import json
+import re
+from pathlib import Path
+
+REPOSITORY = "https://github.com/xvautier/bymyself-ai"
+PREVIOUS_COMMIT = "84698495f2a4115c5f4797b2d2dfc997796d3612"
+PREVIOUS_MANIFEST = "feda93ad532a50fd81b2edfb68eca6202a596db15eb3f90333fafc70e1a92f11"
+PREVIOUS_SOURCE = "13433d5f9cc8360abb686c83790407dc8e9b5b09d1cb5d5573d6ec1f817ad7e8"
+NAMES = {
+    "macos": "bymyself.ai-macOS.zip",
+    "linux": "bymyself.ai-Linux-x64.zip",
+    "windows": "bymyself.ai-Windows-x64.zip",
+}
+
+
+def require(condition, description):
+    if not condition:
+        raise ValueError(description)
+
+
+def verify(site, public=None):
+    raw = (site / "releases.json").read_bytes()
+    manifest = json.loads(raw)
+    source = site / "source/BYMYSELF.ai-source.zip"
+    source_sha = hashlib.sha256(source.read_bytes()).hexdigest()
+    require(source.with_suffix(".zip.sha256").read_bytes() == f"{source_sha}  {source.name}\n".encode(),
+            "The source checksum file does not match the ZIP.")
+    review = manifest["review"]
+    version = review["version"]
+    require(version in ("0.7.1", "0.8.1"), "Review the release baseline before adding a new version.")
+    tag = f"v{version}"
+    prefix = f"{REPOSITORY}/releases/download/{tag}/"
+    head = review["toRevision"].rsplit("/", 1)[-1]
+    require(re.fullmatch("[0-9a-f]{40}", head) and review["toRevision"] == f"{REPOSITORY}/tree/{head}"
+            and review["repository"] == REPOSITORY and review["releaseNotes"] == f"{REPOSITORY}/releases/tag/{tag}"
+            and review == manifest["reviews"][version], "Invalid release review or commit URL.")
+    require(manifest["platforms"].keys() == NAMES.keys(), "Missing or unknown desktop platform.")
+    digests = {"release-manifest.json": hashlib.sha256(raw).hexdigest(), "bymyself.ai-source.zip": source_sha}
+
+    def available(item, name):
+        require(item["status"] == "available" and item["version"] == version
+                and item["url"] == prefix + name and re.fullmatch("[0-9a-f]{64}", item["sha256"]),
+                f"Unexpected release URL, version, status or checksum for {name}.")
+        digests[name] = item["sha256"]
+
+    if version == "0.7.1":
+        require(digests["release-manifest.json"] == PREVIOUS_MANIFEST and source_sha == PREVIOUS_SOURCE,
+                "Use the exact published 0.7.1 manifest and source.")
+    else:
+        require(review["fromRevision"] == f"{REPOSITORY}/tree/{PREVIOUS_COMMIT}"
+                and review["comparison"] == f"{REPOSITORY}/compare/{PREVIOUS_COMMIT}...{head}"
+                and head != PREVIOUS_COMMIT, "The review must start at the last public desktop release.")
+        require(manifest["source"]["sha256"] == source_sha, "The source archive differs from the reviewed release.")
+        available(manifest["source"], "bymyself.ai-source.zip")
+        available(manifest["portable"], "bymyself.ai-portable.zip")
+        require(manifest["portable"]["distribution"] == "browser", "Portable must be labeled as a browser download.")
+
+    for platform, name in NAMES.items():
+        item = manifest["platforms"][platform]
+        if item == {"status": "unavailable"}:
+            continue
+        available(item, name)
+        if version == "0.8.1" and platform in ("linux", "windows"):
+            isolation = "windows-sandbox" if platform == "windows" else "seccomp"
+            require(item["distribution"] == "desktop" and item["architecture"] == "x64"
+                    and item["isolation"] == isolation, f"Incorrect isolation or architecture for {name}.")
+
+    for filename in ("index.html", "trust.html", "app.js"):
+        text = (site / filename).read_text(encoding="utf-8")
+        require(not re.search(r"mailto:|contact@bymyself\.ai|data-commercial-contact|concept-(one|living|service)\.webp",
+                              text, re.IGNORECASE), f"Retired commercial content in {filename}.")
+
+    if public is not None:
+        require(public["tag_name"] == tag and public["html_url"] == review["releaseNotes"]
+                and public["draft"] is False and public["published_at"] and public["immutable"] is True
+                and public["target_commitish"] == head, "The public release is missing, mutable or targets a different commit.")
+        assets = {asset["name"]: asset for asset in public["assets"]}
+        require(len(assets) == len(public["assets"]), "Duplicate release assets.")
+        for name, sha in digests.items():
+            asset = assets[name]
+            require(asset["state"] == "uploaded" and asset["size"] > 0
+                    and asset["browser_download_url"] == prefix + name and asset["digest"] == f"sha256:{sha}",
+                    f"Published asset mismatch for {name}.")
+    return tag
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("site", type=Path)
+    parser.add_argument("public_release", nargs="?", type=Path)
+    args = parser.parse_args()
+    try:
+        metadata = json.loads(args.public_release.read_bytes()) if args.public_release else None
+        print(verify(args.site, metadata))
+    except (OSError, ValueError, AttributeError, KeyError, TypeError) as exc:
+        raise SystemExit(f"Website release verification failed — {exc}") from exc

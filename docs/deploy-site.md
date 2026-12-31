@@ -1,113 +1,69 @@
-# Deploy the BYMYSELF.ai landing page to the current VM
+# Deploy the bymyself.ai website
 
-The current production target is the `coompose-web` VM in `coompose-xv-prod`, zone `us-central1-a`. Its Caddy service terminates HTTPS and proxies the apex domain to the static container on `127.0.0.1:3000`. This procedure publishes a new version while the VM serves the site. After the DNS migration, use the [Firebase Hosting procedure](firebase-hosting.md).
+The personal Google Cloud project `coompose-xv-prod` hosts `coompose-web` in `us-central1-a`. The existing Caddy service terminates TLS. It forwards the apex domain to a read-only static container on loopback port 3000. This procedure replaces that container. DNS, billing, hardware services, email, application data and the public GitHub release stay unchanged.
 
-Each release captures the previous static image and its live homepage checksum for rollback. The [domain cutover procedure](domain-cutover.md) covers the new canonical hostname and the redirects from the former domain.
+## Check the destination first
 
-Use the [commercial website rollout](commercial-rollout.md) for the Bymyself One website. It preserves the published 0.7.1 archive, checks commercial email readiness, and automates public verification and recovery.
+Use Bash in the reviewed website checkout. Set `BYMYSELF_OPERATOR_ACCOUNT` to the authorized personal account explicitly. Use the private rollout directory for the **active** deployment as `BYMYSELF_PREVIOUS_RECEIPT`. It must include `commit`, `stage-directory` and the exact `context/site` files. Never commit receipts, secrets or login details.
 
-## Verify prerequisites
-
-Use Bash and an authorized GCP account with VM discovery, IAP SSH, file upload, and passwordless sudo for the rollout commands. The VM needs Docker with Compose wait support, Bash, curl, GNU coreutils, Python 3, and flock. The existing Caddy and app must be healthy, and host loopback port 13000 must be available for the candidate. The only image prerequisite is `caddy:2-alpine`, already used by the TLS service.
-
-From the root of the reviewed checkout, set the authorized account and run the read-only checks.
+The operator needs IAP SSH, the trusted VM host key, upload permission and non-interactive sudo. Have Git, Python 3, shasum, curl, dig, tar, Google Cloud CLI and Docker available. Check that the local Docker daemon already has the reviewed Caddy base image. Ensure the existing host can recover the previous service before publishing a new release or changing production.
 
 ```bash
 set -euo pipefail
-: "${BYMYSELF_OPERATOR_ACCOUNT:?Set the authorized GCP account first}"
-site_host="${BYMYSELF_ACTIVE_SITE_HOST:-bymyself.ai}"
-vm=coompose-web
-gcp=(--project=coompose-xv-prod --zone=us-central1-a --account="$BYMYSELF_OPERATOR_ACCOUNT")
-gcloud compute instances describe "$vm" "${gcp[@]}" --format='value(status)'
-gcloud compute ssh "$vm" "${gcp[@]}" --tunnel-through-iap --command='
-  set -e
-  sudo -n docker compose version
-  sudo -n docker inspect --format "{{.State.Health.Status}}" coompose-app-1
-  sudo -n docker inspect --format "{{.State.Running}}" coompose-caddy-1
-  sha256sum /opt/coompose/Caddyfile
-'
-curl --noproxy '*' -fsS --max-time 15 "https://$site_host/health"
-shasum -a 256 Caddyfile infra/edge/Caddyfile.legacy
+: "${BYMYSELF_OPERATOR_ACCOUNT:?Set the approved personal account}"
+: "${BYMYSELF_PREVIOUS_RECEIPT:?Set the path to the current deployment receipt}"
+export BYMYSELF_OPERATOR_ACCOUNT BYMYSELF_PREVIOUS_RECEIPT
+docker image inspect caddy:2-alpine --format '{{.Id}}'
+scripts/rollout-vault-site plan
 ```
 
-Expect `RUNNING`, a Compose version, `healthy`, `true`, and a successful HTTPS health response. The edge hash must match either the canonical configuration or the original configuration before cutover. To deploy before the domain move, set `BYMYSELF_ACTIVE_SITE_HOST=coompose.com`. Finish a domain transition before staging another site revision.
+Expect the exact previous public assets, headers and redirects, the approved VM identity, a healthy app, unchanged edge configuration, available candidate port 13000 and the previous image. Stop on any mismatch. The first migration checks all three prior product images and the specifications page. Later migrations check that those images return 404 and the old specifications URLs redirect home.
 
-## Package and prepare
+## Package and exercise the candidate
 
-This sends only the static website and its release configuration to the VM. Keep the same terminal session for the remaining steps.
+Use a clean website commit descended from the previous commercial launch at `fae8bf41c2a2422316d5dd0e16984f0d7814dd1e`. Copy the reviewed `release-manifest.json` verbatim into `site/releases.json` before committing. Set `BYMYSELF_SOURCE_ZIP` to the matching `bymyself.ai-source.zip` artifact. Use a fresh private directory outside the checkout for the new receipt. Keep it through the recovery period.
 
 ```bash
-release="personal-dataset-$(date -u +%Y%m%d%H%M%S)"
-release_dir="/opt/coompose-releases/$release"
-work=$(mktemp -d)
-archive="$work/$release.tar.gz"
-files=(.dockerignore Dockerfile Caddyfile Caddyfile.site compose.yaml
-       scripts/deploy-site.sh infra/edge/Caddyfile.legacy site/index.html site/trust.html site/specs.html site/styles.css site/icon.png
-       site/app.js site/releases.json site/concept-one.webp site/concept-living.webp site/concept-service.webp)
-context="$work/context"
-mkdir -p "$context/site/source"
-COPYFILE_DISABLE=1 tar -cf - "${files[@]}" | (cd "$context" && tar -xf -)
-scripts/deploy-hosting source-zip --output "$context/site/source/BYMYSELF.ai-source.zip"
-(cd "$context/site/source" && shasum -a 256 BYMYSELF.ai-source.zip > BYMYSELF.ai-source.zip.sha256)
-files+=(site/source/BYMYSELF.ai-source.zip site/source/BYMYSELF.ai-source.zip.sha256)
-(cd "$context" && COPYFILE_DISABLE=1 tar -czf "$archive" "${files[@]}")
-digest=$(shasum -a 256 "$archive" | cut -d ' ' -f 1)
-remote=$(gcloud compute ssh "$vm" "${gcp[@]}" --tunnel-through-iap \
-  --command='umask 077; mktemp -d /tmp/coompose-site.XXXXXXXX')
-[[ "$remote" =~ ^/tmp/coompose-site\.[A-Za-z0-9]+$ ]]
-remote_archive="$remote/$release.tar.gz"
-gcloud compute scp "${gcp[@]}" --tunnel-through-iap "$archive" "$vm:$remote_archive"
-gcloud compute ssh "$vm" "${gcp[@]}" --tunnel-through-iap --command="
-  set -e
-  printf '%s  %s\\n' '$digest' '$remote_archive' | sha256sum -c -
-  sudo -n install -d -o root -g root -m 700 /opt/coompose-releases
-  sudo -n mkdir -m 700 '$release_dir'
-  sudo -n tar --extract --gzip --file '$remote_archive' --directory '$release_dir' \
-    --no-same-owner --no-same-permissions -- ${files[*]}
-  sudo -n bash '$release_dir/scripts/deploy-site.sh' prepare
-"
+: "${BYMYSELF_SOURCE_ZIP:?Select the verified release source archive}"
+: "${BYMYSELF_RECEIPT_PARENT:?Select the private directory for rollout records}"
+work=$(mktemp -d "$BYMYSELF_RECEIPT_PARENT/website.XXXXXXXX")/rollout
+scripts/rollout-vault-site package "$work" "$BYMYSELF_SOURCE_ZIP"
+scripts/rollout-vault-site plan "$work"
+image="bymyself-site-review:$(git rev-parse --short=12 HEAD)"
+docker build --network=none --pull=false -t "$image" "$work/context"
+docker run --rm --network none --entrypoint caddy "$image" \
+  validate --config /etc/caddy/Caddyfile --adapter caddyfile
 ```
 
-Expect a verified archive, exact homepage and asset matches on port 13000, a successful health check, and 404 responses for retired routes. The script captures the previous effective Compose model, running image, and homepage checksum under the root-only release directory. Stop if preparation fails. Inspect the error and create a fresh release directory for the retry.
+Packaging checks the committed inputs, archive contents, source checksum and manifest. It supports the exact 0.7.1 fallback or the reviewed 0.8.1 manifest. The second plan also checks release continuity. Both plan commands leave production unchanged and work before publishing to GitHub.
 
-## Activate and verify
+Expect Caddy to report a valid configuration. Review the site on a phone and desktop, including keyboard navigation, privacy, citations, the selected release, digest display and each enabled download link. Confirm the retired hardware pages and unverified inquiry routes are absent. Stop on any incorrect link, overstated compatibility or isolation claim, or missing recovery prerequisite.
 
-This recreates the existing upstream container. Allow for a brief availability interruption while it starts. The script restores the previous upstream if activation checks fail.
+## Check the public release and activate
+
+Complete the [release checks](release-transparency.md) first. Require the immutable public GitHub release to target the exact full source commit. Verify each public archive and its platform acceptance evidence separately. The runner checks published asset digests and metadata for the source, manifest and all active downloads. It does not qualify native apps.
 
 ```bash
-gcloud compute ssh "$vm" "${gcp[@]}" --tunnel-through-iap \
-  --command="sudo -n bash '$release_dir/scripts/deploy-site.sh' activate"
+scripts/rollout-vault-site preflight "$work"
 ```
 
-Expect a healthy upstream serving the exact staged files and the same Caddy instance. The activation checks also exercise HTTPS using the VM’s Caddy listener and confirm the `www` redirect. Then verify the public endpoints from the initiating machine.
+Expect verified public artifacts and a matching production baseline. Stop on any error. A changed checkout, release or active website requires a new review. After a successful preflight, run the authorized deployment.
 
 ```bash
-for file in index.html trust.html specs.html styles.css icon.png app.js releases.json \
-  concept-one.webp concept-living.webp concept-service.webp \
-  source/BYMYSELF.ai-source.zip source/BYMYSELF.ai-source.zip.sha256; do
-  asset_path=$file
-  case "$file" in
-    index.html) asset_path= ;;
-    trust.html|specs.html) asset_path=${file%.html} ;;
-  esac
-  curl -fsS --max-time 10 "https://$site_host/$asset_path" | cmp - "$context/site/$file"
-done
-[[ "$(curl -fsS --max-time 10 "https://$site_host/health")" == ok ]]
-for retired_route in /library /api /mcp /feed.xml /Caddyfile.site /themes.css /spatial.css /spatial.js; do
-  [[ "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "https://$site_host$retired_route")" == 404 ]]
-done
-[[ "$(curl -fsS --max-time 10 -o /dev/null -w '%{http_code} %{redirect_url}' \
-  "https://www.$site_host/")" == "308 https://$site_host/" ]]
+scripts/rollout-vault-site deploy "$work"
+scripts/rollout-vault-site verify "$work"
 ```
 
-The commands exit successfully if public responses match the staged version. If they fail, use the rollback below and verify legacy HTTPS health. Retain the release directory and both tagged images while rollback remains an option.
+Deployment repeats preflight, captures the recovery image and Compose settings, then tests the isolated candidate on port 13000. It rechecks the baseline before switching the app. A short interruption is possible while the app restarts. Expect a healthy service, identical bytes for all eight assets, valid headers, three legacy domain redirects, redirects to the homepage for `/specs`, `/specs/` and `/specs.html`, and 404 responses for the old images and private routes.
 
-## Roll back
+Check the live site from a browser. Record the commit, stage path, verification time and results in the private directory. Retain the VM stage and saved images. Avoid rerunning a used package. A failure during activation or initial public verification triggers recovery. On errors, read the logs to see whether the prior public site is already restored before attempting any other change.
+
+## Roll back a verified deployment
+
+Use the same new receipt and the original operator account, only while this deployment is active. Stop if a more recent deployment is present or the host or Compose files changed.
 
 ```bash
-gcloud compute ssh "$vm" "${gcp[@]}" --tunnel-through-iap \
-  --command="sudo -n bash '$release_dir/scripts/deploy-site.sh' rollback"
-curl -fsS --max-time 10 "https://$site_host/health"
+scripts/rollout-vault-site rollback "$work"
 ```
 
-Expect the previous image and Compose file, the same TLS container, and a homepage matching the saved checksum. If recovery fails, stop and inspect the protected release directory and the app container logs.
+Expect the prior image and Compose configuration, the unchanged TLS service, and public pages, downloads and route behavior matching the saved predecessor. Retain the local receipt and protected VM directory for diagnosis if recovery fails. Rolling back the website leaves published releases available on GitHub.

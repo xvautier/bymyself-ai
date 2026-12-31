@@ -36,13 +36,10 @@
 		file_server
 	}
 
-	handle /specs {
-		rewrite * /specs.html
-		root * /srv
-		file_server
-	}
+	@legacySpecs path /specs /specs/ /specs.html
+	redir @legacySpecs / 308
 
-	@pages path / /index.html /styles.css /icon.png /app.js /releases.json /concept-one.webp /concept-living.webp /concept-service.webp
+	@pages path / /index.html /styles.css /icon.png /app.js /releases.json
 	handle @pages {
 		root * /srv
 		file_server

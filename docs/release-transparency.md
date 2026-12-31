@@ -2,7 +2,7 @@
 
 The public GitHub repository welcomes stars, issue reports, comments, and discussions. Readers can inspect and fork the source. `xvautier` alone commits changes and publishes official releases. See the [project maintenance policy](../CONTRIBUTING.md). [GitHub personal-repository permissions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/repository-access-and-collaboration/permission-levels-for-a-personal-account-repository)
 
-Visit the public website in your browser to review releases. The current app runs offline and provides no release checks or external links. Already installed macOS and Linux 0.4.0 builds still read the public release list at launch and offer **Update app** when a newer reviewed build is listed. The website lets users copy a prompt containing public GitHub links and decide whether to download and install the release. The website's copy button writes text to the clipboard. Users choose if and where to paste it.
+Visit the [downloads page](https://bymyself.ai/#downloads) in your browser to review the release notes, source and checksums. Open **SHA-256** beside a download to inspect or copy its digest. The fictional project preview uses a separate clipboard action for a handoff that you review. The current vault works offline without checking for updates. Already installed macOS and Linux 0.4.0 builds still read the public release list at launch and offer **Update app** when a newer reviewed build is listed.
 
 ## Set up the official repository
 
@@ -183,7 +183,7 @@ fi
 
 Open each exact public download and compare its SHA-256 to the reviewed value. A code comparison explains what changed in source. A checksum verifies the bytes downloaded against the published asset. Stop before publishing the website if any link, file, or checksum fails verification.
 
-Copy the reviewed manifest to `site/releases.json` and publish the website. Open each platform release review and copy its prompt. Verify that each prompt points to the version and full commit SHA shown in the download row. Launch an older installed version that supports update notices and confirm **Update app** opens the exact new version for its platform. Relaunch offline and confirm the vault remains usable. When a new download fails verification, remove its offer from the site and republish the last verified manifest.
+Before publishing, match the static website and the reviewed manifest using the [website checks](deploy-site.md). Verify that each download opens the reviewed archive for its platform and the displayed SHA-256 matches the public bytes. Launch an older installed version that supports update notices and confirm **Update app** opens the versioned card for its platform. Relaunch offline and confirm the vault remains usable. If a download fails verification after activation, follow the [website rollback procedure](deploy-site.md#roll-back-a-verified-deployment) to restore the previous verified site and matching manifest together.
 
 Release notes and AI prompts refer to public material only. Include any limitations in the release explanation so users can make their own decision. Never ask anyone to upload a vault, a passphrase, local transcripts, or work conversations for release verification.
 

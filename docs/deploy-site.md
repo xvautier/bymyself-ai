@@ -2,7 +2,21 @@
 
 The personal Google Cloud project `coompose-xv-prod` hosts `coompose-web` in `us-central1-a`. The existing Caddy service terminates TLS. It forwards the apex domain to a read-only static container on loopback port 3000. This procedure replaces that container. DNS, billing, hardware services, email, application data and the public GitHub release stay unchanged.
 
-## Check the destination first
+## Check the static site offline
+
+The website uses static download links so the choices and checksums are visible before any script runs. Keep the reviewed `release-manifest.json` verbatim in `site/releases.json`. Match the beta label, release notes, pinned GitHub references and every download card in `site/index.html` and `site/trust.html` to that release. Each available archive needs one card with its platform, versioned anchor, exact URL and SHA-256. Omit unavailable builds. Keep examples of unreleased features labeled as previews.
+
+From the website checkout, use Python 3 and a local Node installation with Playwright and Chromium already installed. If Chromium lives outside Playwright’s normal location, set `BYMYSELF_TEST_CHROMIUM` to its executable path.
+
+```bash
+python3 -I scripts/test_vault_downloads.py
+node --check site/app.js
+node scripts/verify-continuity-site.cjs
+```
+
+Expect the Python tests to pass, Node to report no syntax errors and the browser check to print `PASS`. The browser uses a temporary offline context with a simulated clipboard. It exercises the fictional project, support links, keyboard controls, citations and reviewed copy at multiple widths. Stop on any mismatch. These checks cannot establish whether GitHub serves the reviewed release.
+
+## Check the destination
 
 Use Bash in the reviewed website checkout. Set `BYMYSELF_OPERATOR_ACCOUNT` to the authorized personal account explicitly. Use the private rollout directory for the **active** deployment as `BYMYSELF_PREVIOUS_RECEIPT`. It must include `commit`, `stage-directory` and the exact `context/site` files. Never commit receipts, secrets or login details.
 
@@ -35,7 +49,7 @@ docker run --rm --network none --entrypoint caddy "$image" \
   validate --config /etc/caddy/Caddyfile --adapter caddyfile
 ```
 
-Packaging checks the committed inputs, archive contents, source checksum and manifest. It supports the exact 0.7.1 fallback or the reviewed 0.8.1 manifest. The second plan also checks release continuity. Both plan commands leave production unchanged and work before publishing to GitHub.
+Packaging checks the committed inputs, archive contents, source checksum, manifest, release notes URL and static download cards. The release guard admits the exact 0.7.1 fallback with its matching site or the reviewed 0.8.1 release. A later version needs an explicit review of the guards in `scripts/verify-vault-downloads` and `scripts/rollout-vault-site`. The second plan also checks release continuity. Both plan commands leave production unchanged and work before publishing to GitHub.
 
 Expect Caddy to report a valid configuration. Review the site on a phone and desktop, including keyboard navigation, privacy, citations, the selected release, digest display and each enabled download link. Confirm the retired hardware pages and unverified inquiry routes are absent. Stop on any incorrect link, overstated compatibility or isolation claim, or missing recovery prerequisite.
 

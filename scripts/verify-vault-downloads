@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import re
+from html.parser import HTMLParser
 from pathlib import Path
 
 REPOSITORY = "https://github.com/xvautier/bymyself-ai"
@@ -21,6 +22,79 @@ NAMES = {
 def require(condition, description):
     if not condition:
         raise ValueError(description)
+
+
+class ReleasePage(HTMLParser):
+    """Read static download cards without running the site's JavaScript."""
+
+    def __init__(self, review, available):
+        super().__init__()
+        self.review = review
+        self.available = available
+        self.seen = set()
+        self.notes = []
+        self.platform = None
+        self.details = self.code = False
+
+    def handle_starttag(self, tag, attrs):
+        fields = dict(attrs)
+        classes = (fields.get("class") or "").split()
+        if tag == "article" and "package" in classes:
+            platform = fields.get("data-platform")
+            require(not self.platform and platform in self.available and platform not in self.seen,
+                    f"Unexpected or duplicate download card for {platform}.")
+            require(fields.get("id") == f'download-{platform}-{self.review["version"]}',
+                    f"Stale download anchor for {platform}.")
+            self.platform = platform
+            self.urls, self.hashes = [], []
+        elif tag == "a":
+            url = fields.get("href") or ""
+            require(len(fields) == len(attrs), "Duplicate attribute on a link.")
+            if fields.get("id") == "notes":
+                self.notes.append(url)
+            if self.platform:
+                self.urls.append(url)
+            else:
+                require("download" not in classes and "/releases/download/" not in url
+                        and not re.search(r"\.zip(?:[?#]|$)", url, re.I),
+                        "ZIP link outside a reviewed download card.")
+        elif tag == "details" and self.platform:
+            self.details = True
+        elif tag == "code" and self.details:
+            self.code = True
+
+    def handle_data(self, data):
+        if self.code:
+            self.hashes.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "article" and self.platform:
+            item = self.available[self.platform]
+            require(self.urls == [item["url"]] and self.hashes == [item["sha256"]],
+                    f"Download URL or displayed SHA-256 differs from the manifest for {self.platform}.")
+            self.seen.add(self.platform)
+            self.platform = None
+        elif tag == "code":
+            self.code = False
+        elif tag == "details":
+            self.details = False
+
+
+def verify_page(html, manifest):
+    review = manifest["review"]
+    # The historical 0.7.1 fallback had a dynamic picker. It cannot be
+    # combined with this release's static cards or links.
+    if review["version"] == "0.7.1":
+        require("data-platform=" not in html and "/releases/download/" not in html,
+                "Use the matching website for the fallback release.")
+        return
+    offers = dict(manifest["platforms"], portable=manifest["portable"], source=manifest["source"])
+    available = {key: item for key, item in offers.items() if item["status"] == "available"}
+    page = ReleasePage(review, available)
+    page.feed(html)
+    page.close()
+    require(page.seen == available.keys(), "The download cards do not cover the reviewed platforms.")
+    require(page.notes == [review["releaseNotes"]], "Missing or stale release notes link.")
 
 
 def verify(site, public=None):
@@ -74,6 +148,8 @@ def verify(site, public=None):
         text = (site / filename).read_text(encoding="utf-8")
         require(not re.search(r"mailto:|contact@bymyself\.ai|data-commercial-contact|concept-(one|living|service)\.webp",
                               text, re.IGNORECASE), f"Retired commercial content in {filename}.")
+        if filename == "index.html":
+            verify_page(text, manifest)
 
     if public is not None:
         require(public["tag_name"] == tag and public["html_url"] == review["releaseNotes"]

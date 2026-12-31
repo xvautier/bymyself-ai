@@ -47,6 +47,14 @@ class DownloadTests(unittest.TestCase):
     def publish_fixture(self):
         data = json.dumps(self.manifest).encode()
         (self.site / "releases.json").write_bytes(data)
+        html = f'<a id="notes" href="{self.manifest["review"]["releaseNotes"]}">Release notes</a>'
+        for platform in (*gate["NAMES"], "source", "portable"):
+            item = self.manifest["platforms"].get(platform) or self.manifest[platform]
+            if item["status"] == "available":
+                html += (f'<article class="package" data-platform="{platform}" id="download-{platform}-0.8.1">'
+                         f'<details><code>{item["sha256"]}</code></details>'
+                         f'<a class="download" href="{item["url"]}">ZIP</a></article>')
+        (self.site / "index.html").write_text(html)
         files = [self.manifest["source"], self.manifest["portable"], download("release-manifest.json", data)]
         files += [p for p in self.manifest["platforms"].values() if p["status"] == "available"]
         return dict(tag_name="v0.8.1", html_url=self.manifest["review"]["releaseNotes"], published_at="fixture",
@@ -76,6 +84,29 @@ class DownloadTests(unittest.TestCase):
             modified["assets"][index]["digest"] = "sha256:" + "b" * 64
             with self.assertRaises(ValueError):
                 verify(self.site, modified)
+
+    def test_reject_stale_or_unreviewed_html(self):
+        release = self.publish_fixture()
+        path = self.site / "index.html"
+        html = path.read_text()
+        portable = self.manifest["portable"]
+        for description, changed in {
+            "swapped URL": html.replace(portable["url"], self.manifest["source"]["url"]),
+            "wrong hash": html.replace(portable["sha256"], "f" * 64),
+            "wrong deep link": html.replace("download-source-0.8.1", "download-source-0.7.1"),
+            "stale release notes": html.replace("/tag/v0.8.1", "/tag/v0.7.1"),
+            "missing card": html[:html.rindex("<article")],
+            "duplicate card": html + html[html.rindex("<article"):],
+            "unavailable download": html.replace('data-platform="portable"', 'data-platform="windows"'),
+            "extra link": html + '<a href="https://example.com/extra.zip">ZIP</a>',
+        }.items():
+            with self.subTest(description=description), self.assertRaises(ValueError):
+                path.write_text(changed)
+                verify(self.site, release)
+
+    def test_checked_in_downloads_match_the_manifest(self):
+        site = Path(__file__).resolve().parents[1] / "site"
+        gate["verify_page"]((site / "index.html").read_text(), json.loads((site / "releases.json").read_bytes()))
 
     def test_reject_unsafe_downloads(self):
         original = copy.deepcopy(self.manifest)

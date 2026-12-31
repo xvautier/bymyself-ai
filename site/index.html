@@ -4,11 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#faf9f2">
-  <link rel="icon" href="/icon.png">
-  <link rel="stylesheet" href="/styles.css">
-  <title>bymyself.ai — A private home for your AI chats</title>
-  <meta name="description" content="Keep your AI conversations and notes in an encrypted vault on your computer. Search across tools, trace decisions and build project briefs with clickable sources, offline.">
-  <script defer src="/app.js"></script>
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="icon.png">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="app.js"></script>
+  <title>bymyself.ai — Pick up where you left off</title>
+  <meta name="description" content="Find decisions across your AI chats and notes in an encrypted, offline vault. Trace each one to its source. Try the project continuity preview with fictional conversations.">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -19,27 +20,29 @@
   <symbol id="folder" viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM2 10h20"/></symbol>
   <symbol id="lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="11" rx="2.5"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></symbol>
   <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H3v13h2"/></symbol>
+  <symbol id="history" viewBox="0 0 24 24"><path d="M3 4v6h6m-6 0a9 9 0 1 1 1 7M12 7v5l4 2"/></symbol>
+  <symbol id="note" viewBox="0 0 24 24"><path d="M4 3h16v12l-6 6H4zM8 8h8m-8 4h6m0 9v-6h6"/></symbol>
 </svg>
 <header>
   <div class="wrap bar">
-    <a class="brand" href="/" aria-label="bymyself.ai home"><img src="/icon.png" width="34" height="34" alt="">bymyself.ai</a>
+    <a class="brand" href="/" data-file="index.html" aria-label="bymyself.ai home"><img src="icon.png" width="34" height="34" alt="">bymyself.ai</a>
     <nav aria-label="Main">
-      <a href="/#project-briefs">How it works</a>
-      <a href="/trust">Privacy</a>
-      <a class="gh" href="https://github.com/xvautier/bymyself-ai/tree/v0.8.1">GitHub <svg class="ico"><use href="#up"/></svg></a>
+      <a href="#project-briefs">Try the preview</a>
+      <a href="/trust" data-file="trust.html">Privacy</a>
+      <a class="gh" href="https://github.com/xvautier/bymyself-ai/tree/v0.8.1">GitHub <svg aria-hidden="true" class="ico"><use href="#up"/></svg></a>
     </nav>
-    <a class="button small" href="/#downloads">Download <svg class="ico"><use href="#down"/></svg></a>
+    <a class="button small" href="#downloads">Download beta <svg aria-hidden="true" class="ico"><use href="#down"/></svg></a>
   </div>
 </header>
 <main id="main">
-  <section class="wrap hero">
+  <section class="wrap hero" aria-labelledby="hero-title">
     <div class="intro">
-      <div class="eyebrow"><span class="dot"></span> Offline by design</div>
-      <h1>A private home<br>for your <em>AI chats.</em></h1>
-      <p>Search chats and notes from different tools in one encrypted vault. Trace a decision back to the exact message, even when you’re offline.</p>
+      <div class="eyebrow"><span class="dot"></span> Your offline project memory</div>
+      <h1 id="hero-title">Pick up where<br>you <em>left off.</em></h1>
+      <p>Bring your AI chats and notes together in one encrypted vault. See what you decided, why it changed and the exact words behind it. All on your computer.</p>
       <div class="actions">
-        <a class="button" href="#downloads" id="primary"><svg class="ico"><use href="#down"/></svg><span>Get bymyself.ai</span></a>
-        <a class="more" href="#project-briefs">Try the demo <svg class="ico"><use href="#arrow"/></svg></a>
+        <a class="button" href="#downloads" id="primary"><svg aria-hidden="true" class="ico"><use href="#down"/></svg>Download 0.8.1 beta</a>
+        <a class="more" href="#project-briefs">Preview what’s next <svg aria-hidden="true" class="ico"><use href="#arrow"/></svg></a>
       </div>
       <p class="fine">Free and open source <span>·</span> No account required</p>
     </div>
@@ -85,10 +88,12 @@
         <g transform="matrix(1 .294 .11 1 103 139)">
           <rect width="268" height="183" y="9" x="8" rx="9" fill="#e6ecd8"/>
           <rect width="270" height="180" rx="9" y="15" fill="#fffef6"/>
-          <path d="M25 41h16m11 0h40m-67 13h118m-118 35h120m-120 12h180" fill="none" stroke-width="2.6"/>
-          <path d="M24 73h165" stroke="#fbd67e" stroke-width="11" stroke-linecap="square"/>
-          <path d="M25 73h163m7 0h44"/>
-          <path d="M201 40q54-4 50 6t-50-6m-9 0 8-1" stroke-width="1.6" fill="none"/>
+          <path d="M18 34h19m9 0h50m10 0h9" fill="none" stroke-width="2.3"/>
+          <path d="M145 65h81" stroke="#ffdc82" stroke-width="23" stroke-linecap="square"/>
+          <g class="dates" fill="currentColor" stroke="none"><text x="24" y="74">FRI</text><text x="151" y="74">MON</text></g>
+          <path d="m20 71 62-16m-60 21 63-18" stroke="#b75032" stroke-width="3.5"/>
+          <path d="M99 69q18-13 33-6m-8-8 8 8-10 6" fill="none" stroke-width="2.8"/>
+          <path d="M25 90h94m10 0h77m-181 12h76" fill="none" stroke-width="2"/>
         </g>
         <path d="M80 231 360 317 535 212v118q0 10-8 15L367 451q-7 4-17 1L90 371q-10-4-10-13Z" fill="#d7ef9d"/>
         <path d="M360 317 535 212v118q0 10-8 15L367 451l-7 2Z" fill="#8cb470"/>
@@ -128,92 +133,237 @@
     <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11C2 0 11 3 12 6 13 3 22 0 21 11M4 9q6 5 8-3 2 8 8 3l1 7q-9 10-18 0ZM9 14v2m6-2v2M1 12v4m22-4v4"/></svg>Copilot CLI</span>
     <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2h11l5 5v15H4zM14 2v6h6M8 12h8m-8 4h5"/></svg>Local files</span>
   </div>
-
-  <section class="wrap demo" id="project-briefs">
-    <div class="narration">
-      <div class="eyebrow"><span class="dot"></span> How it works</div>
-      <h2>What did we<br> <em>decide?</em></h2>
-      <p>Pick the conversations that belong to a project. Build a brief to see the highlights, what changed and why.</p>
-      <p>Try the numbered sources in this fictional brief to see the original passages.</p>
+  <section class="wrap demo" id="project-briefs" aria-labelledby="demo-title">
+    <div class="demo-heading">
+      <div>
+        <div class="eyebrow"><span class="dot"></span> Project continuity · preview</div>
+        <h2 id="demo-title">Three weeks later.<br> <em>What changed?</em></h2>
+      </div>
+      <div class="demo-context">
+        <p>You’re back on a mobile release after a few weeks away. The plan is in Codex, the change is in Claude Code and there’s a test note you haven’t reviewed.</p>
+        <p class="fine">This guided preview uses fictional records. The new workflow is in development. <a href="#downloads">See what ships today.</a></p>
+      </div>
     </div>
-    <div class="sample" aria-label="Interactive example">
-      <div class="sample-head"><svg class="ico"><use href="#folder"/></svg> Field Journal <span>Sample project</span></div>
-      <div class="brief">
-        <h3>Issue 03 · Print plan</h3>
-        <div class="switch" role="group" aria-label="Project views">
-          <button type="button" aria-pressed="true" data-view="highlights">Highlights</button>
-          <button type="button" aria-pressed="false" data-view="timeline">Decision timeline</button>
-          <button type="button" aria-pressed="false" data-view="related">Across projects</button>
+    <div class="sample" role="region" aria-label="Interactive project continuity preview">
+      <div class="sample-head">
+        <div class="sample-title"><svg class="ico" aria-hidden="true"><use href="#folder"/></svg><strong>Orchard · Mobile release</strong></div>
+        <button type="button" id="restart" class="mini subtle" hidden><svg class="ico" aria-hidden="true"><use href="#history"/></svg>Restart</button>
+      </div>
+      <div class="sample-nav" hidden>
+        <div role="tablist" class="switch" aria-label="Preview workflow">
+          <button type="button" role="tab" id="home-tab" aria-controls="project-home" aria-selected="true" tabindex="0">Project home</button>
+          <button type="button" role="tab" id="ask-tab" aria-controls="ask-project" aria-selected="false" tabindex="-1">Ask</button>
+          <button type="button" role="tab" id="handoff-tab" aria-controls="handoff" aria-selected="false" tabindex="-1">Handoff</button>
         </div>
-        <div class="view" id="highlights">
-          <p>The first print run was set at 500 copies <button class="cite" aria-label="Source 1" data-source="1">[1]</button>. After preorders closed, the team cut it to 300 to leave room in the budget for recycled paper <button class="cite" aria-label="Source 2" data-source="2">[2]</button>.</p>
+        <span class="sample-scope" id="scope">2 sources included</span>
+      </div>
+      <div class="workbench">
+        <div class="left-pane">
+          <section role="tabpanel" id="project-home" aria-labelledby="home-tab">
+            <h3>Monday is the new target.</h3>
+            <ol class="timeline">
+              <li><time datetime="2027-05-02">May 02</time>
+                <p>You picked Friday for the release. <button type="button" class="cite" data-source="1" aria-label="Source 1" aria-controls="evidence" aria-pressed="false">[1]</button></p>
+              </li>
+              <li class="saved"><time datetime="2027-05-03">May 03</time>
+                <p><strong>Saved place</strong> · Check both phones before announcing the release.</p>
+              </li>
+              <li><time datetime="2027-05-08">May 08</time>
+                <p>You moved it to Monday after offline sync failed on older phones. <button type="button" class="cite" data-source="2" aria-label="Source 2" aria-controls="evidence" aria-pressed="true">[2]</button></p>
+              </li>
+              <li data-qa-only hidden><time datetime="2027-05-10">May 10</time>
+                <p>The new phone passed. A second test on the older phone is still open. <button type="button" class="cite" data-source="3" aria-label="Source 3" aria-controls="evidence" aria-pressed="false">[3]</button></p>
+              </li>
+            </ol>
+            <div class="suggestion" id="suggestion" hidden>
+              <div class="suggestion-info">
+                <strong id="suggestion-heading">Suggested for Orchard</strong>
+                <p id="suggestion-detail">QA notes also mention offline sync and an older phone.</p>
+              </div>
+              <button type="button" class="mini" id="review-note" aria-controls="evidence">Review note</button>
+            </div>
+            <button type="button" class="more advance" data-next="ask" hidden>Ask a question <svg aria-hidden="true" class="ico"><use href="#arrow"/></svg></button>
+          </section>
+          <section role="tabpanel" id="ask-project" aria-labelledby="ask-tab" hidden>
+            <h3>Ask about this release</h3>
+            <button type="button" class="previous" id="previous-question" hidden></button>
+            <div id="conversation" tabindex="-1" class="conversation" aria-live="polite" aria-atomic="true"></div>
+            <div class="circle-label">Follow up</div>
+            <div id="prompts" class="prompts" role="group" aria-label="Sample follow-up questions"></div>
+            <button type="button" id="ask-review" class="mini" aria-controls="evidence">Review suggested QA notes</button>
+            <button type="button" class="more advance" data-next="handoff">Review a handoff <svg aria-hidden="true" class="ico"><use href="#arrow"/></svg></button>
+          </section>
+          <section role="tabpanel" id="handoff" aria-labelledby="handoff-tab" hidden>
+            <h3>Start the next session</h3>
+            <p class="handoff-intro">Choose what to include. Your original conversations and local file paths stay out of this draft.</p>
+            <fieldset class="selection">
+              <legend class="circle-label">Include in the handoff</legend>
+              <label><input type="checkbox" name="include" value="plan" checked> Current release target</label>
+              <label><input type="checkbox" name="include" value="why" checked> Reason for the delay</label>
+              <label data-qa-only hidden><input type="checkbox" name="include" value="tests"> Test results</label>
+              <label data-qa-only hidden><input type="checkbox" name="include" value="owner"> Open question about the retest</label>
+              <label><input type="checkbox" name="include" value="task" checked> Request a test plan</label>
+            </fieldset>
+            <button type="button" class="more" data-next="home">Revisit project sources <svg aria-hidden="true" class="ico"><use href="#arrow"/></svg></button>
+          </section>
         </div>
-        <div class="view" id="timeline" hidden>
-          <p><time>May 06</time> Start with 500 copies <button class="cite" aria-label="Source 1" data-source="1">[1]</button></p>
-          <p><time>May 24</time> Reduce the run to 300 <button class="cite" aria-label="Source 2" data-source="2">[2]</button></p>
+        <div class="right-pane">
+          <div id="evidence" tabindex="-1" role="region" aria-labelledby="evidence-heading">
+            <div class="circle-label" id="evidence-heading"><svg aria-hidden="true" class="ico"><use href="#note"/></svg><span id="source-kind">Original passage</span></div>
+            <div aria-live="polite" aria-atomic="true" id="passages">
+              <article data-passage="1" hidden>
+                <h4>[1] Codex</h4>
+                <p class="byline">You · May 02</p>
+                <blockquote>We’ve finished the last round of edits. <mark>We decided to ship the mobile app on Friday.</mark> I’ll prepare the announcement.</blockquote>
+              </article>
+              <article data-passage="2">
+                <h4>[2] Claude Code</h4>
+                <p class="byline">You · May 08</p>
+                <blockquote>Hold the announcement. <mark>We moved the mobile release to Monday because offline sync failed on older phones.</mark> Let’s check both devices again.</blockquote>
+              </article>
+              <article data-passage="3" hidden>
+                <h4>[3] QA notes</h4>
+                <p class="byline">Local file · May 10</p>
+                <blockquote><mark>Offline sync passed on the new phone. The older phone still needs a second test.</mark> Who will retest offline sync on the older phone?</blockquote>
+              </article>
+              <article data-passage="4" hidden>
+                <h4>[4] QA notes</h4>
+                <p class="byline">Local file · May 10</p>
+                <blockquote>Offline sync passed on the new phone. The older phone still needs a second test. <mark>Who will retest offline sync on the older phone?</mark></blockquote>
+              </article>
+            </div>
+            <div class="review-actions" id="review-actions" hidden>
+              <p>Include this whole note in the sample project?</p>
+              <div class="review-buttons">
+                <button type="button" class="button small" id="include-qa">Include note</button>
+                <button type="button" class="mini" id="exclude-qa">Keep out</button>
+              </div>
+            </div>
+            <div class="evidence-help" id="evidence-help">Choose a numbered source to see the original words.</div>
+          </div>
+          <div class="handoff-draft" id="handoff-draft" hidden>
+            <div class="circle-label"><svg aria-hidden="true" class="ico"><use href="#note"/></svg> Exact text to copy</div>
+            <div class="draft-text" id="draft-text" tabindex="-1" aria-live="polite"></div>
+            <label class="approve"><input id="approval" type="checkbox">I’ve reviewed this text.</label>
+            <button type="button" class="button small" id="copy-handoff" disabled><svg aria-hidden="true" class="ico"><use href="#copy"/></svg>Copy sample handoff</button>
+            <p class="mini-note" id="copy-result" role="status">Nothing is sent to an assistant.</p>
+          </div>
         </div>
-        <div class="view" id="related" hidden>
-          <p>Both Field Journal <button class="cite" aria-label="Source 2" data-source="2">[2]</button> and the Trail Guide <button class="cite" aria-label="Source 3" data-source="3">[3]</button> cover recycled paper. The guide also records hands-on experience testing paper stock.</p>
+      </div>
+      <div class="sample-foot"><svg aria-hidden="true" class="ico"><use href="#lock"/></svg> Fictional sample · No files opened · No account</div>
+      <div id="sample-status" class="sr" role="status"></div>
+    </div>
+    <noscript><p>JavaScript enables the guided demo. You can read the sample decision above and download the current beta below.</p></noscript>
+  </section>
+  <section class="process" aria-labelledby="features-title">
+    <div class="wrap">
+      <div class="eyebrow">In the current release · 0.8.1</div>
+      <h2 id="features-title">What you can do <em>today.</em></h2>
+      <div class="steps">
+        <div>
+          <h3>Search across tools.</h3>
+          <p>Import the local histories and files you choose. Find a phrase or a topic, then open the surrounding conversation.</p>
         </div>
-        <div class="quote" id="evidence" aria-live="polite" aria-atomic="true">
-          <article data-passage="1" hidden>
-            <h4>[1] <span>Launch notes</span> · May 06</h4>
-            <p>The printer has a slot in June. <mark>We decided to print 500 copies of the journal.</mark> Check the proof on Friday.</p>
-          </article>
-          <article data-passage="2">
-            <h4>[2] <span>Preorders.md</span> · May 24</h4>
-            <p>Preorders closed yesterday. <mark>We changed the run to 300 copies so we can afford recycled paper.</mark> I’ll email the printer.</p>
-          </article>
-          <article data-passage="3" hidden>
-            <h4>[3] <span>Trail Guide · Proofs</span> · June 02</h4>
-            <p>The map needs more contrast. <mark>I tested three kinds of recycled paper for the trail guide.</mark> The lightest sheet shows ink through the back.</p>
-          </article>
+        <div>
+          <h3>Revisit a decision.</h3>
+          <p>Add conversations to a project and build a brief. Follow the timeline from the original plan to a change of direction. Each source opens the exact passage.</p>
+        </div>
+        <div>
+          <h3>Reuse past work.</h3>
+          <p>Compare selected projects for shared topics and examples of work you’ve done. Check the supporting messages before applying a past solution.</p>
         </div>
       </div>
     </div>
   </section>
 
-  <section class="process" aria-label="Using your vault">
-    <div class="wrap steps">
-      <div><span class="eyebrow">01 / Collect</span><h3>Choose what goes in.</h3><p>Import local AI histories, Markdown, text or JSON files. Search by phrase, tool or project and open the whole conversation.</p></div>
-      <div><span class="eyebrow">02 / Revisit</span><h3>Keep the turning points.</h3><p>Repeated passages stay together. A change of plan gets its own place in the timeline. Rebuild the brief and the vault reuses unchanged messages.</p></div>
-      <div><span class="eyebrow">03 / Connect</span><h3>See what overlaps.</h3><p>Compare selected projects to find recurring topics and examples of work you’ve done. Open the sources to judge how relevant each match is.</p></div>
-    </div>
-  </section>
-
-  <section class="wrap downloads" id="downloads">
+  <section class="wrap downloads" id="downloads" aria-labelledby="downloads-title">
     <div class="download-intro">
-      <div class="eyebrow"><span class="dot"></span> <span id="release">Downloads</span></div>
-      <h2>Start your <em>vault.</em></h2>
-      <p>Choose macOS, Linux or the portable browser edition for Windows. Open the app and select <strong>Explore sample dataset</strong> to try it with fictional conversations. When you’re ready, create a vault with a passphrase you can keep safe.</p>
+      <div class="eyebrow"><span class="dot"></span> <span id="release">Version 0.8.1 beta</span></div>
+      <h2 id="downloads-title">Start your <em>vault.</em></h2>
+      <p>Start with <strong>Explore sample dataset</strong>. Search for <strong>watering</strong> and open a result to see what the community garden team decided. You can try this before importing anything.</p>
+      <p class="minor">The Orchard preview shows what’s coming next. Project suggestions, conversational search and reviewed AI handoffs are still in development.</p>
       <p class="minor">Updating? Back up your encrypted vault and test the new version on a copy first.</p>
-      <a class="more" id="notes" href="https://github.com/xvautier/bymyself-ai/releases">Release notes and checksums <svg class="ico"><use href="#up"/></svg></a>
+      <a class="more" id="notes" href="https://github.com/xvautier/bymyself-ai/releases/tag/v0.8.1">Release notes and checksums <svg aria-hidden="true" class="ico"><use href="#up"/></svg></a>
     </div>
     <div id="packages">
-      <p>Find the <a href="https://github.com/xvautier/bymyself-ai/releases">published releases on GitHub</a> or <a href="/source/BYMYSELF.ai-source.zip">download the source</a>.</p>
+      <article class="package" id="download-macos-0.8.1" data-platform="macos">
+        <div>
+          <h3>macOS</h3>
+          <p>macOS 14 or later. Extract the ZIP, then move bymyself.ai to Applications. Tested on Apple Silicon, with the Intel build tested through Rosetta.</p>
+          <details>
+            <summary>SHA-256</summary>
+            <code>405f8ad51c0eab89d9e183e91699a27d1419616f36b1ac237d2954a1133899bb</code>
+          </details>
+        </div>
+        <a class="download" aria-label="Download macOS 0.8.1 ZIP" href="https://github.com/xvautier/bymyself-ai/releases/download/v0.8.1/bymyself.ai-macOS.zip"><svg aria-hidden="true" class="ico"><use href="#down"/></svg> ZIP</a>
+      </article>
+      <article class="package" id="download-linux-0.8.1" data-platform="linux">
+        <div>
+          <h3>Linux · x64</h3>
+          <p>Ubuntu 24.04. Extract with permissions intact and run <code>./bymyself</code>. Requires Python 3, libseccomp2 and Chromium sandbox support.</p>
+          <details>
+            <summary>SHA-256</summary>
+            <code>1e292c467e548e55332402e4b348844d201ecdfe0eeee03e70eb094d559af854</code>
+          </details>
+        </div>
+        <a class="download" aria-label="Download Linux · x64 0.8.1 ZIP" href="https://github.com/xvautier/bymyself-ai/releases/download/v0.8.1/bymyself.ai-Linux-x64.zip"><svg aria-hidden="true" class="ico"><use href="#down"/></svg> ZIP</a>
+      </article>
+      <article class="package" id="download-portable-0.8.1" data-platform="portable">
+        <div>
+          <h3>Portable · Windows, Mac and Linux</h3>
+          <p>Extract the ZIP and open <code>BYMYSELF.ai.html</code> locally in a browser with Web Crypto. Use this edition on Windows while the native build awaits Windows Sandbox testing.</p>
+          <details>
+            <summary>SHA-256</summary>
+            <code>fd46325b2cc75a41bad24015f1b096034a0d329c1a8dc82a734bb4e62024ad1e</code>
+          </details>
+        </div>
+        <a class="download" aria-label="Download Portable · Windows, Mac and Linux 0.8.1 ZIP" href="https://github.com/xvautier/bymyself-ai/releases/download/v0.8.1/bymyself.ai-portable.zip"><svg aria-hidden="true" class="ico"><use href="#down"/></svg> ZIP</a>
+      </article>
+      <article class="package" id="download-source-0.8.1" data-platform="source">
+        <div>
+          <h3>Source code</h3>
+          <p>The exact source used for this release, including build instructions and tests.</p>
+          <details>
+            <summary>SHA-256</summary>
+            <code>7bf5c68b7933ef6c8396efbcda4e1790a9604689847b6ab615b2c381b608aa15</code>
+          </details>
+        </div>
+        <a class="download" aria-label="Download Source code 0.8.1 ZIP" href="https://github.com/xvautier/bymyself-ai/releases/download/v0.8.1/bymyself.ai-source.zip"><svg aria-hidden="true" class="ico"><use href="#down"/></svg> ZIP</a>
+      </article>
     </div>
   </section>
-  <section class="wrap faq" id="privacy">
+  <aside class="wrap server" aria-labelledby="server-title">
     <div>
-      <div class="eyebrow"><svg class="ico"><use href="#lock"/></svg> Your data</div>
-      <h2>Local by <em>design.</em></h2>
-      <a class="more" href="/trust">Read the privacy guide <svg class="ico"><use href="#arrow"/></svg></a>
+      <div class="eyebrow">Separate edition</div>
+      <h3 id="server-title">Run your own context server</h3>
+    </div>
+    <p>BYMYSELF Server collects entries from authorized sources on a Mac or Linux computer you manage. It uses local SQLite, with its own access and network settings.</p>
+    <a class="more" href="https://github.com/xvautier/bymyself-ai/blob/server-v0.1.0/server/README.md">Server guide <svg aria-hidden="true" class="ico"><use href="#up"/></svg></a>
+  </aside>
+
+  <section class="wrap faq" id="privacy" aria-labelledby="privacy-title">
+    <div>
+      <div class="eyebrow"><svg aria-hidden="true" class="ico"><use href="#lock"/></svg> Your data</div>
+      <h2 id="privacy-title">Local by <em>design.</em></h2>
+      <a class="more" href="/trust" data-file="trust.html">Read the privacy guide <svg aria-hidden="true" class="ico"><use href="#arrow"/></svg></a>
     </div>
     <div class="questions">
-      <details open><summary>Where are my conversations stored?</summary><p>Your computer holds the encrypted vault. Keep it in a private folder outside cloud sync. You control which files to import and whether to export anything.</p></details>
-      <details><summary>Can I use it without an internet connection?</summary><p>Yes. Once you have the app, import, search and project analysis work offline. The portable edition runs in your browser, where extensions and browser permissions still apply.</p></details>
-      <details><summary>Do I need a language model?</summary><p>Search, highlights, decisions and cross-project discovery work without model weights. To draft a short narrative, select a trusted local Qwen2.5 1.5B Instruct Q4_K_M GGUF file. The app doesn’t download it. Check each generated paragraph against its sources.</p></details>
+      <details open><summary>Where do my conversations go?</summary><p>The vault stores your imported conversations in an encrypted file on your computer. Keep it outside cloud sync. You decide what to import, back up or share.</p></details>
+      <details><summary>Does the vault work offline?</summary><p>Yes. Once you have the app, you can import, search and build project briefs offline. The portable edition runs in your browser, where extensions and browser permissions still apply.</p></details>
+      <details><summary>Do I need to install a model?</summary><p>You can search, review highlights and compare projects without a language model. For a narrative draft in 0.8.1, select a trusted local Qwen2.5 1.5B Instruct Q4_K_M GGUF file. The app doesn’t download it. Check generated text against the original passages.</p></details>
+      <details><summary>Does the demo send anything to an AI?</summary><p>No. It uses fictional messages already on this page. Copying a reviewed handoff places only the selected sample text on your clipboard. You decide whether to paste it anywhere.</p></details>
       <details><summary>Can I recover a forgotten passphrase?</summary><p>There’s no account recovery service. Store your passphrase separately and keep a backup of your encrypted vault. Treat any plaintext exports as private files.</p></details>
+      <details><summary>How can I get help without sharing my data?</summary><p>Try repeating the problem with the fictional sample. Keep your vault, chats and passphrase private. <a href="/trust#support" data-file="trust.html#support">Choose where to report a problem</a> and see which details to include.</p></details>
     </div>
   </section>
 </main>
 <footer>
   <div class="wrap foot">
-    <a class="brand" href="/"><img src="/icon.png" width="29" height="29" alt="">bymyself.ai</a>
+    <a class="brand" href="/" data-file="index.html"><img src="icon.png" width="29" height="29" alt="">bymyself.ai</a>
     <nav aria-label="Footer">
-      <a href="/trust">Privacy</a>
+      <a href="/trust" data-file="trust.html">Privacy</a>
       <a href="https://github.com/xvautier/bymyself-ai/releases">Releases</a>
-      <a href="https://github.com/xvautier/bymyself-ai/issues">Report an issue <svg class="ico"><use href="#up"/></svg></a>
+      <a href="/trust#support" data-file="trust.html#support">Get help</a>
     </nav>
     <span>Free and open source · MIT</span>
   </div>

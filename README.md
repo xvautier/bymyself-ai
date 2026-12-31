@@ -92,6 +92,19 @@ Build again after importing or editing evidence. Each build reports new, changed
 
 The encrypted vault can retain an optional index of record IDs, fingerprints, roles, passage offsets, labels and scores. It contains no extra copy of the conversation text. The Mac app saves the index automatically. Choose **Save encrypted vault** in the portable or desktop app to keep it across sessions. The standalone HTML reader can reuse a saved index and update it in memory. It leaves the file unchanged. Locking clears the open brief. All processing runs on your device without network access, model downloads or extra files.
 
+### Discover across projects
+
+In **Projects**, choose **Discover across projects**. All projects with saved conversations start selected. Review the selection, keep at least two, then choose **Analyze**. Use **Change projects** to narrow the comparison.
+
+- **Shared knowledge** finds recurring terms and phrases in distinct passages from separate conversations across projects. Questions and assistant replies can contribute. Filing a conversation under multiple projects or copying the same evidence cannot establish a connection on its own.
+- **Expertise signals** looks for first-person accounts of completed work in user messages from at least two projects. For example, installing a system in one project and repairing it in another can surface together. Assistant replies, team reports and requests alone do not establish personal experience.
+
+Select a topic and follow any numbered **Source** to read the highlighted passage in context. The project and conversation counts on each topic describe its cited examples. Each view shows up to 16 topics with up to six examples per topic. English wording rules can miss paraphrases, overlook relevant work or misinterpret a quote. Review the examples before drawing conclusions about expertise.
+
+Discovery scans the selected conversations on demand. It respects manual exclusions and runs without classification, a language model or a network connection. Results stay in memory while the view is open. The analysis neither edits the projects nor adds a profile to the vault or its exports.
+
+Try **Explore sample dataset → Discover across projects** to compare three fictional garden projects. Soil moisture appears in discussion, while drip irrigation also appears in first-person reports of completed work.
+
 ### Optional offline narrative
 
 Open **Projects → Build Brief → Narrative**. Choose an existing **Qwen2.5 1.5B Instruct Q4_K_M** model in GGUF v3 format, then choose **Generate**. The file may be extensionless. Use a fully downloaded, trusted file on local storage. Allow about 940 MiB for the file and additional working memory during generation. The CPU inference code ships with the app. The app never downloads weights or connects to an inference service. Highlights and the decision timeline work without a model.

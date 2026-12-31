@@ -14,7 +14,7 @@ public enum ProjectBrief {
         public let kind: String
         public let quote: String
 
-        fileprivate let project: LocalProject
+        public let project: LocalProject
         public let conversationKey: String
         fileprivate let digest: String
         fileprivate let offset: Int
@@ -124,7 +124,7 @@ public enum ProjectBrief {
     private enum Failure: Error { case unavailable, invalidResult }
 
     private static let hex = Array("0123456789abcdef".utf8)
-    private static func fingerprint(_ text: String) -> String {
+    static func fingerprint(_ text: String) -> String {
         var bytes = [UInt8]()
         bytes.reserveCapacity(64)
         for byte in SHA256.hash(data: Data(text.utf8)) {
@@ -179,8 +179,9 @@ public enum ProjectBrief {
                     cache.entries[record.id] = old
                 } else {
                     if old == nil { stats.added += 1 } else { stats.changed += 1 }
-                    let spans = try scan(builder, arguments, large: record.text.utf8.count > 64 * 1024)
-                    cache.entries[record.id] = Entry(digest: digest, role: role, spans: spans)
+                    let value = try scan(builder, arguments, large: record.text.utf8.count > 64 * 1024)
+                    guard let tuples = value.toArray() as? [[Any]] else { throw Failure.invalidResult }
+                    cache.entries[record.id] = Entry(digest: digest, role: role, spans: try tuples.map(Span.init))
                 }
                 guard context.exception == nil else { throw Failure.invalidResult }
             }
@@ -195,34 +196,27 @@ public enum ProjectBrief {
               let omitted = summary["omitted"] as? Int, context.exception == nil
         else { throw Failure.invalidResult }
 
-        func citation(_ item: [String: Any]) throws -> Citation {
+        func bind(_ item: [String: Any]) throws -> Citation {
             try Task.checkCancellation()
-            guard let index = item["index"] as? Int, contents.records.indices.contains(index),
-                  let start = item["start"] as? Int, let end = item["end"] as? Int,
-                  let kind = item["kind"] as? String else { throw Failure.invalidResult }
+            guard let index = item["index"] as? Int, contents.records.indices.contains(index) else {
+                throw Failure.invalidResult
+            }
             let record = contents.records[index]
-            guard let entry = cache.entries[record.id],
-                  start >= 0, end > start, end <= record.text.utf16.count,
-                  let range = Range(NSRange(location: start, length: end - start), in: record.text)
-            else { throw Failure.invalidResult }
-            return Citation(
-                recordID: record.id, sourceID: record.sourceID, sourceName: record.sourceName,
-                role: record.role, timestamp: record.timestamp, kind: kind, quote: String(record.text[range]),
-                project: project, conversationKey: ProjectEvidence.conversationKey(for: record),
-                digest: entry.digest, offset: start
-            )
+            guard let entry = cache.entries[record.id] else { throw Failure.invalidResult }
+            return try citation(item, record: record, project: project, digest: entry.digest)
         }
         func group(_ item: [String: Any]) throws -> Group {
             guard let decision = item["decision"] as? String, let count = item["count"] as? Int,
                   let sources = item["sources"] as? [[String: Any]], !sources.isEmpty, sources.count <= count
             else { throw Failure.invalidResult }
-            return try Group(decision: decision, count: count, sources: sources.map(citation))
+            return try Group(decision: decision, count: count, sources: sources.map(bind))
         }
         return try Result(highlights: highlights.map(group), timeline: timeline.map(group), omitted: omitted,
                           stats: stats, project: project, cache: cache)
     }
 
-    private static func scan(_ builder: JSValue, _ arguments: [Any], large: Bool) throws -> [Span] {
+    // Both local scanners use the same generator protocol for cancellation within long inputs.
+    static func scan(_ builder: JSValue, _ arguments: [Any], large: Bool) throws -> JSValue {
         let result: JSValue?
         if large {
             guard let steps = builder.invokeMethod("scan", withArguments: arguments)
@@ -241,8 +235,23 @@ public enum ProjectBrief {
         } else {
             result = builder.invokeMethod("add", withArguments: arguments)
         }
-        guard let tuples = result?.toArray() as? [[Any]] else { throw Failure.invalidResult }
-        return try tuples.map(Span.init)
+        guard let result, builder.context.exception == nil else { throw Failure.invalidResult }
+        return result
+    }
+
+    static func citation(
+        _ item: [String: Any], record: InteractionRecord, project: LocalProject, digest: String
+    ) throws -> Citation {
+        guard let start = item["start"] as? Int, let end = item["end"] as? Int,
+              let kind = item["kind"] as? String, start >= 0, end > start, end <= record.text.utf16.count,
+              let range = Range(NSRange(location: start, length: end - start), in: record.text)
+        else { throw Failure.invalidResult }
+        return Citation(
+            recordID: record.id, sourceID: record.sourceID, sourceName: record.sourceName,
+            role: record.role, timestamp: record.timestamp, kind: kind, quote: String(record.text[range]),
+            project: project, conversationKey: ProjectEvidence.conversationKey(for: record),
+            digest: digest, offset: start
+        )
     }
 
     /// Imports can refresh a message under the same ID. Reject stale references even if the

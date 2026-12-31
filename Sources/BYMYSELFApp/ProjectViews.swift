@@ -12,6 +12,7 @@ struct ProjectsTab: View {
     @State private var confirmRemoval = false
     @State private var showingAll = false
     @State private var showingBrief = false
+    @State private var showingDiscovery = false
     @State private var page = 0
     @State private var query = ""
     @State private var evidenceError: String?
@@ -24,6 +25,9 @@ struct ProjectsTab: View {
             HStack {
                 Text("Projects").font(WorkbenchTheme.mono(25, bold: true))
                 Spacer()
+                Button("Discover across projects", systemImage: "square.grid.2x2") { showingDiscovery = true }
+                    .buttonStyle(WorkbenchButtonStyle())
+                    .disabled(model.busy)
                 Button("New Project", systemImage: "plus") { editor = ProjectEditor() }
                     .buttonStyle(WorkbenchButtonStyle(prominent: true))
                     .disabled(model.busy)
@@ -67,8 +71,12 @@ struct ProjectsTab: View {
             page = 0
             evidenceError = nil
         }
-        // Edits and locks invalidate the visible brief. Saving its cache does not.
-        .onReceive(model.$briefRevision.dropFirst()) { _ in showingBrief = false }
+        // Edits and locks invalidate any view of saved evidence. Cache saves do not.
+        .onReceive(model.$briefRevision.dropFirst()) { _ in
+            showingBrief = false
+            showingDiscovery = false
+        }
+        .sheet(isPresented: $showingDiscovery) { ProjectDiscoveryView(contents: contents) }
         .onChange(of: query) { page = 0 }
         .onChange(of: showingAll) { page = 0 }
         .onChange(of: model.contents == nil) { _, locked in

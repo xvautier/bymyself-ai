@@ -271,6 +271,23 @@ async function runPageVerification(passphrase, fixture, savedVault) {
   document.querySelector(".brief-highlights").click();
   if (!document.querySelector(".brief-source")) throw new Error("Highlights must remain available without a model.");
   document.querySelector(".brief-close").click();
+  byId("sample-discovery").click();
+  const discovery = byId("brief-dialog");
+  if (discovery.querySelectorAll(".discovery-project:checked").length !== 3 ||
+      discovery.querySelector(".discovery-topic")) throw new Error("Discovery must wait for explicit analysis.");
+  discovery.querySelector(".discovery-run").click();
+  await waitFor(() => discovery.querySelector(".discovery-expertise"), "cross-project discovery");
+  if (!discovery.textContent.includes("soil moisture")) throw new Error("Missing shared knowledge.");
+  discovery.querySelector(".discovery-expertise").click();
+  if (discovery.textContent.includes("soil moisture") || !discovery.textContent.includes("drip irrigation")) {
+    throw new Error("Expertise must distinguish personal work from discussion.");
+  }
+  discovery.querySelector(".discovery-summary").click();
+  const quote = discovery.querySelector(".brief-excerpt").textContent;
+  discovery.querySelector(".brief-source").click();
+  await waitFor(() => discovery.querySelector("mark"), "opening a cross-project citation");
+  if (discovery.querySelector("mark").textContent !== quote) throw new Error("Wrong discovery citation.");
+  discovery.querySelector(".brief-close").click();
   byId("exit-sample").click();
   byId("passphrase").value = byId("confirm").value = passphrase;
   byId("authenticate").requestSubmit();
@@ -434,7 +451,7 @@ async function verifyWindow(window, download, fixture) {
   }
   await window.loadFile(page);
   await window.webContents.executeJavaScript(`${verification}(${argumentsJSON}, ${JSON.stringify(savedVault)})`, true);
-  return { ...result, encryptedExport: true, brandingVerified: true, projectBriefVerified: true };
+  return { ...result, encryptedExport: true, brandingVerified: true, projectBriefVerified: true, projectDiscoveryVerified: true };
 }
 
 function writeReport(result) {

@@ -85,6 +85,9 @@
           <h3>Why did the schedule change?</h3>
           <p>Build a brief and open the decision timeline. Check both sources for the original plan and find out why the days changed.</p>
           <button id="sample-brief" class="primary" type="button">Build brief</button>
+          <h3>What connects the projects?</h3>
+          <p>Compare three fictional garden projects. Follow a topic to see the work described in each one.</p>
+          <button id="sample-discovery" type="button" aria-haspopup="dialog">Discover across projects</button>
         </aside>
         <section class="panel" id="import-panel" aria-labelledby="import-title">
           <h2 id="import-title">Import transcripts</h2>
@@ -173,7 +176,10 @@
         </section>
       </div>
       <section class="panel" id="projects-panel" aria-labelledby="projects-title" hidden>
-        <h2 id="projects-title">Projects</h2>
+        <div class="discovery-heading">
+          <h2 id="projects-title">Projects</h2>
+          <button type="button" id="discover-projects" aria-haspopup="dialog">Discover across projects</button>
+        </div>
         <p class="hint">Choose conversations for a project. Build a brief to review highlights and follow decisions back to the original messages.</p>
         <form id="project-form" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
           <label for="project-name">Project name</label>

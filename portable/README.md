@@ -23,6 +23,8 @@ Open **Projects** and choose **Manage conversations** to add or remove evidence 
 
 Choose **Build brief** on a project. **Highlights** groups repeated passages. **Decision timeline** shows decisions, directions and changes of plan from user messages, with undated entries separate. English wording rules suggest the labels. Follow any numbered **Source** to check its exact wording in the conversation. **Earlier**, **Later**, and **Jump to quote** let you read around it.
 
+Use **Projects → Discover across projects** to compare at least two projects on this device. Review the selection and choose **Analyze**. Expand a topic in **Shared knowledge** or **Expertise signals** and choose a numbered **Source** to check the exact passage. Discovery uses saved messages and requires no model. Newly saved HTML vaults also offer discovery after unlock. [How evidence is selected](../README.md#discover-across-projects)
+
 For an optional **Narrative**, select a trusted local **Qwen2.5 1.5B Instruct Q4_K_M** GGUF file (about 940 MiB) and choose **Generate narrative**. The app runs the embedded CPU model on selected evidence and attaches clickable sources to each paragraph. Review the original wording before relying on the draft. No account, service or model download is involved. Close the brief to clear the draft. [Model requirements and privacy](../README.md#optional-offline-narrative)
 
 Build again after changing the project evidence to see how many messages were reused, added, changed or removed. **Save encrypted vault** keeps a compact index of matches in the encrypted file. The standalone reader can reuse it offline. Closing the dialog clears the displayed brief and locking clears the unlocked data.

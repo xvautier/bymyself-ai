@@ -13,14 +13,8 @@ struct ProjectBriefView: View {
     @StateObject private var narrative = ProjectNarrativeSession()
     @State private var brief: ProjectBrief.Result?
     @State private var failed = false
-    @State private var source: Source?
+    @State private var source: ProjectSource?
     @State private var sourceUnavailable = false
-
-    private struct Source: Identifiable {
-        let id: Int
-        let passage: ProjectBrief.Passage
-        let position: Int
-    }
 
     var body: some View {
         VStack {
@@ -63,26 +57,7 @@ struct ProjectBriefView: View {
             brief = nil
         }
         .sheet(item: $source) { source in
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("Source [\(source.id)]").font(WorkbenchTheme.mono(18, bold: true))
-                    Spacer()
-                    Button(section == .narrative ? "Back to narrative" : "Back to brief") { self.source = nil }
-                        .buttonStyle(WorkbenchButtonStyle())
-                        .keyboardShortcut(.cancelAction)
-                }
-                let record = source.passage.record
-                Text([record.sourceName, record.relativePath].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .foregroundStyle(WorkbenchTheme.muted)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-                    .textSelection(.enabled)
-                PassageReader(passage: source.passage, position: source.position)
-            }
-            .padding(18)
-            .frame(width: 620, height: 420)
-            .background(WorkbenchTheme.paper)
-            .background { WindowProtection().frame(width: 0, height: 0) }
+            ProjectSourceSheet(source: source, backLabel: section == .narrative ? "Back to narrative" : "Back to brief")
         }
         .alert("This passage is no longer available.", isPresented: $sourceUnavailable) {
             Button("Show Records", action: cancel)
@@ -251,12 +226,8 @@ struct ProjectBriefView: View {
     private func sourceLink(_ citation: ProjectBrief.Citation, number: Int, showDate: Bool) -> some View {
         HStack(spacing: 10) {
             Button("Source [\(number)]") {
-                guard let passage = ProjectBrief.resolve(citation, in: contents),
-                      let position = passage.conversation.firstIndex(where: { $0.id == passage.record.id }) else {
-                    sourceUnavailable = true
-                    return
-                }
-                source = Source(id: number, passage: passage, position: position)
+                source = ProjectSource(citation, number: number, in: contents)
+                sourceUnavailable = source == nil
             }
             .buttonStyle(WorkbenchButtonStyle())
             .fixedSize()
@@ -280,6 +251,49 @@ struct ProjectBriefView: View {
 
 private func dateLabel(_ date: Date?) -> String {
     date?.formatted(date: .abbreviated, time: .shortened) ?? "Undated"
+}
+
+struct ProjectSource: Identifiable {
+    let id: Int
+    let passage: ProjectBrief.Passage
+    let position: Int
+
+    init?(_ citation: ProjectBrief.Citation, number: Int, in contents: VaultContents) {
+        guard let passage = ProjectBrief.resolve(citation, in: contents),
+              let index = passage.conversation.firstIndex(where: { $0.id == passage.record.id }) else { return nil }
+        self.id = number
+        self.passage = passage
+        self.position = index
+    }
+}
+
+struct ProjectSourceSheet: View {
+    let source: ProjectSource
+    let backLabel: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Source [\(source.id)]").font(WorkbenchTheme.mono(18, bold: true))
+                Spacer()
+                Button(backLabel) { dismiss() }
+                    .buttonStyle(WorkbenchButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+            }
+            let record = source.passage.record
+            Text([record.sourceName, record.relativePath].filter { !$0.isEmpty }.joined(separator: " · "))
+                .foregroundStyle(WorkbenchTheme.muted)
+                .lineLimit(2)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+            PassageReader(passage: source.passage, position: source.position)
+        }
+        .padding(18)
+        .frame(width: 620, height: 420)
+        .background(WorkbenchTheme.paper)
+        .background { WindowProtection().frame(width: 0, height: 0) }
+    }
 }
 
 private struct PassageReader: View {

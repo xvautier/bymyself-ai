@@ -15,6 +15,8 @@ Choose **Start classification** in **Classification** to tag records on your dev
 
 Choose **Build brief** in **Projects** to see grouped **Highlights** and a **Decision timeline**. Choose any numbered **Source** to highlight the original passage. Rebuild after changing project evidence to see which messages were reused. The encrypted vault can retain the local index for the next session.
 
+Use **Projects → Discover across projects** to compare at least two projects on this device. Review the selection and choose **Analyze**. Expand a topic in **Shared knowledge** or **Expertise signals** and choose a numbered **Source** to check the exact passage. Discovery uses saved messages and requires no model. Newly saved HTML vaults also offer discovery after unlock. [How evidence is selected](../README.md#discover-across-projects)
+
 For an optional **Narrative**, select a trusted local **Qwen2.5 1.5B Instruct Q4_K_M** GGUF file (about 940 MiB) and choose **Generate narrative**. The app runs the embedded CPU model on selected evidence and attaches clickable sources to each paragraph. Review the original wording before relying on the draft. No account, service or model download is involved. Close the brief to clear the draft. [Model requirements and privacy](../README.md#optional-offline-narrative)
 
 Use **Save encrypted vault** to write changes to an encrypted `index.html` in a private folder. Reopen that file with your passphrase to continue later. Keep a backup before moving between editions. Use [the portable browser guide](../portable/README.md) for the shared import, search, project, evidence, and local export workflows.

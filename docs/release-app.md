@@ -37,6 +37,13 @@ Run the following acceptance checks on an Apple Silicon Mac and an Intel Mac bef
 3. Build again and verify unchanged messages are reused. Add a conversation, remove another, and rebuild. Check the update counts, source links and absence of removed evidence. Save the encrypted vault, reopen it in the app and the HTML reader offline, and verify reuse after unlock.
 4. Lock during generation and again with a source open. Check that no excerpt remains visible and that the next successful build contains only the current evidence.
 
+### Verify cross-project discovery offline
+
+1. Disconnect the device. Use synthetic data only. Give two projects independent conversations describing completed work in the first person, plus questions about a different shared topic. Give a third project a private test phrase and leave it unchecked.
+2. Choose **Discover across projects**. Verify **Analyze** requires two projects with conversations. Compare them, check the question topic appears only in **Shared knowledge**, and check the completed work appears in **Expertise signals**. Open each numbered source and confirm the exact passage is highlighted in the right project. The unchecked project's phrase must be absent.
+3. File a single conversation under both projects and verify this alone creates no result. Try a copy of the same evidence in another file. Exclude one of the independent conversations, analyze again, and check that the excluded evidence disappears.
+4. Cancel analysis, lock with a source open, and verify no result remains visible. Save and reopen the encrypted HTML reader and repeat the checks offline. Stop if a source is wrong, excluded text is visible, or discovery needs a network connection or language model.
+
 ### Verify optional narrative generation
 
 The macOS target and the standalone browser module build from the same CPU kernel in `Sources/CNarrativeKernel`. The browser module is bundled for offline builds. The app accepts one Qwen2.5 1.5B Instruct GGUF v3 file with the Qwen2 tokenizer, Q4_K and Q6_K matrices and F32 norms and biases. The tested Q4_K_M file has SHA-256 `183715c435899236895da3869489cc30ac241476b4971a20285b1a462818a5b4`. Do not put weights or vaults in the source archive.

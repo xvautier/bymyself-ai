@@ -5,7 +5,8 @@ import test from "node:test";
 import vm from "node:vm";
 
 const resources = new URL("../Sources/BYMYSELFCore/Resources/", import.meta.url);
-const source = ["ProjectMembership", "ProjectBriefEngine", "ProjectBrief", "ProjectBriefView"]
+const source = ["ProjectMembership", "ProjectBriefEngine", "ProjectBrief", "ProjectBriefView",
+  "ProjectDiscoveryEngine", "ProjectDiscovery", "ProjectDiscoveryView"]
   .map(name => readFileSync(new URL(name + ".js", resources), "utf8")).join("\n");
 
 const project = { id: "2A7647BF-BA1F-4351-B9D2-4735538787D2", name: "Atlas", description: "Offline backups" };
@@ -34,7 +35,7 @@ function fixture() {
 }
 
 function runtime(options = {}) {
-  return vm.runInNewContext(source + "\n({ProjectBrief, ProjectBriefView})",
+  return vm.runInNewContext(source + "\n({ProjectBrief, ProjectBriefView, ProjectDiscovery})",
     { TextEncoder, crypto: webcrypto, performance, setTimeout, AbortController, DOMException, ...options });
 }
 
@@ -349,4 +350,54 @@ test("encrypted owner vault reuses the index after unlock and prunes exclusions 
   pruned.projects = [];
   const removed = await vaultCore.sealVault(pruned, key, salt, reader);
   assert.equal((await vaultCore.openVault(removed, password)).data.projectBriefCache, undefined);
+});
+
+test("discovery requires a selection, shares the verified source reader and drops pending results on lock", async () => {
+  const { ProjectBriefView, ProjectDiscovery } = runtime({ document: { createElement: tag => new Element(tag) } });
+  const dialog = new Element("dialog");
+  const view = ProjectBriefView(dialog, () => assert.fail("discovery must never write a project index"));
+  const data = ProjectDiscovery.sample();
+  const find = name => dialog.find(item => item.className === name);
+  const click = name => find(name).handlers.click();
+  view.discover(data);
+  assert.equal(find("discovery-topic"), undefined);
+  click("discovery-select");
+  assert.equal(find("discovery-run").disabled, true);
+  const boxes = find("discovery-choices").children.map(row => row.children[0]);
+  boxes[0].checked = true;
+  boxes[0].handlers.change();
+  assert.equal(find("discovery-run").disabled, true);
+  boxes[1].checked = true;
+  boxes[1].handlers.change();
+  assert.equal(find("discovery-run").disabled, false);
+  await click("discovery-run");
+  assert.equal(dialog.find(item => item.textContent === data.projects[2].name), undefined);
+  click("discovery-expertise");
+  const excerpt = find("brief-excerpt").textContent;
+  await click("brief-source");
+  const mark = dialog.find(n => n.tag === "mark");
+  assert.equal(mark.textContent, excerpt);
+  assert.ok(mark.scrolled);
+  assert.equal(find("brief-back").textContent, "Back to discovery");
+  click("brief-back");
+  assert.equal(find("discovery-expertise")["aria-pressed"], "true");
+  click("discovery-change");
+  assert.equal(boxes[2].checked, false);
+  const pending = click("discovery-run");
+  view.clear();
+  await pending;
+  assert.equal(dialog.open, false);
+  assert.equal(dialog.children.length, 0);
+});
+
+test("discovery disables analysis if fewer than two projects contain evidence", () => {
+  const { ProjectBriefView } = runtime({ document: { createElement: tag => new Element(tag) } });
+  const dialog = new Element("dialog");
+  const view = ProjectBriefView(dialog);
+  const data = fixture();
+  data.projects.push({ ...project, id: "empty", name: "No evidence" });
+  view.discover(data);
+  assert.ok(dialog.find(n => n.className === "discovery-empty"));
+  assert.equal(dialog.find(n => n.className === "discovery-run").disabled, true);
+  view.clear();
 });

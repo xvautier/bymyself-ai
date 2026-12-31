@@ -109,7 +109,10 @@
         <p id="total" class="note"></p>
       </div>
       <section id="brief-panel" class="panel" aria-labelledby="brief-title" hidden>
-        <h2 id="brief-title">Project briefs</h2>
+        <div class="discovery-heading">
+          <h2 id="brief-title">Project briefs</h2>
+          <button type="button" id="discover-projects" aria-haspopup="dialog">Discover across projects</button>
+        </div>
         <p class="note">Review key passages from the conversations included in a saved project.</p>
         <div class="filters">
           <div>
@@ -426,6 +429,9 @@
         const id = byId('brief-project').value;
         const project = ProjectMembership.projectList(contents).find(item => item.id === id);
         if (project) briefView.open(contents, project);
+      });
+      byId('discover-projects').addEventListener('click', () => {
+        if (contents) briefView.discover(contents);
       });
       byId('search').addEventListener('input', filterRecords);
       byId('source').addEventListener('change', filterRecords);

@@ -7,22 +7,30 @@ struct SampleLibraryView: View {
     @State private var selectedRecord: String?
     @State private var search = ""
     @State private var showingBrief = false
+    @State private var showingDiscovery = false
 
     var body: some View {
         VStack(spacing: 14) {
-            HStack(alignment: .top, spacing: 20) {
-                VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
                     Text(Self.project.name).font(WorkbenchTheme.mono(24, bold: true))
+                    Spacer()
+                    Button(exitLabel, action: close)
+                        .buttonStyle(WorkbenchButtonStyle())
+                        .keyboardShortcut(.cancelAction)
+                }
+                HStack(spacing: 12) {
                     Text(showingBrief ? "Open the decision timeline to see why the garden volunteers changed watering days."
                          : "Search these fictional conversations for “watering” or build a brief to find the latest schedule.")
                         .foregroundStyle(WorkbenchTheme.muted)
+                    Spacer()
+                    Button("Discover across projects") { showingDiscovery = true }
+                        .buttonStyle(WorkbenchButtonStyle())
+                        .fixedSize()
+                    Button(showingBrief ? "Show Records" : "Build Brief") { showingBrief.toggle() }
+                        .buttonStyle(WorkbenchButtonStyle(prominent: true))
+                        .fixedSize()
                 }
-                Spacer()
-                Button(showingBrief ? "Show Records" : "Build Brief") { showingBrief.toggle() }
-                    .buttonStyle(WorkbenchButtonStyle(prominent: true))
-                Button(exitLabel, action: close)
-                    .buttonStyle(WorkbenchButtonStyle())
-                    .keyboardShortcut(.cancelAction)
             }
             .padding(16)
             .workbenchPanel()
@@ -37,6 +45,9 @@ struct SampleLibraryView: View {
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 20)
+        .sheet(isPresented: $showingDiscovery) {
+            ProjectDiscoveryView(contents: ProjectDiscovery.sample())
+        }
     }
 
     // These examples exist only in the read-only browser; no DatasetModel or storage is attached.

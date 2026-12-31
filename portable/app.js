@@ -69,6 +69,7 @@
 
   function setBusy(next) {
     busy = next;
+    byId("discover-projects").disabled = busy;
     if (busy) briefView?.clear();
     else if (workspaceTab === "projects") renderProjects();
     for (const id of ["authenticate-button", "explore-sample", "save", "import", "prepare-share", "project-save", "library-projects"]) byId(id).disabled = busy;
@@ -1534,6 +1535,11 @@
     const included = Object.fromEntries(sampleRecords.map(record => [localInference.conversationKey(record), true]));
     openBrief({ projects: [project], records: sampleRecords, projectEvidenceOverrides: { [project.id]: included } }, project);
   });
+  byId("sample-discovery").addEventListener("click", () => {
+    if (!browsingSample || session || busy) return;
+    briefView ??= ProjectBriefView(byId("brief-dialog"), rememberBrief);
+    briefView.discover(ProjectDiscovery.sample());
+  });
   byId("read-conversation").addEventListener("click", () => openConversation(selectedRecord, true));
   byId("action").addEventListener("change", () => { clearGate(); updateGate(); });
   panel.addEventListener("submit", authenticate);
@@ -1546,6 +1552,11 @@
     byId(tab + "-tab").addEventListener("click", () => showWorkspaceTab(tab));
   }
   byId("project-form").addEventListener("submit", saveProject);
+  byId("discover-projects").addEventListener("click", () => {
+    if (!session || busy) return;
+    briefView ??= ProjectBriefView(byId("brief-dialog"), rememberBrief);
+    briefView.discover(session.data);
+  });
   byId("project-cancel").addEventListener("click", resetProjectForm);
   function changeProjectEvidencePage(step) {
     if (!projectEvidence) return;

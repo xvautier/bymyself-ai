@@ -132,21 +132,26 @@ const ProjectBrief = (() => {
     stats.removed = pending.size + (previous?.removed || 0);
     check(signal);
     const { highlights, timeline, omitted } = engine.summary();
-    const citation = ({ index, start, end, kind }) => {
-      const record = records[index];
-      if (!record || !included.has(conversationKey(record)) || !Number.isSafeInteger(start) ||
-          !Number.isSafeInteger(end) || start < 0 || end <= start || end > record.text.length) {
-        throw new Error("Invalid source passage.");
-      }
-      return {
-        project: { id: project.id, name: project.name, description: project.description },
-        key: conversationKey(record), recordID: record.id, sourceID: record.sourceID, sourceName: record.sourceName,
-        role: record.role, timestamp: record.timestamp, quote: record.text.slice(start, end),
-        start, end, kind, digest: entries[record.id].digest,
-      };
+    const bind = hit => {
+      const record = records[hit.index];
+      if (!record || !included.has(conversationKey(record))) throw new Error("Invalid source membership.");
+      return citation(record, project, hit, entries[record.id].digest);
     };
-    const group = ({ decision, count, sources }) => ({ decision, count, sources: sources.map(citation) });
+    const group = ({ decision, count, sources }) => ({ decision, count, sources: sources.map(bind) });
     return { highlights: highlights.map(group), timeline: timeline.map(group), omitted, stats, cache };
+  }
+
+  // Shared by project briefs and cross-project discovery. The caller verifies
+  // membership for the snapshot, then resolve checks it again on every click.
+  function citation(record, project, { start, end, kind }, digest) {
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+        start < 0 || end <= start || end > record.text.length) throw new Error("Invalid source passage.");
+    return {
+      project: { id: project.id, name: project.name, description: project.description },
+      key: conversationKey(record), recordID: record.id, sourceID: record.sourceID, sourceName: record.sourceName,
+      role: record.role, timestamp: record.timestamp, quote: record.text.slice(start, end),
+      start, end, kind, digest,
+    };
   }
 
   async function generate(data, project, signal) {
@@ -168,5 +173,5 @@ const ProjectBrief = (() => {
     return { record, start, end, conversation };
   }
 
-  return { build, generate, resolve, remember, pruned };
+  return { build, generate, resolve, remember, pruned, citation, fingerprint };
 })();

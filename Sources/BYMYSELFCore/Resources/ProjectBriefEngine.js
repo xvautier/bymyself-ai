@@ -310,5 +310,5 @@ const ProjectBriefEngine = (() => {
     }
     return { scan, add, replay, summary, finish };
   }
-  return { create };
+  return { create, passages, restatementKey };
 })();

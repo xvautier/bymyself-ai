@@ -860,6 +860,9 @@ test("builds a reproducible, closed single-file app with verified CSP hashes", (
     assert.equal(Buffer.from(encodedReader[1], "base64").toString("utf8"), reader);
     for (const document of [app, reader]) {
       assert.ok(document.includes("const ProjectNarrative"));
+      assert.ok(document.includes("const ProjectDiscoveryEngine"));
+      assert.ok(document.includes("function ProjectDiscoveryView"));
+      assert.ok(document.includes("const ProjectDiscovery ="));
       assert.ok(document.includes("const NarrativeModel"));
       assert.ok(document.includes("'wasm-unsafe-eval'"));
       assert.ok(!document.includes("'unsafe-eval'"));

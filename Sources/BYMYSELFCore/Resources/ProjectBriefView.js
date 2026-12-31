@@ -58,11 +58,11 @@ function ProjectBriefView(dialog, onBuilt) {
     if (!dialog.open) clear();
   });
 
-  function showSource({ record, conversation, start, end }, number, brief, trigger) {
+  function showSource({ record, conversation, start, end }, number, brief, trigger, discovery) {
     const selected = conversation.indexOf(record);
     const source = node("div", "brief-context");
     const bar = node("div", "brief-toolbar");
-    const backLabel = trigger.closest?.(".brief-references") ? "Back to narrative" : "Back to brief";
+    const backLabel = discovery ? "Back to discovery" : trigger.closest?.(".brief-references") ? "Back to narrative" : "Back to brief";
     const back = button("brief-back", backLabel, () => {
       source.remove();
       brief.hidden = false;
@@ -233,25 +233,76 @@ function ProjectBriefView(dialog, onBuilt) {
     return { panel, leave() { if (job || file.files[0]) reset(); } };
   }
 
-  async function open(data, project) {
+  function begin(data, name, discovery) {
     clear();
     controller = new AbortController();
     const { signal } = controller;
     const header = node("div", "brief-header");
-    const title = node("h2", "", project.name);
+    const title = node("h2", "", name);
     title.id = "brief-heading";
     const heading = node("div", "");
-    heading.append(node("p", "brief-label", "Project brief"), title);
-    const close = button("brief-close", "Cancel", clear);
+    heading.append(node("p", "brief-label", discovery ? "On this device" : "Project brief"), title);
+    const close = button("brief-close", discovery ? "Close" : "Cancel", clear);
     header.append(heading, close);
     const brief = node("div", "brief-report");
+    dialog.append(header, brief);
+    dialog.showModal();
+    const notice = node("p", "brief-warning");
+    notice.setAttribute("role", "alert");
+    let request = 0;
+    // A passage keeps the same source number when switching between views.
+    const numbers = new Map();
+
+    function sourceNumber(citation) {
+      const key = sourceKey(citation);
+      if (!numbers.has(key)) numbers.set(key, numbers.size + 1);
+      return numbers.get(key);
+    }
+
+    function sourceButton(citation) {
+      const number = sourceNumber(citation);
+      const source = button("brief-source", "Source [" + number + "]", async () => {
+        if (signal.aborted) return;
+        const active = ++request;
+        let passage;
+        try {
+          passage = await ProjectBrief.resolve(citation, data);
+        } catch {
+          passage = null;
+        }
+        if (signal.aborted || !dialog.open || active !== request) return;
+        if (!passage) {
+          notice.textContent = "Source [" + number + "] is unavailable. " +
+            (discovery ? "Analyze the projects again." : "Rebuild the brief to check the current evidence.");
+          notice.scrollIntoView({ block: "nearest" });
+          return;
+        }
+        notice.textContent = "";
+        showSource(passage, number, brief, source, discovery);
+      });
+      return source;
+    }
+
+    function invalidate(resetNumbers = false) {
+      if (resetNumbers) numbers.clear();
+      ++request;
+      notice.textContent = "";
+    }
+    return { signal, close, brief, notice, sourceNumber, sourceButton, invalidate };
+  }
+
+  function discover(data) {
+    const view = begin(data, "Discover across projects", true);
+    ProjectDiscoveryView(data, { ...view, node, button, count, metadata });
+  }
+
+  async function open(data, project) {
+    const { signal, close, brief, notice, sourceNumber, sourceButton, invalidate } = begin(data, project.name, false);
     const body = node("div", "brief-scroll");
     const status = node("p", "brief-meta", "Finding passages in your saved conversations…");
     status.setAttribute("role", "status");
     body.append(status);
     brief.append(body);
-    dialog.append(header, brief);
-    dialog.showModal();
 
     let result;
     try {
@@ -276,42 +327,8 @@ function ProjectBriefView(dialog, onBuilt) {
     views.append(overview, history, narrative);
     brief.replaceChildren(views, body);
     const summary = node("p", "brief-stats", updateSummary(stats));
-    const notice = node("p", "brief-warning");
-    notice.setAttribute("role", "alert");
-    let request = 0;
     let narrativeView;
-    // A passage keeps the same source number when switching between views.
-    const numbers = new Map();
-
-    function sourceNumber(citation) {
-      const key = sourceKey(citation);
-      if (!numbers.has(key)) numbers.set(key, numbers.size + 1);
-      return numbers.get(key);
-    }
     for (const group of timeline) for (const source of group.sources) sourceNumber(source);
-
-    function sourceButton(citation) {
-      const number = sourceNumber(citation);
-      const source = button("brief-source", "Source [" + number + "]", async () => {
-        if (signal.aborted) return;
-        const active = ++request;
-        let passage;
-        try {
-          passage = await ProjectBrief.resolve(citation, data);
-        } catch {
-          passage = null;
-        }
-        if (signal.aborted || !dialog.open || active !== request) return;
-        if (!passage) {
-          notice.textContent = "Source [" + number + "] is unavailable. Rebuild the brief to check the current evidence.";
-          notice.scrollIntoView({ block: "nearest" });
-          return;
-        }
-        notice.textContent = "";
-        showSource(passage, number, brief, source);
-      });
-      return source;
-    }
 
     function addList(groups, view) {
       const dated = view === "dated";
@@ -340,14 +357,13 @@ function ProjectBriefView(dialog, onBuilt) {
     }
 
     function render(view) {
-      ++request;
+      invalidate();
       overview.setAttribute("aria-pressed", String(view === "highlights"));
       history.setAttribute("aria-pressed", String(view === "timeline"));
       narrative.setAttribute("aria-pressed", String(view === "narrative"));
-      notice.textContent = "";
       body.scrollTop = 0;
       if (view === "narrative") {
-        narrativeView ??= narrativePanel(result, signal, sourceButton, () => { ++request; notice.textContent = ""; });
+        narrativeView ??= narrativePanel(result, signal, sourceButton, invalidate);
         body.replaceChildren(notice, narrativeView.panel);
         return;
       }
@@ -377,5 +393,5 @@ function ProjectBriefView(dialog, onBuilt) {
     }
     render("highlights");
   }
-  return { open, clear };
+  return { open, discover, clear };
 }

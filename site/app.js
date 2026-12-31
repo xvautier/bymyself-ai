@@ -69,6 +69,22 @@
   let activePanel = null;
   let shownFragment = null;
 
+  function enableBriefPreview() {
+    const controls = document.querySelectorAll("#project-briefs button[aria-controls]");
+    function selectSource(selected) {
+      for (const control of controls) {
+        const active = control === selected;
+        control.setAttribute("aria-pressed", String(active));
+        document.getElementById(control.getAttribute("aria-controls")).hidden = !active;
+      }
+    }
+    for (const control of controls) {
+      control.hidden = false;
+      control.addEventListener("click", () => selectSource(control));
+      if (control.getAttribute("aria-pressed") === "true") selectSource(control);
+    }
+  }
+
   function enableSampleSearch() {
     const status = document.getElementById("sample-status");
     const reset = document.getElementById("sample-reset");
@@ -595,6 +611,7 @@
 
   copyButton.hidden = false;
   enableSampleSearch();
+  enableBriefPreview();
   window.addEventListener("hashchange", routeSite);
   document.documentElement.classList.add("tabs-ready");
   routeSite();

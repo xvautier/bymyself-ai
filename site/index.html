@@ -25,6 +25,7 @@
         <a href="#for-home">For home</a>
         <a href="#for-work">Work from home</a>
         <a href="#os">Bymyself OS</a>
+        <a href="#download">Desktop Vault</a>
         <a href="/specs">Specifications</a>
         <a href="#privacy">Privacy</a>
       </nav>
@@ -154,7 +155,7 @@
         <p class="eyebrow">Bymyself OS</p>
         <h2 id="os-title">Ask Bymyself directly.</h2>
         <p>Bymyself OS is the local AI environment for Bymyself One. Start with a question, work through a draft, or ask for help understanding code. In the isolated device preview, a local model answers from your appliance. <a href="#principles">See how it works</a>.</p>
-        <p>The separate Desktop Vault beta for Apple Silicon Macs and Ubuntu 24.04 x64 lets you save and search past conversations on your own computer. <a href="#download">Explore the Desktop Vault</a>.</p>
+        <p>The free <a href="#download">Desktop Vault beta</a> saves and searches your AI conversations on your own computer. <a href="#project-briefs">Preview the new project briefs</a> to see how you can trace a decision back to the original chat.</p>
       </div>
       <div class="site-tabs" id="site-tabs" role="tablist" aria-label="Bymyself software">
         <a id="tab-download" role="tab" aria-selected="true" aria-controls="panel-download" href="#download">Desktop Vault</a>
@@ -168,8 +169,10 @@
       <div class="site-content" id="site-content" tabindex="-1">
         <section class="site-panel download-panel" id="panel-download" role="tabpanel" aria-labelledby="tab-download" tabindex="0">
           <div class="download-controls" id="download">
+            <h3 class="vault-release-heading">Desktop Vault <span>0.7.1 beta</span></h3>
             <div class="hero-actions">
               <a class="button sample-link" href="#sample">Try the sample</a>
+              <a class="button brief-link" href="#project-briefs">Preview project briefs</a>
               <a class="button download-button" id="primary-download" aria-describedby="download-note" hidden>Review download</a>
             </div>
             <p class="download-note" id="download-note">Available for Apple Silicon Macs and Ubuntu 24.04 x64.</p>
@@ -252,6 +255,53 @@
                 <div class="sample-answer"><strong>Assistant</strong><p>We have three spades in the shed. Bring extra gloves and a wheelbarrow for the compost.</p></div>
               </details>
             </div>
+          </section>
+          <section class="vault-preview" id="project-briefs" aria-labelledby="brief-title">
+            <p class="eyebrow">Desktop Vault 0.8.1 · Release candidate</p>
+            <h3 id="brief-title">Why did the watering days change?</h3>
+            <p class="brief-lead">A project brief brings decisions from different chats together. Select a source in this fictional example to see the exact words behind the change.</p>
+            <div class="brief-example">
+              <div class="brief-timeline">
+                <h4>Community garden</h4>
+                <ol>
+                  <li>
+                    <span class="brief-date">May 29 · First plan</span>
+                    <p>Water on Tuesday and Friday mornings.</p>
+                    <button type="button" aria-controls="brief-original" aria-pressed="false" hidden>Source [1]</button>
+                  </li>
+                  <li>
+                    <span class="brief-date">June 4 · Change of plan</span>
+                    <p>Move the shifts to Monday and Thursday.</p>
+                    <button type="button" aria-controls="brief-change" aria-pressed="true" hidden>Source [2]</button>
+                  </li>
+                </ol>
+              </div>
+              <div class="brief-reader" aria-label="Saved messages" role="region" aria-live="polite" aria-atomic="true">
+                <article id="brief-original">
+                  <h4>Source [1] · May 29</h4>
+                  <p>We have two volunteers for the early shift. <mark>We decided to water the garden on Tuesday and Friday mornings.</mark> I’ll put the dates on the shared calendar.</p>
+                </article>
+                <article id="brief-change">
+                  <h4>Source [2] · June 4</h4>
+                  <p>The caretaker sent the new opening hours. <mark>We switched the watering schedule to Monday and Thursday mornings because the gate is locked on Tuesdays.</mark> The volunteers can still come before work.</p>
+                </article>
+              </div>
+            </div>
+            <div class="brief-features">
+              <div>
+                <h4>Update the brief</h4>
+                <p>The timeline groups repeated decisions and keeps reversals visible. When you add a conversation, the vault reuses its analysis of unchanged messages.</p>
+              </div>
+              <div>
+                <h4>Draft a summary offline</h4>
+                <p>Choose a local model file to turn selected passages into a short draft. Each paragraph links back to the messages it used.</p>
+              </div>
+              <div>
+                <h4>Compare projects</h4>
+                <p>Find topics that recur across projects. A separate view shows where you described doing the work yourself, like installing drip irrigation in two gardens.</p>
+              </div>
+            </div>
+            <p class="brief-status">Version 0.8.1 is in testing. The <a href="#download">current downloads</a> do not include these features. <a href="/trust#project-privacy">How project data stays local</a></p>
           </section>
           <section class="vault-guide" aria-labelledby="guide-title">
             <div class="guide-heading">
@@ -521,7 +571,7 @@
         <section class="site-panel" id="panel-updates" role="tabpanel" aria-labelledby="tab-updates" tabindex="0">
           <div class="content-panel updates" id="updates">
             <h3 id="updates-title">Each update is your choice.</h3>
-            <p>After installing 0.7.1, return to this website to check for updates. Each release review records how its app handles the network.</p>
+            <p>The current Desktop Vault beta is 0.7.1. <a href="#project-briefs">See what’s in testing for 0.8.1</a>, including cited briefs, decision timelines and discovery across projects. Each published release review explains how that version handles network access.</p>
             <section class="release-history" aria-labelledby="release-history-title">
               <h4 id="release-history-title">Release history</h4>
               <ul id="update-history" role="list" hidden></ul>

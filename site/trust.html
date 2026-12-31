@@ -31,6 +31,12 @@
       <li><strong>Portable HTML.</strong> The local reader works offline. Your browser and extensions control their own network connections and can access decrypted content according to their permissions. You can disconnect the device and use a browser profile you trust. <a href="https://github.com/xvautier/bymyself-ai/blob/84698495f2a4115c5f4797b2d2dfc997796d3612/portable/README.md">Browser protections and limits</a></li>
     </ul>
 
+    <h2 id="project-privacy">Project briefs · 0.8.1 release candidate</h2>
+    <p>The <a href="/#project-briefs">project brief preview</a> uses fictional garden notes. The website does not read your vault. These features are still in testing and are separate from the 0.7.1 downloads and the Mac device pairing preview.</p>
+    <p>In the candidate, you choose the conversations for a project. A citation opens the original saved message and highlights the relevant passage. The vault can save an index of passage locations, message fingerprints and labels inside the encrypted file to speed up the next brief.</p>
+    <p>For an optional narrative, you supply a local Qwen2.5 1.5B Instruct Q4_K_M model file. Generation runs on your device. The app releases the model after use and clears the draft when you close the brief or lock the vault. Check the cited messages because the model can misinterpret them.</p>
+    <p>Cross-project discovery starts with all projects that have conversations selected. Review the selection before choosing Analyze. The app looks for shared topics and first-person accounts of completed work. These examples can miss context. Results stay in memory until you close the view or lock the vault.</p>
+
     <h2>Finding and importing conversations</h2>
     <p>The sample uses fictional messages. After you create or unlock your vault, the desktop app checks supported local AI history locations and suggests folders. You can review the paths and leave them unchecked. Selecting a source and choosing Import lets the app read its supported files. Refreshing a connected source reads it again. A broad selection may include someone else’s messages or confidential work. The portable app reads the files you select. <a href="https://github.com/xvautier/bymyself-ai/blob/84698495f2a4115c5f4797b2d2dfc997796d3612/Sources/BYMYSELFCore/LocalSourceDiscovery.swift">Discovery</a> · <a href="https://github.com/xvautier/bymyself-ai/blob/84698495f2a4115c5f4797b2d2dfc997796d3612/Sources/BYMYSELFCore/Scanner.swift">Import rules</a></p>
 

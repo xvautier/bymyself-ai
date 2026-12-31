@@ -1,11 +1,16 @@
-name: Check offline desktop assembly kits
+name: Check desktop packaging and target isolation
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: "Stage public build inputs for target checks (assembly uses none)"
+        required: true
+        default: assembly
+        type: choice
+        options: [assembly, linux, windows, both]
 permissions:
   contents: read
 jobs:
-  # No vault, model, release signing credentials or downloaded Electron runtime.
-  # Native qualification runs separately on prepared, disconnected target machines.
   assembly:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
@@ -25,3 +30,160 @@ jobs:
           done
       - name: Test the kernel filter and child inheritance
         run: python3 -I desktop/linux-offline.py --verify-offline-filter
+  linux:
+    name: Ubuntu 24.04 x64 offline acceptance
+    needs: assembly
+    if: inputs.target == 'linux' || inputs.target == 'both'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      ARCHIVE: out/bymyself.ai-Linux-x64.zip
+      MODEL_SHA: 183715c435899236895da3869489cc30ac241476b4971a20285b1a462818a5b4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Stage pinned public inputs in temporary storage
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          for tool in /usr/bin/{xvfb-run,Xvfb,xauth,unshare,setpriv,python3}; do test -x "$tool"; done
+          version=$(python3 -I -c 'import runpy; print(runpy.run_path("desktop/package.py")["ELECTRON_VERSION"])')
+          curl_flags=(--fail --show-error --silent --location --proto '=https' --retry 3 --max-time 300)
+          curl "${curl_flags[@]}" -o "$RUNNER_TEMP/electron.zip" \
+            "https://github.com/electron/electron/releases/download/v$version/electron-v$version-linux-x64.zip"
+          python3 -I desktop/package.py --platform linux --runtime-zip "$RUNNER_TEMP/electron.zip" --output "$ARCHIVE"
+          curl "${curl_flags[@]}" -o "$RUNNER_TEMP/qa.gguf" \
+            "https://registry.ollama.ai/v2/library/qwen2.5/blobs/sha256:$MODEL_SHA"
+          printf '%s  %s\n' "$MODEL_SHA" "$RUNNER_TEMP/qa.gguf" | sha256sum -c -
+      - name: Run the exact ZIP without network interfaces and verify the receipt
+        run: |
+          set -euo pipefail
+          stage=$(mktemp -d /tmp/bymyself-linux.XXXXXXXX)
+          archive_sha=$(sha256sum "$ARCHIVE" | cut -d ' ' -f1)
+          unzip -q "$ARCHIVE" -d "$stage"
+          app="$stage/bymyself.ai"
+          # Only this executable on this disposable runner can use Chromium's namespace.
+          guard=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+          if [[ -r "$guard" && $(cat "$guard") == 1 ]]; then
+            cat > "$stage/profile" <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile ${stage##*/} "$app/bymyself-runtime" flags=(unconfined) {
+            userns,
+          }
+          EOF
+            sudo -n apparmor_parser -a "$stage/profile"
+            trap 'sudo -n apparmor_parser -R "$stage/profile"' EXIT
+          fi
+          sudo -n /usr/bin/unshare --net -- /usr/bin/setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups \
+            /usr/bin/python3 -I desktop/verify-linux.py --app "$app" --archive "$ARCHIVE" --sha256 "$archive_sha" \
+            --model "$RUNNER_TEMP/qa.gguf" --output out/linux-smoke.json
+          python3 -I - <<'PY'
+          import json, os, runpy
+          from pathlib import Path
+          api = runpy.run_path("desktop/package.py")
+          version = json.loads(Path("desktop/package.json").read_text())["version"]
+          report = api["validate_receipt"]("linux", version, Path(os.environ["ARCHIVE"]), Path("out/linux-smoke.json"))
+          if report["modelSHA256"] != os.environ["MODEL_SHA"]:
+              raise SystemExit("Unexpected model digest in acceptance receipt.")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bymyself.ai-Linux-x64
+          path: |
+            out/bymyself.ai-Linux-x64.zip
+            out/linux-smoke.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+  windows:
+    name: Windows x64 packaging and host rejection only
+    needs: assembly
+    if: inputs.target == 'windows' || inputs.target == 'both'
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Package exact Git bytes and the pinned Windows runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Preserve LF in scripts and JSON independently of Windows checkout settings.
+          mkdir source
+          git archive --format=tar HEAD | tar -xf - -C source
+          cd source
+          version=$(python -I -c 'import runpy; print(runpy.run_path("desktop/package.py")["ELECTRON_VERSION"])' | tr -d '\r')
+          curl --fail --show-error --silent --location --proto '=https' --retry 3 --max-time 300 -o electron.zip \
+            "https://github.com/electron/electron/releases/download/v$version/electron-v$version-win32-x64.zip"
+          python -I desktop/package.py --platform windows --runtime-zip electron.zip --output ../bymyself.ai-Windows-x64.zip
+      - name: Check PowerShell syntax and confirm direct launch fails closed
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($file in Get-ChildItem -Path source\desktop\*.ps1) {
+            $tokens = $errors = $null
+            [void][Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors.Count) { throw $errors[0].Message }
+          }
+          $zip = (Resolve-Path bymyself.ai-Windows-x64.zip).Path
+          Expand-Archive -LiteralPath $zip -DestinationPath candidate
+          $runtime = (Resolve-Path candidate\bymyself.ai\runtime).Path
+          $check = [Diagnostics.ProcessStartInfo]::new("$runtime\bymyself-runtime.exe", '--verify-windows-guard')
+          $check.WorkingDirectory = $runtime
+          $check.UseShellExecute = $false
+          $probe = [Diagnostics.Process]::Start($check)
+          if (!$probe.WaitForExit(30000) -or $probe.ExitCode -ne 73) { throw 'Direct host launch did not fail closed.' }
+          $status = [ordered]@{
+            commit = $env:GITHUB_SHA
+            archiveSHA256 = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+            directLaunchRejected = $true
+            sandboxInstalled = Test-Path -LiteralPath "$env:SystemRoot\System32\WindowsSandbox.exe"
+            windowsSandboxVerified = $false
+            distribution = 'withheld pending Windows 11 Sandbox acceptance'
+          }
+          $status | ConvertTo-Json | Set-Content -Encoding ASCII windows-host-preflight.json
+          Get-Content windows-host-preflight.json
+          Write-Warning 'This job checks host rejection only. Run verify-windows.ps1 on the final ZIP in Windows 11 Sandbox before distribution.'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Windows-QA-only-pending-Sandbox
+          path: windows-host-preflight.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  browser-windows:
+    name: Offline portable HTML on Windows x64
+    if: inputs.target == 'windows' || inputs.target == 'both'
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Stage Chromium harness and pinned test weights
+        shell: bash
+        env:
+          MODEL_SHA: 183715c435899236895da3869489cc30ac241476b4971a20285b1a462818a5b4
+        run: |
+          set -euo pipefail
+          mkdir source
+          git archive --format=tar HEAD | tar -xf - -C source
+          cd source
+          npm install --no-audit --no-fund --ignore-scripts --no-save playwright@1.62.1
+          curl -fsSL --proto '=https' --retry 3 --max-time 300 -o qa.gguf \
+            "https://registry.ollama.ai/v2/library/qwen2.5/blobs/sha256:$MODEL_SHA"
+          printf '%s  %s\n' "$MODEL_SHA" qa.gguf | sha256sum -c -
+      - name: Test local files and encrypted readers with the browser context offline
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -I portable/build.py --output portable.html
+          python -I portable/build.py --desktop --output renderer.html
+          sha256sum portable.html
+          export BYMYSELF_TEST_CHROMIUM='C:\Program Files\Google\Chrome\Application\chrome.exe'
+          export BYMYSELF_TEST_NARRATIVE_MODEL="$(cygpath -w "$PWD/qa.gguf")"
+          node portable/verify-projects.cjs portable.html renderer.html

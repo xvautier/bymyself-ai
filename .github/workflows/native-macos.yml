@@ -1,6 +1,11 @@
 name: Verify the native Mac network boundary
 on:
   workflow_dispatch:
+    inputs:
+      published:
+        type: boolean
+        default: false
+        description: Verify the public notarized ZIP for this revision on a clean Mac
   pull_request:
     paths: ['Sources/**', 'Tests/**', 'Package.swift', 'packaging/**', 'scripts/build-app', 'scripts/verify-app', '.github/workflows/native-macos.yml']
 permissions:
@@ -31,3 +36,23 @@ jobs:
           scripts/build-app
           scripts/verify-app
           dist/bymyself.ai.app/Contents/MacOS/bymyself --verify-offline-boundary
+          dist/bymyself.ai.app/Contents/MacOS/bymyself --verify-project-phases
+      - name: Check the public release on a fresh runner
+        if: github.event_name == 'workflow_dispatch' && inputs.published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' packaging/Info.plist)
+          tag="v$version"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+          mkdir released
+          gh release download "$tag" -p bymyself.ai-macOS.zip -p SHA256SUMS.txt -D released
+          (cd released && grep '  bymyself.ai-macOS.zip$' SHA256SUMS.txt | shasum -a 256 -c -)
+          ditto -xk released/bymyself.ai-macOS.zip released
+          app=released/bymyself.ai.app
+          scripts/verify-app "$app"
+          xcrun stapler validate "$app"
+          spctl --assess --type execute --verbose=2 "$app"
+          "$app/Contents/MacOS/bymyself" --verify-offline-boundary
+          "$app/Contents/MacOS/bymyself" --verify-project-phases

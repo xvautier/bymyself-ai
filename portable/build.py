@@ -16,14 +16,40 @@ def token(data):
     return base64.b64encode(hashlib.sha256(data.encode("utf-8")).digest()).decode("ascii")
 
 
+RESOURCES = ROOT.parent / "Sources/BYMYSELFCore/Resources"
+
+
+def brief_assets():
+    scripts = ("ProjectMembership", "ProjectBriefEngine", "ProjectBrief", "ProjectBriefView")
+    js = "\n".join((RESOURCES / (name + ".js")).read_text(encoding="utf-8") for name in scripts)
+    return js, (RESOURCES / "ProjectBrief.css").read_text(encoding="utf-8")
+
+
+def reader_document():
+    reader = (RESOURCES / "Vault.html").read_text(encoding="utf-8")
+    js, css = brief_assets()
+    for tag, slot, content in (("script", "PROJECT_BRIEF", js), ("style", "PROJECT_BRIEF_STYLE", css)):
+        marker = "/* {{" + slot + "}} */"
+        hash_slot = "{{VAULT_" + tag.upper() + "_HASH}}"
+        if reader.count(marker) != 1 or reader.count(hash_slot) != 1 or "</" + tag in content.lower():
+            raise ValueError("The offline vault reader template is invalid.")
+        reader = reader.replace(marker, content)
+        assets = re.findall(rf"<{tag}>(.*?)</{tag}>", reader, re.DOTALL)
+        if len(assets) != 1:
+            raise ValueError(f"The offline vault reader must have one inline {tag}.")
+        reader = reader.replace(hash_slot, token(assets[0]))
+    return reader
+
+
 def build(version=None, desktop=False):
     if version is None:
         with (ROOT.parent / "packaging/Info.plist").open("rb") as metadata:
             version = plistlib.load(metadata)["CFBundleShortVersionString"]
     if not isinstance(version, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2}", version):
         raise ValueError("The app version must contain three numeric parts.")
-    resources = ROOT.parent / "Sources/BYMYSELFCore/Resources"
-    reader = (resources / "Vault.html").read_bytes()
+    resources = RESOURCES
+    brief_js, brief_css = brief_assets()
+    reader = reader_document().encode("utf-8")
     inference = (ROOT / "inference.js").read_text(encoding="utf-8").replace(
         "{{TAGGER_MODEL}}", base64.b64encode((resources / "LocalTagger.json").read_bytes()).decode("ascii")
     )
@@ -31,10 +57,10 @@ def build(version=None, desktop=False):
     app = (ROOT / "app.js").read_text(encoding="utf-8")
     css = (ROOT / "app.css").read_text(encoding="utf-8")
     shell = (ROOT / "app.html").read_text(encoding="utf-8")
-    script = "\n" + core + "\n" + inference + "\n" + app.replace(
+    script = "\n" + core + "\n" + brief_js + "\n" + inference + "\n" + app.replace(
         "{{READER}}", base64.b64encode(reader).decode("ascii")
     )
-    style = "\n" + css
+    style = "\n" + css + "\n" + brief_css
     if "</script" in script.lower() or "</style" in style.lower():
         raise ValueError("Inline assets contain an unexpected closing tag.")
     app_name = "bymyself.ai" if desktop else "bymyself.ai portable"

@@ -9,13 +9,18 @@ import vm from "node:vm";
 import test from "node:test";
 
 const file = name => new URL(name, import.meta.url);
-const reader = readFileSync(file("../Sources/BYMYSELFCore/Resources/Vault.html"), "utf8");
+const builtReader = spawnSync("python3", ["-c", "import runpy;print(runpy.run_path('build.py')['reader_document'](),end='')"],
+  { cwd: fileURLToPath(file(".")), encoding: "utf8" });
+assert.equal(builtReader.status, 0, builtReader.stderr);
+const reader = builtReader.stdout;
 const core = vm.runInNewContext(
   readFileSync(file("core.js"), "utf8") + "\nvaultCore;",
   { TextEncoder, TextDecoder, Uint8Array, crypto: webcrypto, atob, btoa },
 );
 const corpus = readFileSync(file("../Sources/BYMYSELFCore/Resources/LocalTagger.json")).toString("base64");
+const membership = readFileSync(file("../Sources/BYMYSELFCore/Resources/ProjectMembership.js"), "utf8");
 const inference = vm.runInNewContext(
+  membership + "\n" +
   readFileSync(file("inference.js"), "utf8").replace("{{TAGGER_MODEL}}", corpus) + "\nlocalInference;",
   { TextEncoder, vaultCore: core },
 );
@@ -851,12 +856,19 @@ test("builds a reproducible, closed single-file app with verified CSP hashes", (
     const plist = readFileSync(file("../packaging/Info.plist"), "utf8");
     const version = /<key>CFBundleShortVersionString<\/key>\s*<string>([0-9.]+)<\/string>/.exec(plist)[1];
     assert.ok(app.includes('<small id="version">Version ' + version + "</small>"));
-    for (const resource of ["style", "script"]) {
-      const embedded = new RegExp("<" + resource + ">([\\s\\S]*?)</" + resource + ">").exec(app);
-      const digest = createHash("sha256").update(embedded[1], "utf8").digest("base64");
-      assert.ok(app.includes(resource + "-src 'sha256-" + digest + "'"));
+    const encodedReader = /const reader = vaultCore\.decode\.decode\(vaultCore\.fromBase64\("([A-Za-z0-9+/=]+)"\)\)/.exec(app);
+    assert.equal(Buffer.from(encodedReader[1], "base64").toString("utf8"), reader);
+    for (const document of [app, reader]) {
+      for (const resource of ["style", "script"]) {
+        const embedded = new RegExp("<" + resource + ">([\\s\\S]*?)</" + resource + ">").exec(document);
+        const digest = createHash("sha256").update(embedded[1], "utf8").digest("base64");
+        assert.ok(document.includes(resource + "-src 'sha256-" + digest + "'"));
+      }
+      assert.ok(document.includes("default-src 'none'; connect-src 'none'"));
+      assert.ok(document.includes("const ProjectBriefEngine"));
+      assert.ok(document.includes("function ProjectBriefView"));
+      assert.ok(!document.includes("{{PROJECT_BRIEF"));
     }
-    assert.ok(app.includes("default-src 'none'; connect-src 'none'"));
     assert.ok(app.includes('location.protocol !== "file:"'));
     assert.equal(/<(?:script|iframe|img|link)[^>]+(?:src|href)=/i.test(app), false);
   } finally {

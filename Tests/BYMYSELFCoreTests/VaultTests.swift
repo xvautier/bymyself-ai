@@ -29,6 +29,10 @@ import Testing
     for plaintext in [passphrase, source.name, source.path, record.relativePath, record.text] {
         #expect(!document.contains(plaintext))
     }
+    #expect(document.contains("const ProjectBriefEngine"))
+    #expect(document.contains("function ProjectBriefView"))
+    #expect(document.contains("connect-src 'none'"))
+    #expect(!document.contains("{{PROJECT_BRIEF"))
     for tag in ["script", "style"] {
         let start = try #require(document.range(of: "<\(tag)>"))
         let end = try #require(document.range(of: "</\(tag)>", range: start.upperBound..<document.endIndex))

@@ -82,6 +82,8 @@
           <h2 id="sample-guide-title">Find the watering plan</h2>
           <p>Someone asked how to water the community garden. Search these fictional messages, then open a reply to see the conversation around it.</p>
           <button id="sample-search" type="button">Search for “watering”</button>
+          <p>Build a project brief and follow a source to check the schedule in the original message.</p>
+          <button id="sample-brief" class="primary" type="button">Build brief</button>
         </aside>
         <section class="panel" id="import-panel" aria-labelledby="import-title">
           <h2 id="import-title">Import transcripts</h2>
@@ -171,7 +173,7 @@
       </div>
       <section class="panel" id="projects-panel" aria-labelledby="projects-title" hidden>
         <h2 id="projects-title">Projects</h2>
-        <p class="hint">Choose which conversations to include in each project.</p>
+        <p class="hint">Choose conversations for a project. Build a brief to review key passages with links to the original messages.</p>
         <form id="project-form" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
           <label for="project-name">Project name</label>
           <input id="project-name" maxlength="55" required>
@@ -203,6 +205,7 @@
           </div>
         </section>
       </section>
+      <dialog id="brief-dialog" aria-labelledby="brief-heading"></dialog>
       <dialog id="project-conversation" class="share-dialog" aria-labelledby="project-conversation-title">
         <div class="share-heading">
           <h2 id="project-conversation-title" tabindex="-1"></h2>

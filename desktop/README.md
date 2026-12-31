@@ -13,6 +13,8 @@ The Linux ZIP includes Electron and the local classifier. Choose **Explore sampl
 
 Choose **Start classification** in **Classification** to tag records on your device. Watch progress and results in **Classification history**, including records with no confident match.
 
+Choose **Build brief** in **Projects** to see dated excerpts from the included conversations. Choose a numbered **Source** to highlight the original passage. The brief runs entirely in the offline renderer and clears when you close it or lock the vault.
+
 Use **Save encrypted vault** to write changes to an encrypted `index.html` in a private folder. Reopen that file with your passphrase to continue later. Keep a backup before moving between editions. Use [the portable browser guide](../portable/README.md) for the shared import, search, project, evidence, and local export workflows.
 
 ## Privacy

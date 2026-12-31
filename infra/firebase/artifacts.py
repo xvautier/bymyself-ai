@@ -168,7 +168,22 @@ RELEASE_070_PUBLIC_SOURCE = RELEASE_060_PUBLIC_SOURCE | {
 }
 
 
-PUBLIC_SOURCE = RELEASE_070_PUBLIC_SOURCE | {"docs/releases/0.7.1.json"}
+PRE_BRIEF_PUBLIC_SOURCE = RELEASE_070_PUBLIC_SOURCE | {"docs/releases/0.7.1.json"}
+
+PUBLIC_SOURCE = PRE_BRIEF_PUBLIC_SOURCE | {
+    "Sources/BYMYSELFApp/ProjectBriefView.swift",
+    "Sources/BYMYSELFCore/ProjectBrief.swift",
+    "Sources/BYMYSELFCore/Resources/ProjectMembership.js",
+    "Sources/BYMYSELFCore/Resources/ProjectBriefEngine.js",
+    "Sources/BYMYSELFCore/Resources/ProjectBrief.js",
+    "Sources/BYMYSELFCore/Resources/ProjectBriefView.js",
+    "Sources/BYMYSELFCore/Resources/ProjectBrief.css",
+    "Tests/BYMYSELFCoreTests/ProjectBriefTests.swift",
+    "portable/brief-engine.test.mjs",
+    "portable/project-brief.test.mjs",
+    "Sources/BYMYSELFCore/VaultReader.swift",
+}
+
 
 def checked_file(path, repo=None):
     if repo and path.resolve() != path:
@@ -207,7 +222,7 @@ def verify_source(blob, *, allow_legacy=False):
     if allow_legacy:
         for layout in (
             PRE_UPDATE_PUBLIC_SOURCE, RELEASE_040_PUBLIC_SOURCE, RELEASE_050_PUBLIC_SOURCE, RELEASE_060_PUBLIC_SOURCE,
-            RELEASE_070_PUBLIC_SOURCE, RELEASE_040_PUBLIC_SOURCE | {"site/trust.html", "SECURITY.md"},
+            RELEASE_070_PUBLIC_SOURCE, PRE_BRIEF_PUBLIC_SOURCE, RELEASE_040_PUBLIC_SOURCE | {"site/trust.html", "SECURITY.md"},
         ):
             if files == {f"{SOURCE_ROOT}/{name}" for name in layout}:
                 permitted = files

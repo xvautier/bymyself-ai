@@ -40,7 +40,7 @@ Build the self-contained offline browser app and open the generated HTML file fr
 ```sh
 mkdir -p dist
 python3 portable/build.py --output "$PWD/dist/BYMYSELF.ai.html"
-node --test portable/core.test.mjs
+node --test portable/*.test.mjs
 ```
 
 The portable edition imports files you choose. **Full Import** detects mixed formats in a single selection. It uses the same encrypted vault format and saves an HTML index you can reopen offline. The browser and operating system control file permissions and screen capture. [Portable usage and verification](portable/README.md)
@@ -80,6 +80,12 @@ Use **Pause**, **Resume**, or **Stop** to control a run. Use **Classify new reco
 ## Projects
 
 Create a project in **Projects**. When you find a useful message in **Dataset**, choose **Add to project** to include the whole conversation. Open the project to review or remove its conversations. Save the encrypted vault to keep your changes in the portable and Ubuntu editions.
+
+Choose **Build Brief** to review up to 16 verbatim passages from the whole project. The app favors project terms, different conversations, and changes of direction. It sorts by message date, with undated passages last. English wording rules suggest labels such as instruction, proposal, reported outcome, or question. A reported outcome is what the speaker said. Check the original before relying on it.
+
+Choose **Source [1]** beside a passage to jump to its exact occurrence in the saved conversation. Read earlier or later messages for context. The app skips code blocks and long sentences it cannot show intact. It honors manual exclusions, even for conversations previously matched by the classifier.
+
+Briefs run on demand in memory. There is no model download, service, or extra file. Closing the brief or locking the vault clears the result. Build it again after editing a project or refreshing its conversations. Newly saved HTML vaults include this feature in the offline reader. Older files gain it when saved again with this version.
 
 ## Privacy
 

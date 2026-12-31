@@ -146,7 +146,9 @@ import Testing
     vault.lock()
 
     let html = try String(contentsOf: vault.indexURL, encoding: .utf8)
-    #expect(!html.contains("projectEvidenceOverrides"))
+    // The reader includes the field name in its code. Only the encrypted payload may hold assignments.
+    #expect(!html.contains(#""projectEvidenceOverrides":"#))
+    #expect(!html.contains(project.id.uuidString.lowercased()))
     #expect(!html.contains("hidden-evidence.jsonl"))
     let reopened = try vault.unlock(passphrase: passphrase)
     #expect(reopened.projectEvidenceOverrides == contents.projectEvidenceOverrides)

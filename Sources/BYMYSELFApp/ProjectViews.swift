@@ -1,4 +1,5 @@
 import BYMYSELFCore
+import Combine
 import SwiftUI
 
 struct ProjectsTab: View {
@@ -10,6 +11,7 @@ struct ProjectsTab: View {
     @State private var conversation: InteractionRecord?
     @State private var confirmRemoval = false
     @State private var showingAll = false
+    @State private var showingBrief = false
     @State private var page = 0
     @State private var query = ""
     @State private var evidenceError: String?
@@ -60,10 +62,13 @@ struct ProjectsTab: View {
         }
         .onChange(of: selectedProjectID) {
             showingAll = false
+            showingBrief = false
             query = ""
             page = 0
             evidenceError = nil
         }
+        // Never keep a brief or its source sheet across a vault change.
+        .onReceive(model.$contents.dropFirst()) { _ in showingBrief = false }
         .onChange(of: query) { page = 0 }
         .onChange(of: showingAll) { page = 0 }
         .onChange(of: model.contents == nil) { _, locked in
@@ -97,6 +102,10 @@ struct ProjectsTab: View {
                     Text(project.name).font(WorkbenchTheme.mono(19, bold: true))
                         .lineLimit(1)
                     Spacer()
+                    Button(showingBrief ? "Show Records" : "Build Brief") { showingBrief.toggle() }
+                        .buttonStyle(WorkbenchButtonStyle(prominent: true))
+                        .disabled(!showingBrief && (model.busy || snapshot.totalMatches == 0))
+                        .help(showingBrief ? "Return to conversations" : "Find and cite passages from all conversations saved to this project")
                     Button("Edit", systemImage: "pencil") { editor = ProjectEditor(project: project) }
                         .disabled(model.busy)
                     Button("Remove", systemImage: "trash") { confirmRemoval = true }
@@ -106,21 +115,26 @@ struct ProjectsTab: View {
                 Text(project.description)
                     .foregroundStyle(WorkbenchTheme.muted)
                     .textSelection(.enabled)
-                HStack(spacing: 8) {
-                    Button("Saved (\(snapshot.totalMatches.formatted()))") { showingAll = false }
-                        .buttonStyle(WorkbenchButtonStyle(prominent: !showingAll))
-                    Button("All Conversations") { showingAll = true }
-                        .buttonStyle(WorkbenchButtonStyle(prominent: showingAll))
-                    TextField("Search conversations", text: $query)
-                        .textFieldStyle(.plain)
-                        .workbenchField()
-                        .frame(minWidth: 110, maxWidth: 235)
+                if !showingBrief {
+                    HStack(spacing: 8) {
+                        Button("Saved (\(snapshot.totalMatches.formatted()))") { showingAll = false }
+                            .buttonStyle(WorkbenchButtonStyle(prominent: !showingAll))
+                        Button("All Conversations") { showingAll = true }
+                            .buttonStyle(WorkbenchButtonStyle(prominent: showingAll))
+                        TextField("Search conversations", text: $query)
+                            .textFieldStyle(.plain)
+                            .workbenchField()
+                            .frame(minWidth: 110, maxWidth: 235)
+                    }
                 }
             }
             .padding(14)
             Rectangle().fill(WorkbenchTheme.rule).frame(height: 1)
 
-            if snapshot.rows.isEmpty {
+            if showingBrief {
+                ProjectBriefView(project: project, contents: contents, cancel: { showingBrief = false })
+                    .id(project.id)
+            } else if snapshot.rows.isEmpty {
                 WorkbenchEmpty(
                     title: query.isEmpty && !showingAll ? "No saved conversations" : "No conversations found",
                     message: query.isEmpty && !showingAll ? "Use All Conversations to add entries to this project." : nil,

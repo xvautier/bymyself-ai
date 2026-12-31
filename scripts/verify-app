@@ -26,7 +26,11 @@ core_resources="$app/Contents/Resources/BYMYSELF_BYMYSELFCore.bundle"
 if [[ -d "$core_resources/Contents" ]]; then
     core_resources="$core_resources/Contents/Resources"
 fi
-for resource in Vault.html LocalTagger.json InferenceMap.html; do
+resources=(Vault.html LocalTagger.json InferenceMap.html)
+if [[ "$allow_legacy" == false ]]; then
+    resources+=(ProjectMembership.js ProjectBriefEngine.js ProjectBrief.js ProjectBriefView.js ProjectBrief.css)
+fi
+for resource in "${resources[@]}"; do
     test -r "$core_resources/$resource"
 done
 python3 - "$verification" "$app" "$release_check" "$allow_legacy" <<'PY'

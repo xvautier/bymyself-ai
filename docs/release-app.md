@@ -30,6 +30,10 @@ Run the following acceptance checks on an Apple Silicon Mac and an Intel Mac bef
 12. Put synthetic conversation files in the standard provider directories and a synthetic text file in Documents. Launch the app and unlock the vault. Verify **Review Local Sources** lists the detected sources and paths with none selected. Choose **Not Now** and confirm no records appear. Relaunch, open the review from the dataset, select Codex and one other provider, and choose **Import Selected**. Confirm no folder picker appears for the AI histories and no records from unselected sources appear. Repeat with Documents and confirm macOS asks for folder access. Reopen the vault, add a new synthetic Codex message, and choose **Refresh Conversations**. Confirm it appears once. Move the Codex rollout to archived sessions and refresh again to check that it keeps the same interactions.
 13. Launch the app, import synthetic data, prepare a share, and lock. Confirm no browser opens and no release or donation action appears. Open the local HTML reader using **Open HTML Index** and verify its URL is a local file. Previously distributed 0.4.0 builds retain their original release check.
 
+### Verify project briefs offline
+
+Use synthetic messages in two conversations assigned to a project. Include an emoji, an instruction that reverses an earlier one, and a question after at least 30 messages. Disconnect the device. In **Projects**, build a brief and check that each numbered source highlights exactly its displayed passage. Navigate away and back to the quote. Remove one conversation and rebuild. Its text must disappear. Lock during generation and again while viewing a source. Reopen the vault and verify the source text is hidden until you build the brief again. Save and unlock the standalone HTML reader offline and repeat the citation checks.
+
 ## Prepare a public release
 
 Prerequisites are a matching Developer ID Application identity with its private key in Keychain, a working notarytool Keychain profile, and an approved public source and download location.

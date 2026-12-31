@@ -31,6 +31,7 @@
   let inferenceRun = null;
   let workspaceTab = "dataset";
   let editingProject = null;
+  let briefView = null;
   let projectEvidence = null;
   let activeConversation = null;
   let inferenceLogPage = 0;
@@ -63,6 +64,8 @@
 
   function setBusy(next) {
     busy = next;
+    if (busy) briefView?.clear();
+    else if (workspaceTab === "projects") renderProjects();
     for (const id of ["authenticate-button", "explore-sample", "save", "import", "prepare-share", "project-save", "library-projects"]) byId(id).disabled = busy;
     renderAISources();
     refreshInferenceControls();
@@ -190,6 +193,11 @@
     byId("project-cancel").hidden = true;
   }
 
+  function openBrief(data, project) {
+    briefView ??= ProjectBriefView(byId("brief-dialog"));
+    briefView.open(data, project);
+  }
+
   function renderProjects() {
     const data = session?.data;
     const projects = localInference.projectList(data);
@@ -229,9 +237,17 @@
         byId("project-cancel").hidden = false;
         byId("project-name").focus();
       });
+      const brief = document.createElement("button");
+      brief.type = "button";
+      brief.className = "build-brief";
+      brief.textContent = "Build brief";
+      brief.disabled = busy || !matches;
+      brief.addEventListener("click", () => {
+        if (session && !busy) openBrief(session.data, project);
+      });
       const actions = document.createElement("div");
       actions.className = "inference-actions";
-      actions.append(browse, edit);
+      actions.append(browse, brief, edit);
       item.append(title, description, count, actions);
       return item;
     });
@@ -270,10 +286,7 @@
     } catch (error) {
       if (active === generation) status(error.message, true);
     } finally {
-      if (active === generation) {
-        setBusy(false);
-        renderProjects();
-      }
+      if (active === generation) setBusy(false);
     }
   }
 
@@ -417,7 +430,6 @@
         const current = selectedRecord;
         renderLibrary();
         if (current && filtered.includes(current)) showRecord(current, workspaceTab === "dataset" && current === record);
-        if (workspaceTab === "projects") renderProjects();
       }
     }
   }
@@ -1057,6 +1069,7 @@
     const lockGeneration = generation;
     if (previous) lockedDraft = retainDraft ? previous.encrypted : null;
     session = null;
+    briefView?.clear();
     availableHistories = {};
     checkingHistories = false;
     for (const input of sourceInputs) input.checked = false;
@@ -1500,6 +1513,12 @@
     renderLibrary();
     search.focus();
   });
+  byId("sample-brief").addEventListener("click", () => {
+    if (!browsingSample || session || busy) return;
+    const project = { id: "garden", name: "Community garden", description: "Watering schedule, volunteers and seed swap" };
+    const included = Object.fromEntries(sampleRecords.map(record => [localInference.conversationKey(record), true]));
+    openBrief({ projects: [project], records: sampleRecords, projectEvidenceOverrides: { [project.id]: included } }, project);
+  });
   byId("read-conversation").addEventListener("click", () => openConversation(selectedRecord, true));
   byId("action").addEventListener("change", () => { clearGate(); updateGate(); });
   panel.addEventListener("submit", authenticate);
@@ -1622,6 +1641,7 @@
   });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) closeShareReader();
+    if (document.hidden && browsingSample) briefView?.clear();
     if (document.hidden && (session || busy)) lock("Vault locked while this window was hidden.");
   });
   window.addEventListener("pagehide", () => {

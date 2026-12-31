@@ -44,6 +44,7 @@ p + p, h1 + p { margin-top: .75rem; }
 .gate-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
 #sample-guide { border-top: 3px solid var(--accent); }
 #sample-guide button { margin-top: 1rem; }
+#sample-guide button + p { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--outline); }
 form { margin-top: 1rem; }
 label { display: block; margin: .65rem 0 .2rem; font-weight: 650; }
 button, input, select { font: inherit; background: var(--panel); color: var(--ink); border: 1px solid var(--edge); border-radius: 0; }

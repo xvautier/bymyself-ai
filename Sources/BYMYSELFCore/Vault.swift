@@ -181,10 +181,7 @@ private extension Vault {
         let sealed = try AES.GCM.seal(plaintext, using: key, authenticating: context)
         guard let box = sealed.combined else { throw VaultError.encryption }
         let envelope = try encoder.encode(Envelope(version: 1, salt: salt, box: box))
-        guard let templateURL = CoreResources.url(forResource: "Vault", withExtension: "html") else {
-            throw VaultError.format
-        }
-        let template = try String(contentsOf: templateURL, encoding: .utf8)
+        let template = try VaultReader.template()
         guard let slot = template.range(of: marker + "</template>") else { throw VaultError.format }
         return Data(template.replacingCharacters(in: slot, with: marker + String(decoding: envelope, as: UTF8.self) + "</template>").utf8)
     }
@@ -263,7 +260,7 @@ private extension Vault {
     }
 }
 
-private enum VaultError: LocalizedError {
+enum VaultError: LocalizedError {
     case shortPassphrase, exists, locked, format, authentication, encryption, permissions, changed
 
     var errorDescription: String? {

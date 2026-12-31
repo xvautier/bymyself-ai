@@ -11,13 +11,14 @@ import os
 from pathlib import Path
 import secrets
 import stat
+import runpy
 import sys
 
 
 MAX_BYTES = 96 * 1024 * 1024  # Same complete-document bound as the portable app.
 OPEN = b'<template id="vault-payload">'
 CLOSE = b"</template>"
-READER = Path(__file__).resolve().parents[1] / "Sources/BYMYSELFCore/Resources/Vault.html"
+READER_BUILD = Path(__file__).resolve().parents[1] / "portable/build.py"
 
 
 def read_regular(path):
@@ -79,7 +80,8 @@ def extract(document):
 
 def restore(backup):
     payload = envelope(backup)
-    reader = read_regular(READER)
+    # Run only the checked-out builder. The backup supplies ciphertext, never reader code.
+    reader = runpy.run_path(str(READER_BUILD))["reader_document"]().encode("utf-8")
     if reader.count(OPEN) != 1 or OPEN + CLOSE not in reader:
         raise ValueError("The trusted checkout is missing its empty reader template.")
     if len(reader) + len(payload) > MAX_BYTES:

@@ -95,7 +95,9 @@ import Testing
     #expect(!contentsOnDisk.contains(untaggedID))
     #expect(!contentsOnDisk.contains(project.name))
     #expect(!contentsOnDisk.contains(project.description))
-    #expect(!contentsOnDisk.contains("recordProjects"))
+    // The reader can access this property after unlock, but no serialized assignments are exposed.
+    #expect(!contentsOnDisk.contains(#""recordProjects":"#))
+    #expect(!contentsOnDisk.contains(project.id.uuidString))
     #expect(!contentsOnDisk.contains("inferenceEvents"))
     #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["index.html"])
     vault.lock()

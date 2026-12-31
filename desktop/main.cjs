@@ -222,6 +222,17 @@ async function runPageVerification(passphrase, fixture, savedVault) {
     if (!byId("projects-list").textContent.includes("1 included conversation")) {
       throw new Error("The reopened project lost the conversation added from Library.");
     }
+    byId("projects-list").querySelector(".build-brief").click();
+    const dialog = byId("brief-dialog");
+    await waitFor(() => dialog.querySelector(".brief-source"), "a project brief from the reopened vault");
+    const excerpt = dialog.querySelector(".brief-excerpt").textContent;
+    dialog.querySelector(".brief-source").click();
+    await waitFor(() => dialog.querySelector("mark"), "the highlighted source");
+    if (!fixture.text.includes(excerpt) || dialog.querySelector("mark").textContent !== excerpt) {
+      throw new Error("The brief citation must highlight the exact saved passage.");
+    }
+    byId("lock").click();
+    if (dialog.open || dialog.textContent) throw new Error("Lock must clear the project brief and source.");
     return;
   }
 
@@ -392,7 +403,7 @@ async function verifyWindow(window, download, fixture) {
   }
   await window.loadFile(page);
   await window.webContents.executeJavaScript(`${verification}(${argumentsJSON}, ${JSON.stringify(savedVault)})`, true);
-  return { ...result, encryptedExport: true, brandingVerified: true };
+  return { ...result, encryptedExport: true, brandingVerified: true, projectBriefVerified: true };
 }
 
 function writeReport(result) {

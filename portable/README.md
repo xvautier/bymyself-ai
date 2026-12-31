@@ -6,7 +6,7 @@ bymyself.ai portable runs from a single local HTML file on Windows, Linux, or ma
 
 ```sh
 python3 portable/build.py --output dist/portable/bymyself.ai.html
-node --test portable/core.test.mjs
+node --test portable/*.test.mjs
 ```
 
 Open the built `bymyself.ai.html` directly from your filesystem. Choose **Explore sample dataset** to search fictional community garden conversations. **Exit sample** returns you to vault setup. If you already have a locked session, you can resume it there.
@@ -20,6 +20,8 @@ In **Dataset**, search **Interactions** by message text, source, file, role, tag
 Choose **Start classification** in **Classification** to run the offline classifier. **Classification history** updates as each group of records is processed and shows the source text, tags, and input token counts. Records with no confident match appear as **Unclassified**. Use **Pause**, **Resume**, or **Stop** to control the run. Stopping or locking the vault discards unfinished tag changes and keeps completed evaluations in the history.
 
 Open **Projects** and choose **Manage conversations** to add or remove evidence for a project. Choose **Save encrypted vault** to keep your projects, evidence decisions, tags, and history on disk.
+
+Choose **Build brief** on a project, then **Source [1]** to highlight the quoted words in their saved message. **Earlier**, **Later**, and **Jump to quote** let you read around it. The app selects up to 16 passages from the project's included conversations on this device. Labels are suggestions based on English wording. Closing the dialog or locking the vault clears the brief. Newly saved HTML vaults also offer **Project briefs** after unlock.
 
 Use **Prepare to share** to edit the listing, preview, question and selected records. **Preview exact export** shows the full recipient payload. Common identifiers and recognized secrets are masked. For consistent aliases, choose **De-identify with consistent aliases**, add names or project terms, and check the transformed text. Save your encrypted vault and select that copy to verify that you have the private correspondence table. Only your vault holds the table. Reopen the vault and use **My saved correspondence tables** to look up an alias. Context can still identify people, clients and projects.
 

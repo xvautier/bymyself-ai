@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-cJA9whjlSzccoKAQkSGVZyBZKhFrvabb8y27/vbyzOo='; style-src 'sha256-1R2NHROEFyYha/KH+7EGjH2ma4iyJXoqd03rFHKw6Ck='; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'sha256-{{VAULT_SCRIPT_HASH}}'; style-src 'sha256-{{VAULT_STYLE_HASH}}'; base-uri 'none'; form-action 'none'">
   <title>bymyself.ai · Your Professional Dataset</title>
   <style>
     :root {
@@ -76,8 +76,12 @@
     details { margin-top: 1rem; }
     summary { cursor: pointer; color: var(--accent); font: 700 .95rem/1.4 var(--mono); }
     #source-list:not(:empty) { margin-top: .6rem; }
+    #brief-panel { margin-bottom: 1.25rem; padding: 1rem; }
+    #brief-panel .filters { grid-template-columns: minmax(0, 1fr) auto; align-items: end; margin: .65rem 0 0; }
+    #build-brief { padding-block: .67rem; }
     @media (max-width: 44rem) { .workspace { grid-template-columns: 1fr; } #record-list { max-height: 17rem; overflow: auto; } }
-    @media (max-width: 23rem) { .filters { grid-template-columns: 1fr; } }
+    @media (max-width: 23rem) { .filters, #brief-panel .filters { grid-template-columns: 1fr; } }
+    /* {{PROJECT_BRIEF_STYLE}} */
   </style>
 </head>
 <body>
@@ -104,6 +108,18 @@
         <h1 id="dataset-heading" tabindex="-1">Your personal dataset</h1>
         <p id="total" class="note"></p>
       </div>
+      <section id="brief-panel" class="panel" aria-labelledby="brief-title" hidden>
+        <h2 id="brief-title">Project briefs</h2>
+        <p class="note">Review key passages from the conversations included in a saved project.</p>
+        <div class="filters">
+          <div>
+            <label for="brief-project">Project</label>
+            <select id="brief-project"></select>
+          </div>
+          <button id="build-brief" type="button">Build brief</button>
+        </div>
+      </section>
+      <dialog id="brief-dialog" aria-labelledby="brief-heading"></dialog>
       <div class="filters">
         <div>
           <label for="search">Search messages</label>
@@ -154,11 +170,13 @@
 
   <template id="vault-payload"></template>
   <script>
+    /* {{PROJECT_BRIEF}} */
     (() => {
       'use strict';
 
       const byId = id => document.getElementById(id);
       const encoder = new TextEncoder();
+      const briefView = ProjectBriefView(byId('brief-dialog'));
       const pageSize = 30;
       let contents = null;
       let results = [];
@@ -285,6 +303,11 @@
 
       function showDataset(dataset) {
         contents = dataset;
+        const projectSelector = byId('brief-project');
+        for (const project of ProjectMembership.projectList(dataset)) {
+          projectSelector.add(new Option(project.name, project.id));
+        }
+        byId('brief-panel').hidden = !projectSelector.length;
         for (const record of dataset.records) {
           const key = conversationKey(record);
           if (!conversations.has(key)) conversations.set(key, []);
@@ -312,6 +335,9 @@
 
       function lockDataset(message = '') {
         unlockAttempt += 1;
+        briefView.clear();
+        byId('brief-panel').hidden = true;
+        byId('brief-project').replaceChildren();
         contents = null;
         results = [];
         selection = null;
@@ -392,6 +418,11 @@
       byId('lock').addEventListener('click', () => {
         lockDataset();
         byId('passphrase').focus();
+      });
+      byId('build-brief').addEventListener('click', () => {
+        const id = byId('brief-project').value;
+        const project = ProjectMembership.projectList(contents).find(item => item.id === id);
+        if (project) briefView.open(contents, project);
       });
       byId('search').addEventListener('input', filterRecords);
       byId('source').addEventListener('change', filterRecords);

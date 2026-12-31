@@ -1,0 +1,52 @@
+#brief-dialog {
+  --brief-line: var(--line, var(--outline));
+  --brief-space: clamp(.85rem, 3vw, 1.4rem);
+  padding: 0;
+  width: min(48rem, calc(100% - 1.5rem));
+  max-height: 90vh;
+  max-height: 90dvh;
+  border: 1px solid var(--edge, var(--brief-line));
+  border-radius: var(--brief-radius, 0);
+  background: var(--panel);
+  color: var(--ink);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+#brief-dialog::backdrop { background: rgb(8 23 33 / .6); }
+#brief-dialog[open], .brief-context { display: flex; flex-direction: column; min-height: 0; }
+.brief-header, .brief-toolbar, .brief-byline, .brief-paging {
+  display: flex;
+  align-items: center;
+  gap: .45rem .8rem;
+}
+.brief-header, .brief-toolbar, .brief-paging { padding: .85rem var(--brief-space); }
+.brief-header, .brief-toolbar { border-bottom: 1px solid var(--brief-line); }
+.brief-header, .brief-paging { justify-content: space-between; }
+.brief-header { border-top: 3px solid var(--accent); }
+#brief-heading { margin: .12rem 0 0; }
+.brief-label { color: var(--accent); font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; font-weight: 700; }
+.brief-meta, .brief-file { font: inherit; color: var(--muted); font-size: .87rem; }
+.brief-scroll { overflow-y: auto; overscroll-behavior: contain; padding: var(--brief-space); }
+.brief-list { margin: .9rem 0 0; padding: 0; list-style: none; }
+.brief-item { border-top: 1px solid var(--brief-line); padding-top: .9rem; }
+.brief-item + .brief-item { margin-top: 1rem; }
+.brief-byline, .brief-toolbar, .brief-paging { flex-wrap: wrap; }
+.brief-kind { color: var(--accent); }
+.brief-source {
+  margin-inline-start: auto;
+  font-size: .85rem;
+  padding: .26rem .5rem;
+  color: var(--accent);
+  background: var(--selected, var(--sky, var(--paper)));
+}
+.brief-source:enabled:hover { border-color: var(--accent); }
+.brief-excerpt, .brief-message { margin: .48rem 0 0; white-space: pre-wrap; tab-size: 4; }
+.brief-file { flex: 1 1 11rem; }
+.brief-message + .brief-meta { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--brief-line); }
+.brief-message mark { color: #302301; background: #ffe692; }
+.brief-paging { border-top: 1px solid var(--brief-line); }
+@media (max-width: 32rem) {
+  .brief-byline .brief-meta { order: 1; width: 100%; }
+  .brief-paging { gap: .3rem; }
+  .brief-paging button { padding: .45rem .42rem; font-size: .83rem; }
+}

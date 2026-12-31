@@ -57,7 +57,8 @@ final class ProjectNarrativeSession: ObservableObject {
         }
     }
 
-    func generate(_ brief: ProjectBrief.Result, numbers: [String: Int]) {
+    func generate(_ brief: ProjectBrief.Result, numbers: [String: Int],
+                  activity: ModelActivityLog, projectName: String) {
         guard let file, worker == nil, picker == nil else { return }
         generation += 1
         let request = generation
@@ -69,29 +70,45 @@ final class ProjectNarrativeSession: ObservableObject {
                 self.progress = Progress(stage: stage, completed: completed, total: total)
             }
         }
+        let callID = activity.start(project: projectName)
+        // Consume snapshots in order, including the last token of a pass before its terminal state.
+        let (events, continuation) = AsyncStream<ProjectNarrative.Activity>.makeStream()
         let task = Task.detached(priority: .userInitiated) {
-            try ProjectNarrative.generate(file: file, brief: brief, progress: update)
+            defer { continuation.finish() }
+            return try ProjectNarrative.generate(file: file, brief: brief, activity: { pass in
+                continuation.yield(pass)
+            }, progress: update)
         }
         worker = task
-        Task { [weak self] in
+        Task { [weak self, weak activity] in
+            for await pass in events {
+                guard self?.generation == request else { return }
+                activity?.receive(pass, for: callID)
+            }
             let result = await task.result
             guard let self, self.generation == request else { return }
             self.worker = nil
             self.progress = nil
             self.stopping = false
-            guard !task.isCancelled else { return }
+            guard !task.isCancelled else {
+                activity?.finish(callID, state: "Canceled")
+                return
+            }
             switch result {
             case .success(let draft):
                 guard !draft.isEmpty, draft.allSatisfy({ paragraph in
                     !paragraph.sources.isEmpty && paragraph.sources.allSatisfy { numbers[$0.id] != nil }
                 }) else {
                     self.failure = "The model returned an incomplete draft. Try again or review Highlights."
+                    activity?.finish(callID, state: "Failed", detail: self.failure)
                     return
                 }
+                activity?.finish(callID, state: "Completed", detail: draft.count == 1 ? "Draft ready · 1 cited paragraph" : "Draft ready · \(draft.count) cited paragraphs")
                 self.paragraphs = draft
             case .failure(let error):
                 self.failure = (error as? LocalizedError)?.errorDescription
                     ?? "Couldn’t generate a draft. Check the local model file and try again."
+                activity?.finish(callID, state: "Failed", detail: self.failure)
             }
         }
     }
@@ -122,6 +139,8 @@ struct ProjectNarrativeView<SourceLink: View>: View {
     let brief: ProjectBrief.Result
     @ObservedObject var session: ProjectNarrativeSession
     let numbers: [String: Int]
+    let activity: ModelActivityLog
+    let projectName: String
     let sourceLink: (ProjectBrief.Citation, Int) -> SourceLink
 
     var body: some View {
@@ -181,12 +200,15 @@ struct ProjectNarrativeView<SourceLink: View>: View {
                 .foregroundStyle(WorkbenchTheme.muted)
             HStack {
                 Button(session.paragraphs.isEmpty ? "Generate draft" : "Regenerate") {
-                    session.generate(brief, numbers: numbers)
+                    session.generate(brief, numbers: numbers, activity: activity, projectName: projectName)
                 }
                 .buttonStyle(WorkbenchButtonStyle(prominent: true))
                 Button("Change file…") { session.chooseFile() }
                     .buttonStyle(WorkbenchButtonStyle())
-                Button("Unload") { session.unload() }
+                Button("Unload") {
+                    session.unload()
+                    activity.closeBrief()
+                }
                     .buttonStyle(WorkbenchButtonStyle())
                     .help("Clear the selected model and the draft")
             }
@@ -197,7 +219,7 @@ struct ProjectNarrativeView<SourceLink: View>: View {
                 .buttonStyle(WorkbenchButtonStyle(prominent: true))
         }
         if session.progress == nil && session.paragraphs.isEmpty {
-            Text("Generation runs offline. Closing the brief clears the draft and file selection.")
+            Text("Open Model Activity → Local LLM to inspect prompts and responses. Closing the brief clears the draft, file selection and, by default, activity text.")
                 .font(.callout)
                 .foregroundStyle(WorkbenchTheme.muted)
         }

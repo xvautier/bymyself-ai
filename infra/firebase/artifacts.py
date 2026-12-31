@@ -227,6 +227,7 @@ RELEASE_081_PUBLIC_SOURCE = PRE_081_PUBLIC_SOURCE | {
     "portable/verify-projects.cjs",
 }
 PUBLIC_SOURCE = RELEASE_081_PUBLIC_SOURCE | {
+    "Sources/BYMYSELFApp/ModelActivity.swift",
     "scripts/release-evidence",
     "scripts/test_release_evidence.py",
 }

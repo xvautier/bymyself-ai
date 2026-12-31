@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 public struct LocalProject: Codable, Equatable, Identifiable, Sendable {
@@ -25,10 +26,12 @@ public struct LocalInferenceEvent: Codable, Equatable, Identifiable, Sendable {
     public let inputTokens: Int
     public let tags: [String]
     public let projectNames: [String]
+    /// Covers only the consumed bytes. Older events have no input check.
+    public let inputFingerprint: String?
 
     public init(
         id: UUID = UUID(), recordID: String, timestamp: Date = Date(),
-        inputTokens: Int, tags: [String], projectNames: [String]
+        inputTokens: Int, tags: [String], projectNames: [String], inputFingerprint: String? = nil
     ) {
         self.id = id
         self.recordID = recordID
@@ -36,6 +39,7 @@ public struct LocalInferenceEvent: Codable, Equatable, Identifiable, Sendable {
         self.inputTokens = inputTokens
         self.tags = tags
         self.projectNames = projectNames
+        self.inputFingerprint = inputFingerprint
     }
 }
 
@@ -81,6 +85,43 @@ public struct LocalTagger: Sendable {
             projectIDs: matchingProjects(terms.counts),
             inputTokens: terms.inputTokens
         )
+    }
+
+    /// Preserve the evaluation even when the model abstains, without copying text into history.
+    public func event(for record: InteractionRecord, timestamp: Date = Date()) -> LocalInferenceEvent {
+        let result = evaluate(record.text)
+        let fingerprint = Self.model.map { $0.fingerprint(record.text) }
+        return LocalInferenceEvent(recordID: record.id, timestamp: timestamp, inputTokens: result.inputTokens,
+                                   tags: result.tags, projectNames: [], inputFingerprint: fingerprint)
+    }
+
+    public struct InputReview: Sendable {
+        public let text: String
+        public let byteCount: Int
+        public let truncated: Bool
+        public let matchedTerms: [String]
+        public let minimumDistinctTerms: Int
+    }
+
+    /// Check the original input before displaying it. The term list uses today's vocabulary.
+    /// Never rerun classification to infer the historical result.
+    public static func review(_ event: LocalInferenceEvent, in record: InteractionRecord) -> InputReview? {
+        guard let model, record.id == event.recordID, let fingerprint = event.inputFingerprint,
+              model.fingerprint(record.text) == fingerprint else { return nil }
+        let terms = model.tokenize(record.text).counts.keys.filter { word in
+            guard let entry = model.terms[word] else { return false }
+            return event.tags.isEmpty || entry.affinities.contains { event.tags.contains(model.labels[$0.topic]) }
+        }.sorted()
+        // An input cutoff can land inside a UTF-8 scalar. The classifier treats non-ASCII
+        // bytes as separators, so display only complete scalars while keeping the exact byte count.
+        let bytes = record.text.utf8.prefix(model.corpus.maximumInputBytes)
+        var printable = bytes
+        while let last = printable.last, last >= 128, String(bytes: printable, encoding: .utf8) == nil {
+            printable = printable.dropLast()
+        }
+        return InputReview(text: String(decoding: printable, as: UTF8.self), byteCount: bytes.count,
+                           truncated: bytes.endIndex != record.text.utf8.endIndex, matchedTerms: terms,
+                           minimumDistinctTerms: model.corpus.minimumDistinctTerms)
     }
 
     /// Describes the terms behind a saved match without assigning tags or projects.
@@ -222,6 +263,11 @@ private extension LocalTagger {
                 in: text, stopWords: stopWords, maximumBytes: corpus.maximumInputBytes,
                 maximumFrequency: corpus.maximumTermFrequency
             )
+        }
+
+        func fingerprint(_ text: String) -> String {
+            let prefix = Data(text.utf8.prefix(corpus.maximumInputBytes))
+            return Data(SHA256.hash(data: prefix)).base64EncodedString()
         }
 
         func tags(for counts: [String: Int]) -> [String] {

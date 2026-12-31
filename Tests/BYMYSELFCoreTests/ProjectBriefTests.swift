@@ -1,6 +1,7 @@
 import BYMYSELFCore
 import Foundation
 import Testing
+import os
 
 private func message(_ id: String, _ source: UUID, _ text: String, role: String = "user",
                      path: String = "test/session.jsonl", date: Date? = nil) -> InteractionRecord {
@@ -222,7 +223,9 @@ private func gardenNarrativeFixture() throws -> (LocalProject, VaultContents, Pr
     try files.createSymbolicLink(at: link, withDestinationURL: file)
     let (_, _, brief) = try gardenNarrativeFixture()
     #expect(throws: ProjectNarrative.Failure.format) {
-        try ProjectNarrative.generate(file: file, brief: brief) { _, _, _ in }
+        try ProjectNarrative.generate(file: file, brief: brief, activity: { _ in
+            Issue.record("Unusable weights should never show a model prompt.")
+        }) { _, _, _ in }
     }
     // Following the link would reach the same invalid weights and yield .format instead.
     #expect(throws: ProjectNarrative.Failure.file) {
@@ -254,11 +257,41 @@ func offlineNarrativeLinksEveryDraftParagraphToTheOriginalPassages() throws {
     let evidence = (brief.timeline + brief.highlights).flatMap(\.sources)
     #expect(evidence.contains { $0.recordID == "suggestion" && $0.role == "assistant" })
 
-    let draft = try ProjectNarrative.generate(file: URL(fileURLWithPath: path), brief: brief) { _, _, _ in }
+    let events = OSAllocatedUnfairLock(initialState: [ProjectNarrative.Activity]())
+    let draft = try ProjectNarrative.generate(file: URL(fileURLWithPath: path), brief: brief, activity: { event in
+        events.withLock { $0.append(event) }
+    }) { _, _, _ in }
+    let trace = events.withLock { $0 }
+    let completed = trace.filter(\.isComplete)
+    #expect(completed.map(\.index) == [1, 2])
+    #expect(trace.allSatisfy { $0.total == 2 && $0.inputTokens > 0 })
+    for end in completed {
+        let pass = trace.filter { $0.index == end.index }
+        #expect(pass.last == end)
+        #expect(pass.allSatisfy { $0.prompt == end.prompt && $0.inputTokens == end.inputTokens })
+        #expect(pass.dropLast().map(\.outputTokens) == Array(0...end.outputTokens))
+        #expect(pass.first?.response == "")
+        #expect(pass.dropLast().last?.response == end.response)
+        #expect(end.prompt.hasPrefix("<|im_start|>system\n"))
+        #expect(end.prompt.contains("<|im_end|>\n<|im_start|>user\n"))
+        #expect(!end.prompt.contains(path))
+        #expect(!end.prompt.contains("test/session.jsonl"))
+    }
+    let decisions = try #require(completed.first)
+    #expect(decisions.prompt.hasSuffix("<|im_end|>\n<|im_start|>assistant\n"))
+    #expect(decisions.prompt.contains("User: We decided to water the garden on Tuesday and Friday mornings."))
+    #expect(!decisions.prompt.contains("on weekends"))
+    let suggestion = try #require(completed.last)
+    #expect(suggestion.prompt.contains("Assistant: I suggest asking the volunteers to water on weekends instead."))
+    #expect(suggestion.prompt.hasSuffix("<|im_start|>assistant\nThe assistant suggested"))
     #expect(!draft.isEmpty)
     for paragraph in draft {
         #expect(!paragraph.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         #expect(!paragraph.sources.isEmpty)
+        #expect(completed.contains { event in
+            let generated = event.response.trimmingCharacters(in: .whitespacesAndNewlines)
+            return !generated.isEmpty && paragraph.text.hasSuffix(generated)
+        })
         for citation in paragraph.sources {
             #expect(evidence.contains(citation))
             let original = try #require(ProjectBrief.resolve(citation, in: contents))

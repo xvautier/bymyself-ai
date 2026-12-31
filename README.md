@@ -77,6 +77,20 @@ Open **Classification** and choose **Start classification** to run the built-in 
 
 Use **Pause**, **Resume**, or **Stop** to control a run. Use **Classify new records** after importing more data. The vault keeps tags and completed evaluations encrypted. Save the encrypted vault to keep changes in the browser edition.
 
+### Inspect model activity on macOS
+
+Choose **Model Activity** or press **Shift–Command–A**. Switch back with **Back**. You can inspect the current run without closing its project brief. To try it without opening a vault, choose **Explore sample dataset → Model Activity → Classify sample**.
+
+- **Classifier** shows each evaluation from the statistical topic tagger, including unclassified results. Select an event to see the tags, counted terms, matching vocabulary and the source text used. The tagger reads at most 12,288 UTF-8 bytes. If a message has changed, a fingerprint check prevents showing it as the original input. Use **Reclassify All** to append fresh evaluations for an older vault. Previously saved tags stay intact if you stop the job before the final save.
+- **Local LLM** shows each generation and its individual model passes. Open **Build Brief → Narrative**, select a supported local model and generate a draft. While it runs, open **Model Activity** to read the exact fitted prompts and raw responses, including token counts, before the app checks the draft. Topic classification uses the built-in tagger even when you have selected a language model.
+- The language model log lives in memory. Closing the brief or unloading clears the prompt and response text by default. To keep it across briefs, enable **Keep text until lock** before closing. Turning it off clears finished text. **Clear** removes completed calls. Locking or changing the source records or project evidence clears the log. The fictional sample uses separate session data.
+
+### Capture the macOS app
+
+After unlocking or choosing the fictional sample, select **Screenshots… → Allow Screenshots**. For two minutes the window stays visible when you switch apps, including while screen sharing. Use **Shift–Command–4**, then **Space**, and click the window, or use **Shift–Command–5** for more options. Choose **End Screenshots** to restore protection early. **Shift–Command–P** ends capture mode and covers the window.
+
+Screenshots are ordinary files outside the encrypted vault. Review the capture destination and the visible text before sharing. The app does not take a screenshot on your behalf.
+
 ## Projects
 
 Create a project in **Projects**. When you find a useful message in **Dataset**, choose **Add to project** to include the whole conversation. Open the project to review or remove its conversations. Save the encrypted vault to keep your changes in the portable and Ubuntu editions.

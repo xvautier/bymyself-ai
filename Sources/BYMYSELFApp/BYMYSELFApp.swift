@@ -45,6 +45,9 @@ private struct DatasetWindow: View {
 
     @ObservedObject var model: DatasetModel
     @State private var manuallyCovered = false
+    @State private var exploringSample = false
+    @State private var confirmScreenshots = false
+    @State private var screenshotInterval: ClosedRange<Date>?
     @State private var active = NSApp.isActive
     @State private var mirrored = displayIsMirrored()
     @State private var selectedTab: Tab = .dataset
@@ -52,11 +55,33 @@ private struct DatasetWindow: View {
     @State private var selectedSource: UUID?
     @State private var selectedRecord: String?
     @State private var datasetSearch = ""
+    @State private var showingActivity = false
+    @State private var activitySelection: UUID?
     @State private var selectedEvaluation: UUID?
     @State private var selectedProject: UUID?
 
+    private var canAllowScreenshots: Bool {
+        (exploringSample || model.contents != nil) && !manuallyCovered && !mirrored && !showShareDraft
+    }
+
+    private var screenshotsAllowed: Bool {
+        canAllowScreenshots && screenshotInterval != nil
+    }
+
     private var automaticallyCovered: Bool {
-        (model.contents?.coverWhenInactive ?? true) && (mirrored || (!active && model.contents != nil))
+        (model.contents?.coverWhenInactive ?? true) &&
+            (mirrored || (!active && model.contents != nil && !screenshotsAllowed))
+    }
+
+    private func endScreenshots() {
+        confirmScreenshots = false
+        screenshotInterval = nil
+    }
+
+    private func lock() {
+        endScreenshots()
+        exploringSample = false
+        model.lock()
     }
 
     var body: some View {
@@ -67,7 +92,7 @@ private struct DatasetWindow: View {
             } else if let contents = model.contents {
                 workspace(contents)
             } else {
-                AuthenticationView(model: model)
+                AuthenticationView(model: model, exploringSample: $exploringSample)
             }
         }
         .foregroundStyle(WorkbenchTheme.ink)
@@ -75,6 +100,16 @@ private struct DatasetWindow: View {
         .background(WorkbenchTheme.paper)
         .preferredColorScheme(.light)
         .background { WindowProtection().frame(width: 0, height: 0) }
+        .environment(\.screenshotsAllowed, screenshotsAllowed)
+        .task(id: screenshotInterval) {
+            guard let interval = screenshotInterval else { return }
+            try? await Task.sleep(for: .seconds(max(0, interval.upperBound.timeIntervalSinceNow)))
+            guard !Task.isCancelled, screenshotInterval == interval else { return }
+            endScreenshots()
+        }
+        .onChange(of: canAllowScreenshots) { _, allowed in
+            if !allowed { endScreenshots() }
+        }
         .task(id: model.contents != nil) {
             if model.contents != nil { await model.discoverStartupSources() }
         }
@@ -93,7 +128,11 @@ private struct DatasetWindow: View {
             mirrored = displayIsMirrored()
         }
         .onChange(of: model.contents == nil) { _, locked in
+            endScreenshots()
+            exploringSample = false
             if locked {
+                showingActivity = false
+                activitySelection = nil
                 selectedTab = .dataset
                 showShareDraft = false
                 selectedSource = nil
@@ -104,10 +143,43 @@ private struct DatasetWindow: View {
             }
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.sessionDidResignActiveNotification)) { _ in
-            model.lock()
+            lock()
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
-            model.lock()
+            lock()
+        }
+    }
+
+    private var screenshotButton: some View {
+        Button {
+            if screenshotInterval == nil { confirmScreenshots = true }
+            else { endScreenshots() }
+        } label: {
+            if let interval = screenshotInterval {
+                HStack(spacing: 6) {
+                    Label("End Screenshots", systemImage: "camera.fill")
+                    Text(timerInterval: interval, countsDown: true)
+                        .monospacedDigit()
+                        .frame(width: 40)
+                }
+            } else {
+                Label("Screenshots…", systemImage: "camera")
+            }
+        }
+        .buttonStyle(WorkbenchButtonStyle(prominent: screenshotsAllowed))
+        .accessibilityIdentifier("screenshot-mode")
+        .help(screenshotsAllowed
+              ? "Visible even when inactive. Press Shift–Command–4 for a selection or Shift–Command–5 for options."
+              : "Temporarily allow screenshots of this window and its sheets")
+        .alert("Allow screenshots for two minutes?", isPresented: $confirmScreenshots) {
+            Button("Cancel", role: .cancel) {}
+            Button("Allow Screenshots") {
+                guard canAllowScreenshots else { return }
+                let start = Date()
+                screenshotInterval = start...start.addingTimeInterval(120)
+            }
+        } message: {
+            Text("This window and its sheets will stay visible when you switch apps. Screen recording or sharing can expose private text. Press Shift–Command–4 to capture a selection or Shift–Command–5 for screenshot options.")
         }
     }
 
@@ -127,7 +199,9 @@ private struct DatasetWindow: View {
                 .accessibilityLabel("bymyself.ai")
             }
             Spacer()
+            if canAllowScreenshots && !automaticallyCovered { screenshotButton }
             Button {
+                endScreenshots()
                 manuallyCovered.toggle()
             } label: {
                 Label(manuallyCovered ? "Show Content" : "Cover Screen",
@@ -136,7 +210,7 @@ private struct DatasetWindow: View {
             .keyboardShortcut("p", modifiers: [.command, .shift])
             .help(manuallyCovered ? "Show private content" : "Cover private content before sharing")
             if model.contents != nil {
-                Button("Lock Vault", systemImage: "lock", action: model.lock)
+                Button("Lock Vault", systemImage: "lock", action: lock)
                     .keyboardShortcut("l", modifiers: [.command, .shift])
             }
         }
@@ -156,29 +230,35 @@ private struct DatasetWindow: View {
                         .foregroundStyle(WorkbenchTheme.muted)
                 }
                 Spacer()
-                Button("Prepare to Share…", systemImage: "square.and.arrow.up") { showShareDraft = true }
-                    .buttonStyle(WorkbenchButtonStyle())
-                    .disabled(model.busy)
-                    .help("Review and save a local sharing draft")
+                Button("Prepare to Share…", systemImage: "square.and.arrow.up") {
+                    endScreenshots()
+                    showShareDraft = true
+                }
+                .buttonStyle(WorkbenchButtonStyle())
+                .disabled(model.busy)
+                .help("Review and save a local sharing draft")
             }
             HStack(spacing: 4) {
                 ForEach(Tab.allCases, id: \.self) { tab in
-                    Button { selectedTab = tab } label: {
+                    Button { showingActivity = false; selectedTab = tab } label: {
                         Text(tab.rawValue)
                             .font(WorkbenchTheme.mono(14, bold: true))
-                            .foregroundStyle(selectedTab == tab ? WorkbenchTheme.ink : WorkbenchTheme.blue)
+                            .foregroundStyle(!showingActivity && selectedTab == tab ? WorkbenchTheme.ink : WorkbenchTheme.blue)
                             .padding(.horizontal, 15)
                             .padding(.vertical, 10)
-                            .background(selectedTab == tab ? WorkbenchTheme.panel : Color.clear)
+                            .background(!showingActivity && selectedTab == tab ? WorkbenchTheme.panel : Color.clear)
                             .overlay {
-                                if selectedTab == tab { Rectangle().strokeBorder(WorkbenchTheme.edge) }
+                                if !showingActivity && selectedTab == tab { Rectangle().strokeBorder(WorkbenchTheme.edge) }
                             }
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
+                    .accessibilityAddTraits(!showingActivity && selectedTab == tab ? .isSelected : [])
                 }
                 Spacer(minLength: 0)
+                ModelActivityButton(log: model.activity, classifying: model.localInferenceProgress != nil,
+                                    showing: $showingActivity)
+                    .padding(.bottom, 5)
             }
             .overlay(alignment: .bottom) {
                 Rectangle().fill(WorkbenchTheme.edge).frame(height: 1)
@@ -187,7 +267,7 @@ private struct DatasetWindow: View {
                 switch selectedTab {
                 case .dataset:
                     LibraryView(model: model, contents: contents, selectedSource: $selectedSource,
-                                selectedRecord: $selectedRecord, search: $datasetSearch)
+                                selectedRecord: $selectedRecord, search: $datasetSearch, endScreenshots: endScreenshots)
                 case .classification:
                     ClassificationView(model: model, contents: contents, selectedEventID: $selectedEvaluation)
                 case .projects:
@@ -195,6 +275,19 @@ private struct DatasetWindow: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .opacity(showingActivity ? 0 : 1)
+            .disabled(showingActivity)
+            .accessibilityHidden(showingActivity)
+            .overlay {
+                if showingActivity {
+                    let count = (model.localInferenceWorkingHistory ?? contents.inferenceEvents)?.count ?? 0
+                    ModelActivityView(log: model.activity, eventCount: count,
+                                      preferLLM: model.activity.running || (selectedTab == .projects && !model.activity.calls.isEmpty),
+                                      close: { showingActivity = false }) {
+                        ClassificationView(model: model, contents: contents, selectedEventID: $activitySelection)
+                    }
+                }
+            }
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 20)
@@ -230,14 +323,39 @@ private func displayIsMirrored() -> Bool {
     }
 }
 
+// Only the vault hierarchy inherits this temporary exception, including sheets
+// opened during a capture. Other windows keep the protected default.
+private struct ScreenshotPermissionKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var screenshotsAllowed: Bool {
+        get { self[ScreenshotPermissionKey.self] }
+        set { self[ScreenshotPermissionKey.self] = newValue }
+    }
+}
+
 struct WindowProtection: NSViewRepresentable {
+    @Environment(\.screenshotsAllowed) private var screenshotsAllowed
+
     func makeNSView(context: Context) -> ProtectedView { ProtectedView() }
-    func updateNSView(_ nsView: ProtectedView, context: Context) {}
+
+    func updateNSView(_ nsView: ProtectedView, context: Context) {
+        nsView.screenshotsAllowed = screenshotsAllowed
+    }
 
     final class ProtectedView: NSView {
+        var screenshotsAllowed = false {
+            didSet {
+                if oldValue != screenshotsAllowed { window?.sharingType = screenshotsAllowed ? .readOnly : .none }
+            }
+        }
+
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             super.viewWillMove(toWindow: newWindow)
-            newWindow?.sharingType = .none
+            if window !== newWindow { window?.sharingType = .none }
+            newWindow?.sharingType = screenshotsAllowed ? .readOnly : .none
             newWindow?.isRestorable = false
         }
     }
@@ -245,10 +363,10 @@ struct WindowProtection: NSViewRepresentable {
 
 private struct AuthenticationView: View {
     @ObservedObject var model: DatasetModel
+    @Binding var exploringSample: Bool
     @State private var passphrase = ""
     @State private var confirmation = ""
     @State private var openSharingPackage = false
-    @State private var exploringSample = false
     @FocusState private var focusPassphrase: Bool
 
     private var creating: Bool { !model.vaultExists }

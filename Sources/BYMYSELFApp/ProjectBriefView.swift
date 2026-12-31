@@ -6,6 +6,7 @@ struct ProjectBriefView: View {
     let project: LocalProject
     let contents: VaultContents
     let model: DatasetModel?
+    let activity: ModelActivityLog
     let cancel: () -> Void
 
     private enum Section { case highlights, timeline, narrative }
@@ -52,6 +53,7 @@ struct ProjectBriefView: View {
         }
         .onDisappear {
             narrative.unload()
+            activity.closeBrief()
             source = nil
             sourceUnavailable = false
             brief = nil
@@ -106,7 +108,8 @@ struct ProjectBriefView: View {
             .padding(.horizontal, 14)
             .padding(.top, 12)
             if section == .narrative {
-                ProjectNarrativeView(brief: result, session: narrative, numbers: numbers) { citation, number in
+                ProjectNarrativeView(brief: result, session: narrative, numbers: numbers,
+                                     activity: activity, projectName: project.name) { citation, number in
                     sourceLink(citation, number: number, showDate: true)
                 }
             } else {

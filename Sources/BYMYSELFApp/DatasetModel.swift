@@ -24,8 +24,21 @@ struct SourceSuggestions: Equatable {
 
 @MainActor
 final class DatasetModel: ObservableObject {
+    let activity = ModelActivityLog()
+
     @Published private(set) var contents: VaultContents? {
-        didSet { if !publishingBriefCache { briefRevision &+= 1 } }
+        didSet {
+            if !publishingBriefCache {
+                briefRevision &+= 1
+                // A changed source or project can revoke access to a quoted passage.
+                if contents == nil || oldValue?.records != contents?.records ||
+                    oldValue?.projects != contents?.projects ||
+                    oldValue?.recordProjects != contents?.recordProjects ||
+                    oldValue?.projectEvidenceOverrides != contents?.projectEvidenceOverrides {
+                    activity.clear()
+                }
+            }
+        }
     }
     @Published private(set) var briefRevision = 0
     private var publishingBriefCache = false
@@ -420,10 +433,10 @@ final class DatasetModel: ObservableObject {
     }
 
     @discardableResult
-    func startLocalInference() -> Bool {
+    func startLocalInference(reclassifyAll: Bool = false) -> Bool {
         guard let contents, !busy else { return false }
         let existing = contents.recordTags ?? [:]
-        let pending = contents.records.filter { existing[$0.id] == nil }
+        let pending = reclassifyAll ? contents.records : contents.records.filter { existing[$0.id] == nil }
         guard contents.localInferenceEnabled != true || !pending.isEmpty else { return false }
 
         localInferenceWorkingHistory = contents.inferenceEvents ?? []
@@ -538,11 +551,7 @@ final class DatasetModel: ObservableObject {
             events.reserveCapacity(records.count)
             for record in records {
                 if Task.isCancelled { break }
-                let evaluation = classifier.evaluate(record.text)
-                events.append(LocalInferenceEvent(
-                    recordID: record.id, inputTokens: evaluation.inputTokens, tags: evaluation.tags,
-                    projectNames: []
-                ))
+                events.append(classifier.event(for: record))
             }
             return events
         }

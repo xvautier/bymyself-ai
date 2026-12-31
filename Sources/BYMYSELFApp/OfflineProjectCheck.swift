@@ -6,7 +6,7 @@ import Foundation
 @MainActor
 enum OfflineProjectCheck {
     private enum Failure: Error {
-        case membership, citations, timeline, encryptedIndex, updates, narrative, discovery
+        case membership, citations, timeline, encryptedIndex, updates, narrative, discovery, activity
     }
 
     static func run(_ arguments: ArraySlice<String>) -> Int32 {
@@ -113,6 +113,36 @@ enum OfflineProjectCheck {
         let example = VaultContents(records: [plan, idea, change], projects: [project], recordProjects: [plan.id: [project.id]])
         try checkNarrative(model, in: folder, project: project, data: example)
         try checkDiscovery()
+        try checkActivity()
+    }
+
+    private static func checkActivity() throws {
+        let log = ModelActivityLog()
+        let pass = ProjectNarrative.Activity(index: 1, total: 1, prompt: "Example input", inputTokens: 2,
+                                             response: "Example output", outputTokens: 2, isComplete: true)
+        let first = log.start(project: "Example")
+        log.receive(pass, for: first)
+        log.finish(first, state: "Completed")
+        guard log.calls.last?.passes == [pass], !log.running else { throw Failure.activity }
+        log.closeBrief()
+        log.receive(pass, for: first)
+        guard let cleared = log.calls.first, cleared.textCleared, cleared.inputTokens == 2,
+              cleared.outputTokens == 2, cleared.passes.first?.prompt == "",
+              cleared.passes.first?.response == "" else { throw Failure.activity }
+
+        log.keepUntilLock = true
+        let second = log.start(project: "Example")
+        log.receive(pass, for: second)
+        log.closeBrief()
+        guard log.calls.last?.state == "Canceled", log.calls.last?.passes == [pass] else { throw Failure.activity }
+        log.keepUntilLock = false
+        guard log.calls.last?.passes.first?.prompt == "" else { throw Failure.activity }
+        let pending = log.start(project: "Example")
+        log.clear()
+        log.receive(pass, for: pending)
+        log.finish(pending, state: "Completed")
+        guard log.calls.isEmpty, !log.keepUntilLock else { throw Failure.activity }
+        print("PASS model activity — completion, cancellation, retention, clearing and late callbacks.")
     }
 
     private static func checkNarrative(_ model: URL?, in folder: URL, project: LocalProject,

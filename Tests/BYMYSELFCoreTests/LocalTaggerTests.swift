@@ -59,6 +59,52 @@ import Testing
     #expect(stable.evaluate("Swift compiler tests").projectIDs == projects.prefix(3).map(\.id))
 }
 
+private func message(_ text: String, id: String = "message") -> InteractionRecord {
+    InteractionRecord(id: id, sourceID: UUID(), sourceName: "Fixture", relativePath: "input.txt",
+                      role: "user", text: text, timestamp: nil)
+}
+
+@Test func classifierHistoryVerifiesInputAndKeepsAbstentions() throws {
+    let tagger = LocalTagger()
+    let record = message("Swift compiler error with a runtime regression and failing tests.")
+    let event = tagger.event(for: record, timestamp: Date(timeIntervalSince1970: 1000))
+    let input = try #require(LocalTagger.review(event, in: record))
+    #expect(event.tags == ["Engineering"])
+    #expect(event.inputTokens == tagger.evaluate(record.text).inputTokens)
+    #expect(input.text == record.text)
+    #expect(!input.truncated)
+    #expect(input.matchedTerms.contains("compiler"))
+    #expect(LocalTagger.review(event, in: message(record.text + " Updated.")) == nil)
+    #expect(LocalTagger.review(event, in: message(record.text, id: "other")) == nil)
+    #expect(tagger.event(for: record).id != event.id)
+
+    let unknown = message("An unrelated violet finch sat on the alpine branch.")
+    let abstention = tagger.event(for: unknown, timestamp: Date(timeIntervalSince1970: 1001))
+    #expect(abstention.tags.isEmpty)
+    #expect(LocalTagger.review(abstention, in: unknown)?.text == unknown.text)
+    let legacy = LocalInferenceEvent(recordID: record.id, inputTokens: event.inputTokens,
+                                     tags: event.tags, projectNames: [])
+    let data = try JSONEncoder().encode([legacy, event, abstention])
+    #expect(!String(decoding: data, as: UTF8.self).contains(record.text))
+    #expect(!String(decoding: data, as: UTF8.self).contains(unknown.text))
+    let restored = try JSONDecoder().decode([LocalInferenceEvent].self, from: data)
+    #expect(restored == [legacy, event, abstention])
+    #expect(LocalTagger.review(restored[0], in: record) == nil)
+}
+
+@Test func classifierHistoryBoundsTheVerifiedPrefixAtTheRawByteLimit() throws {
+    let prefix = String(repeating: "x", count: 12_287)
+    let record = message(prefix + "🌿 later private text")
+    let event = LocalTagger().event(for: record)
+    let input = try #require(LocalTagger.review(event, in: record))
+    #expect(input.truncated)
+    #expect(input.byteCount == 12_288)
+    #expect(input.text == prefix)
+    // The first byte of the emoji was read, even though it cannot be displayed in isolation.
+    #expect(LocalTagger.review(event, in: message(prefix + "🌿 revised suffix"))?.text == prefix)
+    #expect(LocalTagger.review(event, in: message(prefix + "a")) == nil)
+}
+
 @Test func localInferenceDefaultsOffAndKeepsItsDataInsideTheEncryptedVault() throws {
     let previous = Data(#"{"sources":[],"records":[],"coverWhenInactive":true}"#.utf8)
     let decoded = try JSONDecoder().decode(VaultContents.self, from: previous)
@@ -85,7 +131,9 @@ import Testing
     contents.recordTags = [taggedID: ["Engineering"], untaggedID: []]
     contents.projects = [project]
     contents.recordProjects = [taggedID: [project.id]]
-    contents.inferenceEvents = [event]
+    let verified = LocalTagger().event(for: message("Synthetic history.", id: untaggedID),
+                                       timestamp: Date(timeIntervalSince1970: 1001))
+    contents.inferenceEvents = [event, verified]
     try vault.save(contents)
 
     let contentsOnDisk = try String(contentsOf: vault.indexURL, encoding: .utf8)
@@ -99,6 +147,8 @@ import Testing
     #expect(!contentsOnDisk.contains(#""recordProjects":"#))
     #expect(!contentsOnDisk.contains(project.id.uuidString))
     #expect(!contentsOnDisk.contains("inferenceEvents"))
+    let fingerprint = try #require(verified.inputFingerprint)
+    #expect(!contentsOnDisk.contains(fingerprint))
     #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["index.html"])
     vault.lock()
 
@@ -108,5 +158,5 @@ import Testing
     #expect(restored.recordTags?[untaggedID] == [])
     #expect(restored.projects == [project])
     #expect(restored.recordProjects?[taggedID] == [project.id])
-    #expect(restored.inferenceEvents == [event])
+    #expect(restored.inferenceEvents == [event, verified])
 }

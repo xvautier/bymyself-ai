@@ -6,18 +6,111 @@ struct ClassificationView: View {
     let contents: VaultContents
 
     @Binding var selectedEventID: UUID?
-    @State private var recordsByID: [String: InteractionRecord] = [:]
-    @State private var historyPage = 0
-    @State private var historyAnchor: Int?
     @State private var showMap = false
-
-    private let historyPageSize = 50
 
     private var enabled: Bool { contents.localInferenceEnabled == true }
     private var progress: LocalInferenceProgress? { model.localInferenceProgress }
     private var events: [LocalInferenceEvent] {
         model.localInferenceWorkingHistory ?? contents.inferenceEvents ?? []
     }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            controls
+            ClassifierHistory(contents: contents, events: events, active: progress != nil,
+                              selectedEventID: $selectedEventID, showMap: { showMap = true })
+            if let message = model.failure ?? model.status {
+                Text(message)
+                    .font(.callout)
+                    .foregroundStyle(model.failure == nil ? WorkbenchTheme.muted : WorkbenchTheme.error)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .onChange(of: model.contents == nil) { _, locked in
+            if locked { showMap = false }
+        }
+        .sheet(isPresented: $showMap) { map }
+    }
+
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 10) {
+                Text("Classification").font(WorkbenchTheme.mono(21, bold: true))
+                Spacer(minLength: 0)
+                if progress == nil {
+                    if enabled {
+                        Button("Turn off", action: model.disableLocalInference)
+                            .help("Turn off local classification")
+                    }
+                    if !events.isEmpty || contents.recordTags?.isEmpty == false {
+                        Button("Reclassify All") {
+                            if model.startLocalInference(reclassifyAll: true) { selectedEventID = nil }
+                        }
+                        .help("Recheck every interaction and append the results to classification history")
+                        .disabled(contents.records.isEmpty)
+                    }
+                    let pending = model.hasPendingLocalInference(in: contents)
+                    if pending || contents.records.isEmpty {
+                        Button(enabled ? "Classify new records" : "Start classification") {
+                            if model.startLocalInference() { selectedEventID = nil }
+                        }
+                        .buttonStyle(WorkbenchButtonStyle(prominent: true))
+                        .disabled(!pending)
+                    }
+                }
+            }
+            .buttonStyle(WorkbenchButtonStyle())
+            .disabled(model.busy)
+            if let progress {
+                ClassificationProgressView(progress: progress, pause: model.pauseLocalInference,
+                                           resume: model.resumeLocalInference, stop: model.stopLocalInference)
+            } else {
+                HStack(spacing: 12) {
+                    Text(enabled ? "Classification enabled" : "Classification off")
+                        .font(WorkbenchTheme.mono(12, bold: true))
+                        .accessibilityIdentifier("classification-state")
+                    Text("A statistical model assigns topic tags on this Mac. Qwen runs only for narrative drafts.")
+                        .font(.callout)
+                }
+                .foregroundStyle(WorkbenchTheme.muted)
+            }
+        }
+        .padding(12)
+        .workbenchPanel()
+    }
+
+    private var map: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Data Map").font(WorkbenchTheme.mono(16, bold: true))
+                Spacer()
+                Button("Close") { showMap = false }
+                    .buttonStyle(WorkbenchButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(12)
+            .background(WorkbenchTheme.paper)
+            InferenceMapView(model: model, records: contents.records, tags: contents.recordTags ?? [:], projects: [])
+        }
+        .frame(minWidth: 720, idealWidth: 900, minHeight: 450, idealHeight: 570)
+        .background(WorkbenchTheme.paper)
+        .background { WindowProtection().frame(width: 0, height: 0) }
+    }
+}
+
+/// The same classifier log is available in the vault and in the isolated sample.
+struct ClassifierHistory: View {
+    let contents: VaultContents
+    let events: [LocalInferenceEvent]
+    let active: Bool
+    @Binding var selectedEventID: UUID?
+    var showMap: (() -> Void)? = nil
+
+    @State private var recordsByID: [String: InteractionRecord] = [:]
+    @State private var historyPage = 0
+    @State private var historyAnchor: Int?
+    private let historyPageSize = 50
 
     private var historyCount: Int { min(historyAnchor ?? events.count, events.count) }
     private var lastHistoryPage: Int { max(0, (historyCount - 1) / historyPageSize) }
@@ -35,79 +128,21 @@ struct ClassificationView: View {
     }
 
     var body: some View {
-        VStack(spacing: 14) {
-            controls
-            results
-            if let message = model.failure ?? model.status {
-                Text(message)
-                    .font(.callout)
-                    .foregroundStyle(model.failure == nil ? WorkbenchTheme.muted : WorkbenchTheme.error)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .onChange(of: contents.records, initial: true) { _, records in
-            recordsByID = Dictionary(records.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        }
-        .onChange(of: model.contents == nil) { _, locked in
-            if locked { showMap = false }
-        }
-        .sheet(isPresented: $showMap) { map }
-    }
-
-    private var controls: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            HStack(alignment: .top, spacing: 14) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Classification").font(WorkbenchTheme.mono(25, bold: true))
-                    Text("Apply topic labels to vault text on this Mac.")
-                        .font(.callout)
-                        .foregroundStyle(WorkbenchTheme.muted)
-                }
-                Spacer(minLength: 10)
-                if progress == nil {
-                    if enabled {
-                        Button("Turn off", action: model.disableLocalInference)
-                            .buttonStyle(WorkbenchButtonStyle())
-                            .help("Turn off local classification")
-                            .disabled(model.busy)
-                    }
-                    Button(enabled ? "Classify new records" : "Start classification") {
-                        model.startLocalInference()
-                    }
-                    .buttonStyle(WorkbenchButtonStyle(prominent: true))
-                    .disabled(model.busy || (enabled && !model.hasPendingLocalInference(in: contents)))
-                }
-            }
-            if let progress {
-                ClassificationProgressView(progress: progress, pause: model.pauseLocalInference,
-                                           resume: model.resumeLocalInference, stop: model.stopLocalInference)
-            } else {
-                Text(enabled ? "Classification enabled" : "Classification off")
-                    .font(WorkbenchTheme.mono(12, bold: true))
-                    .foregroundStyle(WorkbenchTheme.muted)
-                    .accessibilityIdentifier("classification-state")
-            }
-        }
-        .padding(16)
-        .workbenchPanel()
-    }
-
-    private var results: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Text("Classification history").font(WorkbenchTheme.mono(16, bold: true))
                     .accessibilityAddTraits(.isHeader)
-                Text(events.count.formatted())
-                    .font(WorkbenchTheme.mono(12)).foregroundStyle(WorkbenchTheme.muted)
-                    .accessibilityLabel("\(events.count) evaluations")
+                let abstained = events.lazy.filter { $0.tags.isEmpty }.count
+                Text("\((events.count - abstained).formatted()) tagged · \(abstained.formatted()) unclassified")
+                    .font(WorkbenchTheme.mono(11)).foregroundStyle(WorkbenchTheme.muted)
+                    .accessibilityLabel("\(events.count) evaluations, \(events.count - abstained) tagged, \(abstained) unclassified")
                 Spacer(minLength: 0)
-                if selectedEventID != nil || historyPage > 0 {
+                if selectedEventID != nil || historyAnchor != nil {
                     Button("Follow Latest") { showHistoryPage(0) }
                         .buttonStyle(WorkbenchButtonStyle())
                 }
-                if contents.recordTags?.values.contains(where: { !$0.isEmpty }) == true {
-                    Button("Data Map") { showMap = true }
+                if let showMap, contents.recordTags?.values.contains(where: { !$0.isEmpty }) == true {
+                    Button("Data Map", action: showMap)
                         .buttonStyle(WorkbenchButtonStyle())
                 }
             }
@@ -116,10 +151,10 @@ struct ClassificationView: View {
             Rectangle().fill(WorkbenchTheme.rule).frame(height: 1)
             if events.isEmpty {
                 WorkbenchEmpty(
-                    title: progress != nil ? "Waiting for the first evaluation" : "No evaluations yet",
-                    message: progress != nil ? nil : enabled
-                        ? "Import interactions, then choose Classify new records."
-                        : "Start classification to see each evaluation here.",
+                    title: active ? "Waiting for the first evaluation" : "No evaluations yet",
+                    message: active ? nil : contents.records.isEmpty
+                        ? "Import interactions before starting classification."
+                        : "Run classification to see each input and result here.",
                     symbol: "tag"
                 )
             } else {
@@ -130,7 +165,7 @@ struct ClassificationView: View {
                     }
                     .frame(minWidth: 270, idealWidth: 370, maxWidth: 470)
                     if let event = currentEvent {
-                        details(for: event)
+                        details(for: event).id(event.id)
                             .frame(minWidth: 310, maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
@@ -138,6 +173,15 @@ struct ClassificationView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .workbenchPanel()
+        .onChange(of: contents.records, initial: true) { _, records in
+            recordsByID = Dictionary(records.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        }
+        .onChange(of: active) { _, running in
+            if running { showHistoryPage(0) }
+        }
+        .onChange(of: events.count) { previous, count in
+            if !active, count > previous, selectedEventID == nil { showHistoryPage(0) }
+        }
     }
 
     private var eventList: some View {
@@ -153,7 +197,12 @@ struct ClassificationView: View {
                 if selectedEventID == nil, let latest { reader.scrollTo(latest, anchor: .top) }
             }
             .onChange(of: selectedEventID) { _, selection in
-                if selection == nil, let latest = visibleEvents.first?.id { reader.scrollTo(latest, anchor: .top) }
+                if selection != nil {
+                    if historyAnchor == nil { historyAnchor = events.count }
+                } else {
+                    if historyPage == 0 { historyAnchor = nil }
+                    if let latest = visibleEvents.first?.id { reader.scrollTo(latest, anchor: .top) }
+                }
             }
         }
     }
@@ -192,13 +241,18 @@ struct ClassificationView: View {
                     .font(WorkbenchTheme.mono(12, bold: true))
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                Text("\(event.inputTokens.formatted()) tokens")
+                Text(event.inputTokens == 1 ? "1 term" : "\(event.inputTokens.formatted()) terms")
                     .font(WorkbenchTheme.mono(11))
                     .lineLimit(1)
             }
-            if let record {
-                Text(String(record.text.prefix(200))).font(.callout).lineLimit(1)
+            HStack {
+                Text(event.timestamp, style: .time)
+                if let record {
+                    Text([record.relativePath, record.role].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .lineLimit(1).truncationMode(.middle)
+                }
             }
+            .font(.callout)
             Text(event.tags.isEmpty ? "Unclassified" : event.tags.joined(separator: " · "))
                 .font(WorkbenchTheme.mono(11, bold: !event.tags.isEmpty))
                 .lineLimit(1)
@@ -210,59 +264,73 @@ struct ClassificationView: View {
     private func details(for event: LocalInferenceEvent) -> some View {
         let record = recordsByID[event.recordID]
         return ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(record?.role.capitalized ?? "Evaluation")
-                    .font(WorkbenchTheme.mono(20, bold: true))
-                VStack(alignment: .leading, spacing: 6) {
-                    if let record {
-                        Text(record.sourceName).font(WorkbenchTheme.mono(12, bold: true))
-                        if !record.relativePath.isEmpty {
-                            Text(record.relativePath)
-                                .font(WorkbenchTheme.mono(11))
-                                .foregroundStyle(WorkbenchTheme.muted)
-                        }
-                    }
-                    Text("\(event.timestamp.formatted(date: .abbreviated, time: .standard)) · \(event.inputTokens.formatted()) input tokens")
-                        .font(WorkbenchTheme.mono(11))
-                        .foregroundStyle(WorkbenchTheme.muted)
-                }
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Local topic classifier")
+                    .font(WorkbenchTheme.mono(16, bold: true))
+                let terms = event.inputTokens == 1 ? "1 counted term" : "\(event.inputTokens.formatted()) counted terms"
+                Text("\(event.timestamp.formatted(date: .abbreviated, time: .standard)) · \(terms)")
+                    .font(WorkbenchTheme.mono(11))
+                    .foregroundStyle(WorkbenchTheme.muted)
                 Text(event.tags.isEmpty ? "Unclassified" : event.tags.joined(separator: " · "))
-                    .font(WorkbenchTheme.mono(12, bold: true))
+                    .font(WorkbenchTheme.mono(13, bold: true))
                     .padding(.vertical, 5)
                     .padding(.horizontal, 7)
                     .background(WorkbenchTheme.sky)
                     .overlay { Rectangle().strokeBorder(WorkbenchTheme.rule) }
+                    .accessibilityIdentifier("classifier-output")
                 if let record {
-                    Rectangle().fill(WorkbenchTheme.rule).frame(height: 1)
-                    Text(record.text).frame(maxWidth: .infinity, alignment: .leading)
+                    if let input = LocalTagger.review(event, in: record) {
+                        inputDetails(input, record: record, tagged: !event.tags.isEmpty)
+                    } else {
+                        if event.inputFingerprint == nil {
+                            Text("Current message · historical input unverified")
+                                .font(WorkbenchTheme.mono(12, bold: true))
+                            Text("Older evaluations did not record an input fingerprint. Choose Reclassify All to check the current text.")
+                                .font(.callout).foregroundStyle(WorkbenchTheme.muted)
+                            Text(verbatim: record.text)
+                        } else {
+                            Text("The message has changed. Its original input is unavailable.")
+                                .foregroundStyle(WorkbenchTheme.muted)
+                        }
+                    }
                 } else {
                     Text("This interaction is no longer in the vault.")
-                        .font(.callout).foregroundStyle(WorkbenchTheme.muted)
+                        .foregroundStyle(WorkbenchTheme.muted)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .textSelection(.enabled)
-            .padding(16)
+            .padding(14)
         }
         .background(WorkbenchTheme.panel)
     }
 
-    private var map: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Data Map").font(WorkbenchTheme.mono(16, bold: true))
-                Spacer()
-                Button("Close") { showMap = false }
-                    .buttonStyle(WorkbenchButtonStyle())
-                    .keyboardShortcut(.cancelAction)
-            }
-            .padding(12)
-            .background(WorkbenchTheme.paper)
-            InferenceMapView(model: model, records: contents.records, tags: contents.recordTags ?? [:], projects: [])
+    @ViewBuilder
+    private func inputDetails(_ input: LocalTagger.InputReview, record: InteractionRecord, tagged: Bool) -> some View {
+        if !tagged {
+            Text("A tag needs at least \(input.minimumDistinctTerms) distinct terms in one topic and sufficient similarity.")
+                .font(.callout)
         }
-        .frame(minWidth: 720, idealWidth: 900, minHeight: 450, idealHeight: 570)
-        .background(WorkbenchTheme.paper)
-        .background { WindowProtection().frame(width: 0, height: 0) }
+        let terms = input.matchedTerms
+        let examples = terms.isEmpty ? "None" : terms.prefix(12).joined(separator: ", ") + (terms.count > 12 ? " …" : "")
+        Text("Vocabulary matches · \(examples)")
+            .font(.callout)
+            .foregroundStyle(WorkbenchTheme.muted)
+            .help("Matches use the current built-in vocabulary. Saved results stay unchanged.")
+        Rectangle().fill(WorkbenchTheme.rule).frame(height: 1)
+        Text("Classifier input · \(input.byteCount.formatted()) bytes")
+            .font(WorkbenchTheme.mono(13, bold: true))
+        Text([record.sourceName, record.relativePath, record.role].filter { !$0.isEmpty }.joined(separator: " · "))
+            .font(.callout)
+            .foregroundStyle(WorkbenchTheme.muted)
+        if input.truncated {
+            Text("The classifier read only this prefix. Any incomplete final character is omitted.")
+                .font(.callout)
+                .foregroundStyle(WorkbenchTheme.muted)
+        }
+        Text(verbatim: input.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("classifier-input")
     }
 }
 

@@ -169,9 +169,14 @@ const NarrativeModel = (() => {
         151644, ...encode("user\n" + user), 151645, ...encode("\n"),
         151644, ...encode("assistant\n")];
     }
-    function text(ids) {
+    function text(ids, asPrompt = false) {
       let binary = "";
       for (const id of ids) {
+        // Decode control tokens only when inspecting the exact fitted input.
+        if (asPrompt && (id === 151644 || id === 151645)) {
+          binary += tokens[id];
+          continue;
+        }
         guard(id >= 0 && id < 151643 && tokens[id].length <= 512);
         for (const ch of tokens[id]) {
           guard(reverse.has(ch));
@@ -200,7 +205,8 @@ const NarrativeModel = (() => {
       if (previous != null && piece === "." && /\d$/.test(codec.text([previous]))) return false;
       return /[.!?。！？]["'”)]?\s*$/.test(piece);
     }
-    return { start: spec.start, tensors: spec.tensors, prompts, context, maxOutput, stop, decode: codec.text };
+    return { start: spec.start, tensors: spec.tensors, prompts, context, maxOutput, stop,
+      decode: codec.text, decodePrompt: ids => codec.text(ids, true) };
   }
 
   // The browser copies the payload straight into the kernel's linear memory.

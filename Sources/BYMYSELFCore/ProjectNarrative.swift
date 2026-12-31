@@ -10,6 +10,29 @@ public enum ProjectNarrative {
         public let sources: [ProjectBrief.Citation]
     }
 
+    /// A snapshot of one model pass. Completion precedes the draft's citation and content checks.
+    /// The assistant prefill belongs to the prompt. Only generated tokens appear in the response.
+    public struct Activity: Sendable, Equatable {
+        public let index: Int
+        public let total: Int
+        public let prompt: String
+        public let inputTokens: Int
+        public let response: String
+        public let outputTokens: Int
+        public let isComplete: Bool
+
+        public init(index: Int, total: Int, prompt: String, inputTokens: Int,
+                    response: String, outputTokens: Int, isComplete: Bool) {
+            self.index = index
+            self.total = total
+            self.prompt = prompt
+            self.inputTokens = inputTokens
+            self.response = response
+            self.outputTokens = outputTokens
+            self.isComplete = isComplete
+        }
+    }
+
     public enum Failure: LocalizedError, Equatable {
         case noEvidence, file, format, runtime, uncited
 
@@ -25,7 +48,9 @@ public enum ProjectNarrative {
     }
 
     public static func generate(
-        file: URL, brief: ProjectBrief.Result, progress: @Sendable (String, Int, Int) -> Void
+        file: URL, brief: ProjectBrief.Result,
+        activity: (@Sendable (Activity) -> Void)? = nil,
+        progress: @Sendable (String, Int, Int) -> Void
     ) throws -> [Paragraph] {
         try Task.checkCancellation()
         guard !brief.timeline.isEmpty || !brief.highlights.isEmpty else { throw Failure.noEvidence }
@@ -34,7 +59,7 @@ public enum ProjectNarrative {
         defer { if scoped { file.stopAccessingSecurityScopedResource() } }
         do {
             return try LocalScanner.withoutCloudDownloads {
-                try autoreleasepool { try run(file: file, brief: brief, progress: progress) }
+                try autoreleasepool { try run(file: file, brief: brief, activity: activity, progress: progress) }
             }
         } catch is CancellationError {
             throw CancellationError()
@@ -46,7 +71,9 @@ public enum ProjectNarrative {
     }
 
     private static func run(
-        file: URL, brief: ProjectBrief.Result, progress: @Sendable (String, Int, Int) -> Void
+        file: URL, brief: ProjectBrief.Result,
+        activity: (@Sendable (Activity) -> Void)?,
+        progress: @Sendable (String, Int, Int) -> Void
     ) throws -> [Paragraph] {
         guard !LocalScanner.isCloudStorage(file.standardizedFileURL) else { throw Failure.file }
         let fd = open(file.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
@@ -130,9 +157,20 @@ public enum ProjectNarrative {
         }
 
         var output: [[Int]] = []
-        for prompt in prompts {
+        for (index, prompt) in prompts.enumerated() {
+            try Task.checkCancellation()
             var position = 0
             var ids: [Int] = []
+            // Inspect the IDs actually passed to the kernel, after evidence selection and truncation.
+            let inputText = activity == nil ? "" : try decode(prompt, using: "decodePrompt", plan: plan)
+            func emit(complete: Bool) throws {
+                guard let activity else { return }
+                let response = try decode(ids, using: "decode", plan: plan)
+                activity(Activity(index: index + 1, total: prompts.count, prompt: inputText,
+                                  inputTokens: prompt.count, response: response,
+                                  outputTokens: ids.count, isComplete: complete))
+            }
+            try emit(complete: false)
             while ids.count < limit {
                 try Task.checkCancellation()
                 let reading = position < prompt.count
@@ -154,12 +192,14 @@ public enum ProjectNarrative {
                 if !select { continue }
                 if next >= 151643 { break }
                 ids.append(Int(next))
+                try emit(complete: false)
                 progress("writing", ids.count, Int(limit))
                 let suffix = ids.count > 1 ? [Int(next), ids[ids.count - 2]] : [Int(next)]
                 guard let stop = plan.invokeMethod("stop", withArguments: suffix), context.exception == nil
                 else { throw Failure.runtime }
                 if stop.toBool() { break }
             }
+            try emit(complete: true)
             output.append(ids)
         }
 
@@ -172,6 +212,12 @@ public enum ProjectNarrative {
             else { throw Failure.uncited }
             return Paragraph(text: text, sources: refs.map { citations[$0] })
         }
+    }
+
+    private static func decode(_ ids: [Int], using method: String, plan: JSValue) throws -> String {
+        guard let value = plan.invokeMethod(method, withArguments: [ids]),
+              value.isString, let text = value.toString() else { throw Failure.runtime }
+        return text
     }
 
     private static func classify(_ context: JSContext) -> Failure {

@@ -7,6 +7,7 @@ import vm from "node:vm";
 const resources = new URL("../Sources/BYMYSELFCore/Resources/", import.meta.url);
 const script = name => fs.readFileSync(new URL(name + ".js", resources), "utf8");
 const model = vm.runInNewContext(script("NarrativeModel") + "\nNarrativeModel");
+const writer = vm.runInNewContext(script("ProjectNarrative") + "\nProjectNarrative");
 
 // Only encode a GGUF v3 header. Calculate the declared payload size without
 // allocating tensor data or requiring model weights for the normal test suite.
@@ -139,6 +140,23 @@ test("tokenizer preserves UTF-8 and literal chat markers, discarding only incomp
   ]);
 });
 
+test("prompt inspection includes fitted notes, delimiters and assistant prefill without changing ordinary decoding", () => {
+  const tokens = byteVocabulary();
+  tokens[151644] = "<|im_start|>";
+  tokens[151645] = "<|im_end|>";
+  const codec = model.tokenizer({ tokens, merges: [] });
+  const section = { type: "report", rows: [
+    { quote: "Omit this older note. ".repeat(24), role: "assistant" },
+    { quote: "I updated [A]\nCafé 📁.", role: "assistant" },
+  ] };
+  const ids = writer.prompt(codec, 300, section);
+  const actual = codec.text(ids, true);
+  assert.ok(actual.startsWith("<|im_start|>system\nDescribe the reported outcome"));
+  assert.ok(actual.endsWith("<|im_end|>\n<|im_start|>user\nAssistant: I updated  A  Café 📁.<|im_end|>\n<|im_start|>assistant\nThe assistant reported"));
+  assert.ok(!actual.includes("older note"));
+  assert.throws(() => codec.text(ids), { message: model.formatError });
+});
+
 const modelPath = process.env.BYMYSELF_TEST_NARRATIVE_MODEL;
 test("local GGUF and bundled CPU kernel generate a cited garden narrative", {
   skip: !modelPath && "Set BYMYSELF_TEST_NARRATIVE_MODEL to an existing local GGUF to run this slow test.",
@@ -176,7 +194,6 @@ test("local GGUF and bundled CPU kernel generate a cited garden narrative", {
   }
 });
 
-const writer = vm.runInNewContext(script("ProjectNarrative") + "\nProjectNarrative");
 test("the host binds each sentence to just the notes in its own prompt, including repeated sources", () => {
   const make = (quote, role, n) => ({ quote, role, recordID: "private-" + n, sourceName: "Private computer",
     key: "secret/folder", timestamp: 1000 + n, kind: "report" });

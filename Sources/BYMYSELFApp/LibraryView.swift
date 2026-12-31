@@ -7,6 +7,7 @@ struct LibraryView: View {
     @Binding var selectedSource: UUID?
     @Binding var selectedRecord: String?
     @Binding var search: String
+    let endScreenshots: () -> Void
     @State private var showAddSource = false
     @State private var showRemove = false
     @State private var showPrivacy = false
@@ -111,7 +112,10 @@ struct LibraryView: View {
                 }
                 Button("Open HTML Index", systemImage: "doc.richtext", action: model.openIndex)
                 Button("Show Vault Folder", systemImage: "folder", action: model.showFolder)
-                Button("Open Encrypted Share…", systemImage: "doc.badge.ellipsis") { openSharingPackage = true }
+                Button("Open Encrypted Share…", systemImage: "doc.badge.ellipsis") {
+                    endScreenshots()
+                    openSharingPackage = true
+                }
                 Button("Screen Privacy", systemImage: "eye.slash") { showPrivacy = true }
                     .popover(isPresented: $showPrivacy) { privacySettings }
             }
@@ -188,7 +192,7 @@ struct LibraryView: View {
             .buttonStyle(.plain)
             .accessibilityValue(contents.coverWhenInactive ? "On" : "Off")
             .disabled(model.busy)
-            Text("Before sharing, press Shift–Command–P to keep bymyself.ai covered. Some capture tools can still see an uncovered window.")
+            Text("Choose Screenshots in the header to pause the inactivity cover for two minutes. Press Shift–Command–P to end screenshot mode and cover private content. Some capture tools can still see an uncovered window.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }

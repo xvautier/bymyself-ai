@@ -141,7 +141,7 @@ struct ProjectsTab: View {
             Rectangle().fill(WorkbenchTheme.rule).frame(height: 1)
 
             if showingBrief {
-                ProjectBriefView(project: project, contents: contents, model: model, cancel: { showingBrief = false })
+                ProjectBriefView(project: project, contents: contents, model: model, activity: model.activity, cancel: { showingBrief = false })
                     .id(project.id)
             } else if snapshot.rows.isEmpty {
                 WorkbenchEmpty(

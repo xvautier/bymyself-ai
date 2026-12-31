@@ -175,6 +175,14 @@ private func message(_ text: String, id: String = "message") -> InteractionRecor
                             inputTokens: 121, tags: tags, projectNames: [], engine: "qwen",
                             outputTokens: 2, truncated: false, invalidOutput: invalid)
     }
+    let ignored = LocalInferenceEvent(recordID: record.id, inputTokens: 0, tags: [], projectNames: [],
+                                      engine: "qwen", outputTokens: 0, cleaned: true, skipped: true)
+    var withMetadata = data
+    withMetadata.applyQwen(ignored)
+    #expect(withMetadata.recordTags?[record.id] == ["Planning"])
+    #expect(withMetadata.inferenceEvents?.last?.skipped == true)
+    #expect(!withMetadata.needsQwen(record))
+    #expect(data.needsQwen(record))
     data.applyQwen(event(tags: [], invalid: true))
     #expect(data.recordTags?[record.id] == ["Planning"])
     #expect(data.needsQwen(record))

@@ -311,7 +311,12 @@ async function inspectClassification(page, reader) {
   assert.ok(!prompt.includes("Community beds"));
   await dialog.locator(".ma-info").filter({hasText:/Completed|Failed|Rejected/}).waitFor({timeout:90000});
   assert.match(await dialog.locator(".ma-info").textContent(), /Completed/);
-  assert.match(await dialog.locator(".ma-response").textContent(), /\p{L}/u);
+  const response = await dialog.locator(".ma-response").textContent();
+  assert.match(response, /\p{L}/u);
+  assert.equal(await dialog.locator(".ma-label").textContent(), response);
+  assert.ok((await dialog.locator(".ma-counts").textContent()).includes(response + " 1"));
+  assert.ok((await dialog.locator(".ma-call strong").textContent()).includes(response));
+  assert.ok((await dialog.locator(".ma-excerpt").textContent()).trim().length > 0);
   assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
   await dialog.locator(".ma-close").click();
   if (!reader) {

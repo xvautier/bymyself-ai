@@ -234,12 +234,14 @@ const NarrativeModel = (() => {
     // discards the old attention cache from position onward, including all user text.
     function startRun(prompts, activity, position = 0) {
       const finished = [], output = [];
+      const scores = spec.allowedNext ? new Float32Array(buffer.buffer, kernel.logits(), 151936) : null;
+      let options = spec.allowedNext?.([]);
       let batch = 0, prompt = null;
       function emit(isComplete) {
         const input = prompts[finished.length];
         activity({ index: finished.length + 1, total: prompts.length, prompt,
           inputTokens: input.length, response: spec.decode(output), outputTokens: output.length,
-          isComplete, truncated: !!spec.truncated });
+          isComplete, cleaned: !!spec.cleaned, truncated: !!spec.truncated, preview: spec.preview || "" });
       }
       return function tick() {
         const input = prompts[finished.length];
@@ -260,13 +262,18 @@ const NarrativeModel = (() => {
         position += batch;
         batch = 0;
         const select = position >= input.length;
-        const next = kernel.finish(select ? 1 : 0);
+        let next = kernel.finish(select ? 1 : 0);
         available(next >= 0 && next < 151936);
+        if (select && options) {
+          available(options.length > 0 && options.every(id => Number.isInteger(id) && id >= 0 && id < 151643));
+          next = options.reduce((best, id) => scores[id] > scores[best] ? id : best);
+        }
         if (select && next < 151643) {
           output.push(next);
           if (activity) emit(false);
+          if (options) options = spec.allowedNext(output);
         }
-        if (select && (output.length === maxOutput || spec.stop(next, output.at(-2)))) {
+        if (select && (output.length === maxOutput || (options ? !options.length : spec.stop(next, output.at(-2))))) {
           if (activity) emit(true);
           finished.push(output.slice());
           if (finished.length === prompts.length) return ["done", finished];

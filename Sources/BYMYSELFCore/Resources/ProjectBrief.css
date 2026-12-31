@@ -219,6 +219,11 @@
 #model-activity-dialog label { display: flex; align-items: center; gap: .4rem; margin: 0; }
 #model-activity-dialog input[type=checkbox] { width: 1rem; height: 1rem; min-height: 0; margin: 0; }
 #model-activity-dialog .ma-status { background: var(--paper); font: bold .87rem/1.5 var(--mono); overflow-wrap: anywhere; }
+#model-activity-dialog .ma-counts {
+  background: var(--selected, var(--sky)); color: var(--ink);
+  padding: .48rem 1rem; font: bold .81rem/1.5 var(--mono); overflow-wrap: anywhere;
+}
+#model-activity-dialog .ma-label { font: bold 1.1rem var(--mono); color: var(--accent); }
 #model-activity-dialog > select { display: none; }
 #model-activity-dialog .ma-body {
   display: grid; grid-template-columns: minmax(13rem, 32%) minmax(0, 1fr);
@@ -232,6 +237,11 @@
   border: 0; border-bottom: 1px solid var(--line, var(--outline)); color: var(--ink); background: var(--panel); white-space: normal;
 }
 #model-activity-dialog .ma-call strong { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+#model-activity-dialog .ma-excerpt {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  font: .87rem/1.4 Tahoma, Verdana, sans-serif; overflow: hidden; overflow-wrap: anywhere;
+}
+#model-activity-dialog .ma-call small { color: var(--muted); }
 #model-activity-dialog .ma-call[aria-pressed=true], #model-activity-dialog .ma-call:hover { background: var(--selected, var(--sky)); }
 #model-activity-dialog .ma-detail { padding: 1rem; overflow-wrap: anywhere; }
 #model-activity-dialog .ma-detail > * + * { display: block; margin-top: .65rem; }

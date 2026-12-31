@@ -367,6 +367,22 @@ func offlineQwenClassifierReusesWeightsAndIsolatesMessages() throws {
     #expect(second.inputTokens > first.inputTokens)
     #expect(!second.prompt.contains("payroll expenses"))
     #expect(!third.prompt.contains("Node.js application"))
+    let wrapper = "The following is the Codex agent history added since your last approval assessment.\n" +
+        ">>> ROOT CONVERSATION START\nassistant: " + String(repeating: "Synthetic history. ", count: 500)
+    let wrapped = try classifier.classify(wrapper + "\nuser: " + short) { event in
+        trace.withLock { $0.append(event) }
+    }
+    let observed = try #require(trace.withLock { $0.last })
+    #expect(wrapped.cleaned)
+    #expect(!wrapped.skipped)
+    #expect(observed.cleaned && !observed.truncated)
+    #expect(observed.preview == short)
+    #expect(observed.prompt == first.prompt)
+    #expect(wrapped.tags == cold.tags)
+    let count = trace.withLock { $0.count }
+    let empty = try classifier.classify(wrapper) { event in trace.withLock { $0.append(event) } }
+    #expect(empty.skipped && empty.inputTokens == 0 && empty.outputTokens == 0)
+    #expect(trace.withLock { $0.count } == count)
     #expect(first == third)
     #expect(cold == warm)
     #expect(loads.withLock { $0 } == 1)

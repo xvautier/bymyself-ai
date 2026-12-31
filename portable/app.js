@@ -133,7 +133,9 @@
   }
 
   function needsClassification(data, record, qwen) {
-    return !hasTags(data.recordTags, record) || (qwen && data.recordTagEngines?.[record.id] !== "qwen");
+    const previous = data.recordTagEngines?.[record.id];
+    if (qwen && previous === "qwen-skipped") return false;
+    return !hasTags(data.recordTags, record) || (qwen && previous !== "qwen");
   }
 
   function showWorkspaceTab(selected) {
@@ -205,7 +207,7 @@
       metadata.textContent = [
         qwen ? "Qwen2.5" : "Built-in tagger", record?.sourceName, count.toLocaleString() + (qwen ? " input tokens" : " terms"),
         qwen && Number.isSafeInteger(event.outputTokens) ? event.outputTokens.toLocaleString() + " output tokens" : "",
-        event?.truncated ? "Input shortened" : "",
+        event?.cleaned ? "Wrapper removed" : "", event?.truncated ? "Input shortened" : "",
         Number.isFinite(date.getTime()) ? timeFormat.format(date) : "",
       ].filter(Boolean).join(" · ");
       content.append(recordButton, metadata);
@@ -218,7 +220,7 @@
       const results = document.createElement("div");
       results.className = "classification-tags";
       const tags = Array.isArray(event?.tags) ? event.tags : [];
-      for (const label of tags.length ? tags : [event?.invalidOutput ? "Invalid output · tags unchanged" : "Unclassified"]) {
+      for (const label of tags.length ? tags : [event?.skipped ? "Skipped · no message" : event?.invalidOutput ? "Invalid output · tags unchanged" : "Unclassified"]) {
         const tag = document.createElement("span");
         tag.className = tags.length ? "topic-tag" : "unclassified-tag";
         tag.textContent = label;
@@ -561,7 +563,7 @@
       tags: Object.assign(Object.create(null), data.recordTags),
       engines: Object.assign(Object.create(null), data.recordTagEngines),
       qwen, controller: qwen ? new AbortController() : null,
-      paused: false, canceled: false, saving: false, resume: null, completed: 0, total: pending.length,
+      paused: false, canceled: false, saving: false, resume: null, completed: 0, skipped: 0, total: pending.length,
     };
     const current = () => active === generation && run === inferenceRun && !run.canceled;
     const modelState = byId("classification-model-state");
@@ -606,26 +608,34 @@
           let evaluation;
           if (qwen) {
             const title = "Message " + (run.completed + 1) + " of " + run.total + " · " + record.sourceName;
-            const call = activity.start("classification", title);
+            let call;
             try {
               evaluation = await model.classify(record.text, run.controller.signal, update,
-                pass => { if (current()) call.receive(pass); }, () => waitIfPaused(run));
+                pass => {
+                  if (!current()) return;
+                  call ??= activity.start("classification", title);
+                  call.receive(pass);
+                }, () => waitIfPaused(run));
             } catch (error) {
-              if (active === generation) call.finish(run.canceled ? "Canceled" : "Failed", run.canceled ? "" : error.message);
+              if (active === generation) call?.finish(run.canceled ? "Canceled" : "Failed", run.canceled ? "" : error.message);
               throw error;
             }
             if (!current()) {
-              if (active === generation) call.finish("Canceled", "");
+              if (active === generation) call?.finish("Canceled", "");
               return;
             }
-            call.finish(evaluation.valid ? "Completed" : "Failed", !evaluation.valid ? "Invalid output · tags unchanged" :
+            call?.finish(evaluation.valid ? "Completed" : "Failed", !evaluation.valid ? "Invalid output · tags unchanged" :
               evaluation.tags.length ? evaluation.tags.join(" · ") : "Unclassified");
             run.outputTokens += evaluation.outputTokens;
           } else {
             evaluation = localInference.evaluate(record.text);
           }
-          const invalidOutput = qwen && !evaluation.valid;
-          if (invalidOutput) run.invalid += 1;
+          const skipped = qwen && evaluation.skipped === true;
+          const invalidOutput = qwen && !skipped && !evaluation.valid;
+          if (skipped) {
+            run.skipped++;
+            run.engines[record.id] = "qwen-skipped";
+          } else if (invalidOutput) run.invalid += 1;
           else {
             run.tags[record.id] = evaluation.tags;
             if (qwen) run.engines[record.id] = "qwen";
@@ -636,7 +646,7 @@
             id: crypto.randomUUID(), recordID: record.id, timestamp: Date.now(), inputTokens: evaluation.inputTokens,
             tags: invalidOutput ? [] : evaluation.tags, projectNames: [],
             ...(qwen ? { engine: "qwen", outputTokens: evaluation.outputTokens,
-              truncated: evaluation.truncated, invalidOutput } : {}),
+              truncated: evaluation.truncated, cleaned: !!evaluation.cleaned, skipped, invalidOutput } : {}),
           });
           run.completed += 1;
         }
@@ -688,12 +698,13 @@
         if (!heldInferenceEvents.length) {
           if (run.canceled || completed) {
             const summary = run.canceled ? "Classification stopped." : "Classification complete.";
+            const skipped = run.skipped ? " " + run.skipped + " skipped (no message)." : "";
             const invalid = run.invalid ? " " + run.invalid + (run.invalid === 1 ? " invalid response" : " invalid responses") +
               " left existing tags unchanged." : "";
             const save = !vault ? " Sample results clear when you exit." : run.canceled && !qwen
               ? " Save the encrypted vault to keep its history." : " Save the encrypted vault to keep the results.";
-            byId("inference-progress").textContent = summary + invalid + save;
-            status(summary + invalid + save);
+            byId("inference-progress").textContent = summary + skipped + invalid + save;
+            status(summary + skipped + invalid + save);
           } else byId("inference-progress").textContent = "Classification could not finish.";
         }
         inferenceRun = null;

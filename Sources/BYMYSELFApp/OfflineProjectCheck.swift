@@ -141,7 +141,13 @@ enum OfflineProjectCheck {
         guard first.tags == ["Finance"], second.tags == ["Engineering"],
               first.inputTokens > 0, second.outputTokens > 0, !first.invalidOutput, !second.invalidOutput
         else { throw Failure.activity }
-        print("PASS Qwen classification — two isolated prompts on one local model load.")
+        let common = "The following is the Codex agent history added since your last approval assessment.\n" +
+            ">>> ROOT CONVERSATION START\nassistant: " + String(repeating: "Prior activity. ", count: 400)
+        let money = try classifier.classify(common + "\nuser: Forecast our company budget and reconcile invoices with payroll expenses.")
+        let code = try classifier.classify(common + "\nuser: Refactor this JavaScript code and debug the failing unit test in my Node.js application.")
+        guard money.cleaned, code.cleaned, money.tags == first.tags, code.tags == second.tags,
+              money.inputTokens == first.inputTokens, code.inputTokens == second.inputTokens else { throw Failure.activity }
+        print("PASS Qwen classification — distinct budget and software requests survived the same long review history.")
     }
 
     private static func checkActivity() throws {
@@ -169,14 +175,16 @@ enum OfflineProjectCheck {
         log.receive(pass, for: label)
         log.closeBrief()
         guard log.running, log.calls.last?.passes == [pass] else { throw Failure.activity }
-        log.finish(label, state: "Completed")
+        log.finish(label, state: "Completed", detail: "Design")
+        log.finish(label, state: "Completed", detail: "Design")
+        guard log.labelCounts == ["Design": 1] else { throw Failure.activity }
         log.closeBrief()
         guard log.calls.last?.passes == [pass] else { throw Failure.activity }
         let pending = log.start(project: "Example")
         log.clear()
         log.receive(pass, for: pending)
         log.finish(pending, state: "Completed")
-        guard log.calls.isEmpty, !log.keepUntilLock else { throw Failure.activity }
+        guard log.calls.isEmpty, log.labelCounts.isEmpty, !log.keepUntilLock else { throw Failure.activity }
         print("PASS model activity — completion, cancellation, retention, clearing and late callbacks.")
     }
 

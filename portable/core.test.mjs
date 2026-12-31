@@ -553,6 +553,7 @@ function qwenWorkspaceFixture() {
       async classify(text, active, report, receive, wait) {
         assert.equal(active, signal);
         assert.equal(wait(), undefined);
+        if (file.emptyEnvelope) return {skipped:true, valid:false, tags:[], inputTokens:0, outputTokens:0, cleaned:true, truncated:false};
         const prompt = "Synthetic prompt: " + text;
         receive({ prompt, response: "" });
         report("reading", 16, 16);
@@ -1196,4 +1197,22 @@ test("blocked native picker falls back to explicit session installation", async 
   await result.choose(result.weights);
   assert.equal(result.installer.file, result.weights);
   assert.equal(result.storage.size, 0);
+});
+
+test("an empty review envelope cannot start a model call or overwrite an existing tag", async () => {
+  const {fixture, element, calls, enter, choose, tick} = qwenWorkspaceFixture();
+  await enter();
+  choose({emptyEnvelope:true});
+  const run = element("classify-one").dispatch("click");
+  await tick();
+  await run;
+  assert.equal(calls.length, 0);
+  assert.deepEqual(fixture.lastSaved.recordTags["0"], ["Engineering"]);
+  assert.equal(fixture.lastSaved.recordTagEngines["0"], "qwen-skipped");
+  const last = fixture.lastSaved.inferenceEvents.at(-1);
+  assert.equal(last.skipped, true);
+  assert.equal(last.invalidOutput, false);
+  assert.equal(last.inputTokens, 0);
+  assert.equal(last.outputTokens, 0);
+  assert.match(element("inference-state").textContent, /^49 of 50/);
 });

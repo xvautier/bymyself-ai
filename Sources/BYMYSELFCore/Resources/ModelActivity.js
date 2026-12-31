@@ -225,6 +225,7 @@ const ModelInstaller = (() => {
 // One instance per document. Model text is never attached to the vault or exported.
 const ModelActivity = (() => {
   const calls = [];
+  const labelCounts = new Map();
   let ui, selected = null, choose, page = 0, state = "", keep = false;
   const pageSize = 40;
   const time = new Intl.DateTimeFormat(undefined, {hour:"numeric", minute:"2-digit", second:"2-digit"});
@@ -246,13 +247,14 @@ const ModelActivity = (() => {
     dialog.setAttribute("aria-label", "Model Activity");
     const bar = el("div", undefined, "ma-bar");
     const status = el("p", undefined, "ma-status");
+    const counts = el("p", undefined, "ma-counts");
     const list = el("div", undefined, "ma-list");
     const detail = el("div", undefined, "ma-detail");
     const selector = el("select");
     selector.setAttribute("aria-label", "Model call");
     selector.addEventListener("change", () => inspect(calls[Number(selector.value)]));
     const follow = button("Follow latest", () => inspect(null), "ma-follow");
-    const clearButton = button("Clear log", () => { calls.length = 0; inspect(null); }, "ma-clear");
+    const clearButton = button("Clear log", () => { forgetCalls(); inspect(null); }, "ma-clear");
     const setup = button("Set up classification", () => { dialog.close(); choose?.(); }, "ma-setup");
     const install = el("div", undefined, "model-installer");
     install.id = "activity-installer";
@@ -278,7 +280,7 @@ const ModelActivity = (() => {
     body.append(side, detail);
     const foot = el("div", undefined, "ma-bar");
     foot.append(el("small","Classification text stays in memory until cleared or locked."), opt);
-    dialog.append(bar, status, selector, body, foot);
+    dialog.append(bar, status, counts, selector, body, foot);
     dialog.addEventListener("close", () => {
       if (ui?.dialog !== dialog || dialog.open) return;
       unmount();
@@ -288,7 +290,7 @@ const ModelActivity = (() => {
       page = 0;
     });
     document.body.append(dialog);
-    return { dialog, install, unmount, list, detail, selector, status, follow, clearButton, setup, older, newer, paging };
+    return { dialog, install, unmount, list, detail, selector, status, counts, follow, clearButton, setup, older, newer, paging };
   }
   function inspect(call) {
     selected = call;
@@ -305,19 +307,28 @@ const ModelActivity = (() => {
     ui.status.textContent = "Qwen2.5 1.5B Instruct · " + (active || "Idle") + " · " +
       calls.length.toLocaleString() + (calls.length === 1 ? " call" : " calls");
     if (refreshList) {
+      ui.counts.hidden = !labelCounts.size;
+      ui.counts.textContent = !labelCounts.size ? "" : "Labels in this log · " + [...labelCounts]
+        .sort(([a, n], [b, m]) => m - n || a.localeCompare(b))
+        .map(([label, count]) => label + " " + count.toLocaleString()).join(" · ");
       ui.selector.replaceChildren();
       ui.list.replaceChildren();
       if (!selected) page = Math.max(0, Math.floor((calls.length - 1) / pageSize));
       const lo = page * pageSize;
       for (let i = Math.min(calls.length, lo + pageSize) - 1; i >= lo; i--) {
         const call = calls[i];
-        const title = (i+1) + ". " + call.title;
+        const pass = call.passes.get(1);
+        const title = "#" + (i+1) + " · " + (call.label || call.state);
+        const excerpt = (call.kind === "classification" && pass?.preview) || call.title;
         const b = button("", () => inspect(call), "ma-call");
-        b.append(el("strong", title), el("small", time.format(call.when) + " · " + call.state));
+        b.title = call.title;
+        b.append(el("strong", title), el("span", excerpt, "ma-excerpt"),
+          el("small", time.format(call.when) + (call.label ? " · " + call.state : "")));
         b.setAttribute("aria-pressed", String(call === current));
         ui.list.append(b);
-        ui.selector.add(new Option(title + " · " + call.state, String(i), false, call === current));
+        ui.selector.add(new Option(title + " · " + excerpt, String(i), false, call === current));
       }
+      if (!selected) ui.list.scrollTop = 0;
       ui.selector.hidden = !calls.length;
       ui.older.disabled = page === 0;
       ui.newer.disabled = lo + pageSize >= calls.length;
@@ -333,12 +344,14 @@ const ModelActivity = (() => {
     }
     const content = [el("h3", current.title), el("p", time.format(current.when) + " · " + current.state +
       (current.detail ? " · " + current.detail : ""), "ma-info")];
+    if (current.label) content.unshift(el("strong", current.label, "ma-label"));
     if (current.redacted) content.push(el("p","Narrative text cleared when the brief closed."));
     for (const pass of [...current.passes.values()].reverse()) {
       content.push(el("h4", "Pass " + pass.index + " of " + pass.total + " · " + pass.inputTokens +
-        " input · " + pass.outputTokens + " output tokens" + (pass.truncated ? " · shortened input" : "")));
+        " input · " + pass.outputTokens + " output tokens" +
+        (pass.cleaned ? " · wrapper removed" : "") + (pass.truncated ? " · shortened input" : "")));
       if (current.redacted) continue;
-      content.push(el("strong","Raw response"), el("pre",pass.response ||
+      content.push(el("strong",current.kind === "classification" ? "Response · restricted to known topics or Unclassified" : "Raw response"), el("pre",pass.response ||
         (pass.isComplete || current.done ? "No text returned." : "Waiting for the first token…"), "ma-response"),
         el("strong","Exact prompt"), el("pre",pass.prompt, "ma-prompt"));
     }
@@ -367,6 +380,12 @@ const ModelActivity = (() => {
         call.done = true;
         call.state = status;
         call.detail = detail;
+        // Count the validated label once per completed classification. Raw model
+        // text, narratives and interrupted or rejected responses are not outcomes.
+        if (kind === "classification" && status === "Completed" && detail) {
+          call.label = detail;
+          labelCounts.set(detail, (labelCounts.get(detail) || 0) + 1);
+        }
         render();
       }
     };
@@ -377,24 +396,29 @@ const ModelActivity = (() => {
       if (!call.done) { call.done = true; call.state = "Canceled"; }
       if (!keep) {
         call.redacted = true;
-        for (const [i,p] of call.passes) call.passes.set(i, {...p, response:"",prompt:""});
+        for (const [i,p] of call.passes) call.passes.set(i, {...p, response:"",prompt:"",preview:""});
       }
     }
     render();
   }
-  function clear() {
+  function forgetCalls() {
     for (const call of calls) { call.done = true; call.passes.clear(); }
     calls.length = 0;
+    labelCounts.clear();
+  }
+  function clear() {
+    forgetCalls();
     keep = false;
     state = "";
-    if (ui) {
-      ui.unmount();
-      ui.dialog.close();
-      ui.dialog.replaceChildren();
-      ui.dialog.remove();
-    }
+    const previous = ui;
     ui = selected = null;
     page = 0;
+    if (previous) {
+      previous.unmount();
+      previous.dialog.close();
+      previous.dialog.replaceChildren();
+      previous.dialog.remove();
+    }
   }
   return { start, open, clear, closeBrief, configure(action) { choose = action; },
     loading(message) { state = message || "Loading model"; render(); },

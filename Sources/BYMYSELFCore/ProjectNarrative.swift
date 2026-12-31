@@ -20,9 +20,13 @@ public enum ProjectNarrative {
         public let response: String
         public let outputTokens: Int
         public let isComplete: Bool
+        public let cleaned: Bool
+        public let truncated: Bool
+        public let preview: String
 
         public init(index: Int, total: Int, prompt: String, inputTokens: Int,
-                    response: String, outputTokens: Int, isComplete: Bool) {
+                    response: String, outputTokens: Int, isComplete: Bool,
+                    cleaned: Bool = false, truncated: Bool = false, preview: String = "") {
             self.index = index
             self.total = total
             self.prompt = prompt
@@ -30,6 +34,9 @@ public enum ProjectNarrative {
             self.response = response
             self.outputTokens = outputTokens
             self.isComplete = isComplete
+            self.cleaned = cleaned
+            self.truncated = truncated
+            self.preview = preview
         }
     }
 
@@ -99,6 +106,8 @@ public enum ProjectNarrative {
         public let outputTokens: Int
         public let truncated: Bool
         public let invalidOutput: Bool
+        public let cleaned: Bool
+        public let skipped: Bool
     }
 
     /// Own one classifier per run, isolated to a serial worker. No file access after initialization.
@@ -123,7 +132,13 @@ public enum ProjectNarrative {
                 let plan = runtime.plan
                 guard let prompt = plan.invokeMethod("prompt", withArguments: [text])?.toArray() as? [Int],
                       let truncated = plan.forProperty("truncated"), truncated.isBoolean,
+                      let cleaned = plan.forProperty("cleaned"), cleaned.isBoolean,
+                      let preview = plan.forProperty("preview"), preview.isString,
                       runtime.context.exception == nil else { throw Failure.runtime }
+                if prompt.isEmpty {
+                    return Classification(tags: [], inputTokens: 0, outputTokens: 0, truncated: false,
+                                          invalidOutput: false, cleaned: cleaned.toBool(), skipped: true)
+                }
 
                 // Only the identical system instruction and role wrapper can be reused. begin(pos)
                 // discards all KV rows from pos onward. A failed or interrupted pass invalidates reuse.
@@ -131,17 +146,19 @@ public enum ProjectNarrative {
                 let reuse = count > 0 && count < prompt.count && prefix.count == count && prompt.starts(with: prefix)
                 prefix = []
                 let ids = try infer(runtime, prompt: prompt, start: reuse ? count : 0, index: 1, total: 1,
-                                    activity: activity, progress: { _, _, _ in })
+                                    cleaned: cleaned.toBool(), truncated: truncated.toBool(),
+                                    preview: preview.toString() ?? "", activity: activity, progress: { _, _, _ in })
                 try Task.checkCancellation()
                 guard let result = plan.invokeMethod("complete", withArguments: [ids]),
                       let tags = result.forProperty("tags")?.toArray() as? [String],
                       let valid = result.forProperty("valid"), valid.isBoolean,
                       runtime.context.exception == nil else { throw Failure.runtime }
                 if count > 0, count < prompt.count { prefix = Array(prompt.prefix(count)) }
-                let accepted = valid.toBool() && tags.count <= 3 && Set(tags).count == tags.count &&
+                let accepted = valid.toBool() && tags.count <= 1 &&
                     tags.allSatisfy(labels.contains)
                 return Classification(tags: accepted ? tags : [], inputTokens: prompt.count, outputTokens: ids.count,
-                                      truncated: truncated.toBool(), invalidOutput: !accepted)
+                                      truncated: truncated.toBool(), invalidOutput: !accepted,
+                                      cleaned: cleaned.toBool(), skipped: false)
             }
         }
     }
@@ -265,6 +282,7 @@ public enum ProjectNarrative {
 
     private static func infer(
         _ runtime: Runtime, prompt: [Int], start: Int = 0, index: Int, total: Int,
+        cleaned: Bool = false, truncated: Bool = false, preview: String = "",
         activity: (@Sendable (Activity) -> Void)?, progress: @Sendable (String, Int, Int) -> Void
     ) throws -> [Int] {
         // The C handle borrows the tensor allocation until the final kernel call.
@@ -277,6 +295,16 @@ public enum ProjectNarrative {
         try Task.checkCancellation()
         var position = start
         var ids: [Int] = []
+        // The JavaScript and native backends share one label grammar. This is
+        // active for classification only. Narrative generation stays unrestricted.
+        func options() throws -> [Int]? {
+            guard plan.hasProperty("allowedNext") else { return nil }
+            guard let choices = plan.invokeMethod("allowedNext", withArguments: [ids])?.toArray() as? [Int],
+                  choices.allSatisfy({ (0..<151643).contains($0) }), runtime.context.exception == nil
+            else { throw Failure.runtime }
+            return choices
+        }
+        var allowed = try options()
         // Inspect the IDs actually passed to the kernel, after evidence selection and truncation.
         let inputText = activity == nil ? "" : try decode(prompt, using: "decodePrompt", plan: plan)
         func emit(complete: Bool) throws {
@@ -284,7 +312,8 @@ public enum ProjectNarrative {
             let response = try decode(ids, using: "decode", plan: plan)
             activity(Activity(index: index, total: total, prompt: inputText,
                               inputTokens: prompt.count, response: response,
-                              outputTokens: ids.count, isComplete: complete))
+                              outputTokens: ids.count, isComplete: complete,
+                              cleaned: cleaned, truncated: truncated, preview: preview))
         }
         try emit(complete: false)
         while ids.count < limit {
@@ -302,14 +331,25 @@ public enum ProjectNarrative {
             }
             position += batch.count
             let select = position >= prompt.count
-            let next = bm_narrative_finish(kernel, select ? 1 : 0)
+            var next = bm_narrative_finish(kernel, select ? 1 : 0)
             guard next >= 0 else { throw Failure.runtime }
             if reading { progress("reading", position, prompt.count) }
             if !select { continue }
+            if let choices = allowed {
+                guard let logits = bm_narrative_logits(kernel),
+                      let best = choices.max(by: { logits[$0] < logits[$1] })
+                else { throw Failure.runtime }
+                next = Int32(best)
+            }
             if next >= 151643 { break }
             ids.append(Int(next))
             try emit(complete: false)
             progress("writing", ids.count, Int(limit))
+            if allowed != nil {
+                allowed = try options()
+                if allowed?.isEmpty == true { break }
+                continue
+            }
             let suffix = ids.count > 1 ? [Int(next), ids[ids.count - 2]] : [Int(next)]
             guard let stop = plan.invokeMethod("stop", withArguments: suffix), runtime.context.exception == nil
             else { throw Failure.runtime }

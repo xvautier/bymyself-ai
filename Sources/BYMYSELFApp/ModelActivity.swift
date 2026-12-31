@@ -8,6 +8,7 @@ final class ModelActivityLog: ObservableObject {
 
     struct Call: Identifiable {
         let id = UUID()
+        let number: Int
         let project: String
         let classification: Bool
         let started = Date()
@@ -17,6 +18,13 @@ final class ModelActivityLog: ObservableObject {
         var passes: [ProjectNarrative.Activity] = []
         var textCleared = false
 
+        // A raw reply can still fail validation. Only the accepted result is a label.
+        var label: String? { classification && state == "Completed" ? detail : nil }
+        var excerpt: String? {
+            guard classification, !textCleared, let preview = passes.first?.preview, !preview.isEmpty else { return nil }
+            return preview
+        }
+
         var inputTokens: Int { passes.reduce(0) { $0 + $1.inputTokens } }
         var outputTokens: Int { passes.reduce(0) { $0 + $1.outputTokens } }
 
@@ -24,12 +32,15 @@ final class ModelActivityLog: ObservableObject {
             textCleared = true
             passes = passes.map {
                 .init(index: $0.index, total: $0.total, prompt: "", inputTokens: $0.inputTokens,
-                      response: "", outputTokens: $0.outputTokens, isComplete: $0.isComplete)
+                      response: "", outputTokens: $0.outputTokens, isComplete: $0.isComplete,
+                      cleaned: $0.cleaned, truncated: $0.truncated, preview: "")
             }
         }
     }
 
     @Published private(set) var calls: [Call] = []
+    // Count once per finished classification instead of scanning the log on every token.
+    @Published private(set) var labelCounts: [String: Int] = [:]
     @Published var keepUntilLock = false {
         didSet {
             if !keepUntilLock {
@@ -41,7 +52,7 @@ final class ModelActivityLog: ObservableObject {
     var running: Bool { !calls.isEmpty && calls.last?.ended == nil }
 
     func start(project: String, classification: Bool = false) -> UUID {
-        var call = Call(project: project, classification: classification)
+        var call = Call(number: calls.count + 1, project: project, classification: classification)
         if classification { call.state = "Preparing input" }
         calls.append(call)
         return call.id
@@ -61,9 +72,12 @@ final class ModelActivityLog: ObservableObject {
 
     func finish(_ id: UUID, state: String, detail: String? = nil) {
         guard let index = calls.indices.last, calls[index].id == id, calls[index].ended == nil else { return }
-        calls[index].ended = Date()
-        calls[index].state = state
-        calls[index].detail = detail
+        var call = calls[index]
+        call.ended = Date()
+        call.state = state
+        call.detail = detail
+        if let label = call.label { labelCounts[label, default: 0] += 1 }
+        calls[index] = call
     }
 
     func closeBrief() {
@@ -80,6 +94,7 @@ final class ModelActivityLog: ObservableObject {
 
     func clear() {
         calls.removeAll()
+        labelCounts.removeAll()
         keepUntilLock = false
     }
 }
@@ -160,11 +175,18 @@ private struct LanguageModelHistory: View {
     @EnvironmentObject private var installation: ModelInstallation
     let sample: Bool
     let controls: QwenControls
-    @State private var selection: UUID?
+    @State private var selection: Int?
 
     private var selected: ModelActivityLog.Call? {
-        if let selection, let call = log.calls.first(where: { $0.id == selection }) { return call }
+        if let selection, log.calls.indices.contains(selection - 1) { return log.calls[selection - 1] }
         return log.calls.last
+    }
+
+    private var labelSummary: String {
+        let labels = log.labelCounts.sorted {
+            $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value
+        }
+        return labels.map { "\($0.key) \($0.value.formatted())" }.joined(separator: "  ·  ")
     }
 
     var body: some View {
@@ -193,29 +215,38 @@ private struct LanguageModelHistory: View {
                     .frame(maxWidth: 510)
                     .frame(maxWidth: .infinity)
             } else {
+                if !log.labelCounts.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        Text("Labels in this log  ·  \(labelSummary)")
+                            .font(WorkbenchTheme.mono(12, bold: true))
+                            .padding(.horizontal, 14).padding(.vertical, 7)
+                            .textSelection(.enabled)
+                            .accessibilityIdentifier("classification-label-counts")
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background(WorkbenchTheme.sky)
+                    Divider()
+                }
                 HSplitView {
                     VStack(spacing: 0) {
-                        List(selection: $selection) {
-                            ForEach(log.calls.reversed()) { call in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(call.project).font(WorkbenchTheme.mono(13, bold: true)).lineLimit(1)
-                                    HStack {
-                                        Text(call.state)
-                                        Spacer()
-                                        Text(call.started, style: .time)
-                                    }.font(.callout)
-                                    Text("\(call.inputTokens) in · \(call.outputTokens) out")
-                                        .font(WorkbenchTheme.mono(11))
+                        ScrollViewReader { reader in
+                            List(selection: $selection) {
+                                ForEach(log.calls.reversed()) { call in
+                                    row(call).id(call.id).tag(call.number)
                                 }
-                                .padding(.vertical, 5)
-                                .tag(call.id)
                             }
-                        }
-                        .listStyle(.plain)
-                        .scrollContentBackground(.hidden)
-                        if selection != nil {
-                            Button("Follow latest") { selection = nil }
+                            .listStyle(.plain)
+                            .scrollContentBackground(.hidden)
+                            .onChange(of: log.calls.last?.id) { _, newest in
+                                if selection == nil, let newest { reader.scrollTo(newest, anchor: .top) }
+                            }
+                            if selection != nil {
+                                Button("Follow latest") {
+                                    selection = nil
+                                    if let newest = log.calls.last { reader.scrollTo(newest.id, anchor: .top) }
+                                }
                                 .buttonStyle(WorkbenchButtonStyle()).padding(6)
+                            }
                         }
                     }
                     .frame(minWidth: 195, idealWidth: 245, maxWidth: 330)
@@ -226,17 +257,49 @@ private struct LanguageModelHistory: View {
         .workbenchPanel()
     }
 
+    private func row(_ call: ModelActivityLog.Call) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(verbatim: call.label ?? call.state)
+                    .font(WorkbenchTheme.mono(13, bold: true))
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                Text("#\(call.number.formatted())").font(WorkbenchTheme.mono(11))
+            }
+            Text(verbatim: call.excerpt ?? call.project)
+                .font(.callout).lineLimit(2)
+            HStack {
+                Text("\(call.inputTokens) in · \(call.outputTokens) out")
+                Spacer(minLength: 6)
+                Text(call.started, style: .time)
+            }
+            .font(WorkbenchTheme.mono(11))
+            .lineLimit(1)
+        }
+        .padding(.vertical, 5)
+        .help(call.project)
+        .accessibilityElement(children: .combine)
+    }
+
     private func details(_ call: ModelActivityLog.Call) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text(verbatim: call.project).font(WorkbenchTheme.mono(19, bold: true))
+                if let label = call.label {
+                    Label(label, systemImage: "tag")
+                        .font(WorkbenchTheme.mono(19, bold: true))
+                        .accessibilityIdentifier("classification-label")
+                }
+                Text(verbatim: call.project)
+                    .font(WorkbenchTheme.mono(call.classification ? 12 : 19, bold: true))
+                    .lineLimit(2).truncationMode(.middle)
+                    .help(call.project)
                 Text("\(call.started.formatted(date: .abbreviated, time: .standard)) · \(call.state)")
                     .font(.callout).foregroundStyle(WorkbenchTheme.muted)
-                if let detail = call.detail { Text(verbatim: detail).font(.callout) }
+                if call.label == nil, let detail = call.detail { Text(verbatim: detail).font(.callout) }
                 if call.textCleared {
                     Text("The prompt and response text was cleared. Only activity details remain.")
                 } else if !call.passes.isEmpty {
-                    Text(call.classification ? "Raw model output before label validation. Cleared on lock or Clear." : "Raw model output before draft and citation checks. Text stays in memory only.")
+                    Text(call.classification ? "Output is restricted to one known topic or Unclassified. Cleared on lock or Clear." : "Raw model output before draft and citation checks. Text stays in memory only.")
                         .font(.callout).foregroundStyle(WorkbenchTheme.muted)
                 }
                 ForEach(call.passes.reversed(), id: \.index) { pass in
@@ -249,7 +312,15 @@ private struct LanguageModelHistory: View {
                              ? (call.ended == nil && !pass.isComplete ? "Waiting for the first token…" : "No text returned.")
                              : pass.response)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text("Exact prompt").font(WorkbenchTheme.mono(13, bold: true))
+                        HStack {
+                            Text("Exact prompt").font(WorkbenchTheme.mono(13, bold: true))
+                            if pass.cleaned || pass.truncated {
+                                Text([pass.cleaned ? "Wrapper removed" : nil, pass.truncated ? "Input shortened" : nil]
+                                    .compactMap { $0 }.joined(separator: " · "))
+                                    .font(.caption)
+                                    .foregroundStyle(WorkbenchTheme.muted)
+                            }
+                        }
                         Text(verbatim: pass.prompt)
                             .font(.system(.callout, design: .monospaced))
                             .fixedSize(horizontal: false, vertical: true)

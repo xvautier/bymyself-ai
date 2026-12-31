@@ -33,12 +33,15 @@ public struct LocalInferenceEvent: Codable, Equatable, Identifiable, Sendable {
     public let outputTokens: Int?
     public let truncated: Bool?
     public let invalidOutput: Bool?
+    public let cleaned: Bool?
+    public let skipped: Bool?
     public var isQwen: Bool { engine == "qwen" }
 
     public init(
         id: UUID = UUID(), recordID: String, timestamp: Date = Date(),
         inputTokens: Int, tags: [String], projectNames: [String], inputFingerprint: String? = nil,
-        engine: String? = nil, outputTokens: Int? = nil, truncated: Bool? = nil, invalidOutput: Bool? = nil
+        engine: String? = nil, outputTokens: Int? = nil, truncated: Bool? = nil, invalidOutput: Bool? = nil,
+        cleaned: Bool? = nil, skipped: Bool? = nil
     ) {
         self.id = id
         self.recordID = recordID
@@ -51,6 +54,8 @@ public struct LocalInferenceEvent: Codable, Equatable, Identifiable, Sendable {
         self.outputTokens = outputTokens
         self.truncated = truncated
         self.invalidOutput = invalidOutput
+        self.cleaned = cleaned
+        self.skipped = skipped
     }
 }
 

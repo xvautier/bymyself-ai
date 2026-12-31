@@ -103,7 +103,7 @@ final class QwenSession: ObservableObject {
             let worker = QwenWorker()
             guard current == self.generation else { return }
             var updated = data
-            var completed = 0, saved = 0, rejected = 0
+            var completed = 0, saved = 0, rejected = 0, skipped = 0
             var currentCall: UUID?
             var failure: Error?
             var writingCheckpoint = false
@@ -119,11 +119,16 @@ final class QwenSession: ObservableObject {
                     try Task.checkCancellation()
                     self.status = "Running · message \((index + 1).formatted()) of \(records.count.formatted())"
                     let name = [record.sourceName, record.relativePath, record.role].filter { !$0.isEmpty }.joined(separator: " · ")
-                    let id = log.start(project: "Classification \(index + 1) · \(name)", classification: true)
-                    currentCall = id
                     let (events, sink) = AsyncStream<ProjectNarrative.Activity>.makeStream()
                     let reader = Task { @MainActor in
-                        for await pass in events { log.receive(pass, for: id) }
+                        // Empty review envelopes never start a model pass or a log entry.
+                        for await pass in events {
+                            guard self.generation == current else { return }
+                            if currentCall == nil {
+                                currentCall = log.start(project: "Classification \(index + 1) · \(name)", classification: true)
+                            }
+                            if let currentCall { log.receive(pass, for: currentCall) }
+                        }
                     }
                     let result: ProjectNarrative.Classification
                     do { result = try await worker.evaluate(record.text, stream: sink) }
@@ -132,13 +137,16 @@ final class QwenSession: ObservableObject {
                     try Task.checkCancellation()
                     let event = LocalInferenceEvent(recordID: record.id, inputTokens: result.inputTokens,
                         tags: result.tags, projectNames: [], engine: "qwen", outputTokens: result.outputTokens,
-                        truncated: result.truncated, invalidOutput: result.invalidOutput)
+                        truncated: result.truncated, invalidOutput: result.invalidOutput,
+                        cleaned: result.cleaned, skipped: result.skipped)
                     updated.applyQwen(event)
                     if result.invalidOutput { rejected += 1 }
-                    let label = event.tags.isEmpty ? "Unclassified" : event.tags.joined(separator: " · ")
-                    let outcome = result.invalidOutput ? "Unrecognized response · prior tags unchanged" : label
-                    log.finish(id, state: result.invalidOutput ? "Rejected" : "Completed",
-                               detail: outcome + (result.truncated ? " · shortened input" : ""))
+                    if result.skipped { skipped += 1 }
+                    if let currentCall {
+                        let label = event.tags.first ?? "Unclassified"
+                        log.finish(currentCall, state: result.invalidOutput ? "Rejected" : "Completed",
+                                   detail: result.invalidOutput ? "Unrecognized response · prior tags unchanged" : label)
+                    }
                     currentCall = nil
                     completed += 1
                     self.progress?.completed = completed
@@ -167,6 +175,7 @@ final class QwenSession: ObservableObject {
                 self.status = failure.localizedDescription
             } else {
                 self.status = (Task.isCancelled ? "Stopped" : "Finished") + " · \(completed.formatted()) checked"
+                    + (skipped > 0 ? " · \(skipped.formatted()) skipped (no message)" : "")
                     + (rejected > 0 ? " · \(rejected.formatted()) rejected" : "") + " · memory released"
             }
         }

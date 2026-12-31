@@ -147,12 +147,16 @@ struct ClassifierHistory: View {
             HStack(spacing: 12) {
                 Text("Classification history").font(WorkbenchTheme.mono(16, bold: true))
                     .accessibilityAddTraits(.isHeader)
-                let abstained = events.lazy.filter { $0.tags.isEmpty && $0.invalidOutput != true }.count
+                let abstained = events.lazy.filter { $0.tags.isEmpty && $0.invalidOutput != true && $0.skipped != true }.count
                 let rejected = events.lazy.filter { $0.invalidOutput == true }.count
-                let tagged = events.count - abstained - rejected
-                Text("\(tagged.formatted()) tagged · \(abstained.formatted()) unclassified" + (rejected == 0 ? "" : " · \(rejected) rejected"))
+                let skipped = events.lazy.filter { $0.skipped == true }.count
+                let tagged = events.count - abstained - rejected - skipped
+                let totals = ["\(tagged.formatted()) tagged", "\(abstained.formatted()) unclassified",
+                              rejected > 0 ? "\(rejected) rejected" : nil, skipped > 0 ? "\(skipped) skipped" : nil]
+                    .compactMap { $0 }.joined(separator: " · ")
+                Text(totals)
                     .font(WorkbenchTheme.mono(11)).foregroundStyle(WorkbenchTheme.muted)
-                    .accessibilityLabel("\(events.count) evaluations, \(tagged) tagged, \(abstained) unclassified, \(rejected) rejected")
+                    .accessibilityLabel("\(events.count) evaluations, \(totals)")
                 Spacer(minLength: 0)
                 if selectedEventID != nil || historyAnchor != nil {
                     Button("Follow Latest") { showHistoryPage(0) }
@@ -250,6 +254,12 @@ struct ClassifierHistory: View {
         selectedEventID = nil
     }
 
+    private func outcome(_ event: LocalInferenceEvent) -> String {
+        if event.skipped == true { return "Skipped · no message" }
+        if event.invalidOutput == true { return "Rejected · prior tags unchanged" }
+        return event.tags.isEmpty ? "Unclassified" : event.tags.joined(separator: " · ")
+    }
+
     private func eventRow(_ event: LocalInferenceEvent) -> some View {
         let record = recordsByID[event.recordID]
         return VStack(alignment: .leading, spacing: 5) {
@@ -270,7 +280,7 @@ struct ClassifierHistory: View {
                 }
             }
             .font(.callout)
-            Text(event.invalidOutput == true ? "Rejected · prior tags unchanged" : event.tags.isEmpty ? "Unclassified" : event.tags.joined(separator: " · "))
+            Text(outcome(event))
                 .font(WorkbenchTheme.mono(11, bold: !event.tags.isEmpty))
                 .lineLimit(1)
         }
@@ -288,7 +298,7 @@ struct ClassifierHistory: View {
                 Text("\(event.timestamp.formatted(date: .abbreviated, time: .standard)) · \(terms)")
                     .font(WorkbenchTheme.mono(11))
                     .foregroundStyle(WorkbenchTheme.muted)
-                Text(event.invalidOutput == true ? "Rejected · prior tags unchanged" : event.tags.isEmpty ? "Unclassified" : event.tags.joined(separator: " · "))
+                Text(outcome(event))
                     .font(WorkbenchTheme.mono(13, bold: true))
                     .padding(.vertical, 5)
                     .padding(.horizontal, 7)
@@ -297,9 +307,14 @@ struct ClassifierHistory: View {
                     .accessibilityIdentifier("classifier-output")
                 if let record {
                     if event.isQwen {
-                        Text(event.truncated == true ? "The model used a shortened message." : "One message was processed locally.")
-                        Text("Current message · session prompts and raw responses are in Model Activity → Local LLM.")
-                            .font(.callout).foregroundStyle(WorkbenchTheme.muted)
+                        if event.skipped == true {
+                            Text("No message remained after removing metadata. No Qwen call was made. Prior tags are unchanged.")
+                        } else {
+                            if event.cleaned == true { Text("Review or attachment metadata was removed before classification.") }
+                            if event.truncated == true { Text("The model received the beginning and end of a long message.") }
+                            Text("Current record · see this session’s fitted prompts in Model Activity → Local LLM.")
+                                .font(.callout).foregroundStyle(WorkbenchTheme.muted)
+                        }
                         Text(verbatim: record.text)
                     } else if let input = LocalTagger.review(event, in: record) {
                         inputDetails(input, record: record, tagged: !event.tags.isEmpty)

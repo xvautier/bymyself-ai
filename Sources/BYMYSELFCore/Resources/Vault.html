@@ -267,14 +267,17 @@
             await wait();
             check();
             const label = 'Message ' + (completed + 1) + ' of ' + records.length;
-            call = ModelActivity.start('classification', label + ' · ' + record.sourceName);
             const result = await model.classify(record.text, run.signal, (phase, value) => {
               if (run === batch && !run.paused) readerState.textContent = label + ' · ' +
                 (phase === 'reading' ? 'Reading' : 'Generating') + ' · ' + value + ' tokens';
-            }, call.receive, wait);
+            }, snapshot => {
+              if (batch !== run || run.signal.aborted) return;
+              call ??= ModelActivity.start('classification', label + ' · ' + record.sourceName);
+              call.receive(snapshot);
+            }, wait);
             check();
-            const output = result.valid ? result.tags.join(' · ') || 'Unclassified' : 'Invalid response · previous tags unchanged';
-            call.finish(result.valid ? 'Completed' : 'Rejected', output);
+            const output = result.skipped ? 'Skipped · no message' : result.valid ? result.tags.join(' · ') || 'Unclassified' : 'Invalid response · previous tags unchanged';
+            call?.finish(result.valid ? 'Completed' : 'Rejected', output);
             call = null;
             completed++;
             if (result.valid) transient.set(record.id, result.tags);

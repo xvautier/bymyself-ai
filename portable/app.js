@@ -20,6 +20,7 @@
   let session = null;
   let lockedDraft = null;
   let browsingSample = false;
+  let sampleClassification = null;
   let selectedRecord = null;
   let busy = false;
   let generation = 0;
@@ -36,6 +37,10 @@
   let activeConversation = null;
   let inferenceLogPage = 0;
   let heldInferenceEvents = [];
+  const activity = typeof ModelActivity === "undefined" ? null : ModelActivity;
+  const usingQwen = () => byId("classification-engine").value === "qwen";
+  const classificationData = () => browsingSample ? sampleClassification : session?.data;
+  let classificationError = "";
   let availableHistories = {};
   let checkingHistories = false;
   const projectMembershipCache = new WeakMap();
@@ -78,18 +83,39 @@
   }
 
   function refreshInferenceControls() {
-    const data = session?.data;
+    const data = classificationData();
     const enabled = data?.localInferenceEnabled === true;
-    const pending = data?.records.some(record => !hasTags(data.recordTags, record));
+    const qwen = usingQwen();
+    const records = data?.records ?? [];
+    const pending = records.reduce((count, record) => count + Number(needsClassification(data, record, qwen)), 0);
     const running = Boolean(inferenceRun);
+    const file = byId("classification-model").files[0];
     byId("inference-state").textContent = running ? "Running on this device." :
-      !data?.records.length ? "Import a transcript in Dataset to start." :
+      !records.length ? "Import a transcript in Dataset to start." :
+      qwen ? pending.toLocaleString() + " of " + records.length.toLocaleString() + " messages remaining for Qwen." :
       enabled ? pending ? "New records are ready to classify." : "All imported records have been checked." :
         "Classification is off.";
-    byId("enable-inference").hidden = enabled || running;
-    byId("tag-new-records").hidden = !enabled || running;
-    byId("disable-inference").hidden = !enabled || running;
-    for (const id of ["enable-inference", "tag-new-records"]) byId(id).disabled = busy || !pending;
+    byId("classification-engine").disabled = busy;
+    byId("classification-weights").hidden = !qwen;
+    byId("tagger-help").hidden = qwen;
+    byId("classification-model").disabled = busy;
+    byId("forget-classification-model").hidden = !file || running;
+    byId("forget-classification-model").disabled = busy;
+    if (!running) {
+      byId("classification-model-state").textContent = !qwen ? "" : classificationError ||
+        (file ? "Ready to run offline. Weights load when you start." : "Idle. Choose a local model file to start.");
+      byId("classification-model-state").classList.toggle("problem", Boolean(classificationError));
+    }
+    byId("classify-one").hidden = !qwen || running;
+    byId("classify-one").disabled = busy || !file || !records.length;
+    byId("enable-inference").hidden = enabled || running || (qwen && !pending);
+    byId("tag-new-records").hidden = !enabled || running || (qwen && !pending);
+    byId("enable-inference").textContent = qwen ? "Classify remaining" : "Start classification";
+    byId("tag-new-records").textContent = qwen ? "Classify remaining" : "Classify new records";
+    byId("reclassify-all").hidden = running || !records.some(record => hasTags(data.recordTags, record));
+    byId("reclassify-all").disabled = busy || (qwen && !file);
+    byId("disable-inference").hidden = !enabled || running || browsingSample;
+    for (const id of ["enable-inference", "tag-new-records"]) byId(id).disabled = busy || !pending || (qwen && !file);
     byId("disable-inference").disabled = busy;
     const pause = byId("pause-inference");
     pause.hidden = !inferenceRun || inferenceRun.saving;
@@ -101,6 +127,10 @@
 
   function hasTags(tags, record) {
     return tags != null && Object.hasOwn(tags, record.id) && Array.isArray(tags[record.id]);
+  }
+
+  function needsClassification(data, record, qwen) {
+    return !hasTags(data.recordTags, record) || (qwen && data.recordTagEngines?.[record.id] !== "qwen");
   }
 
   function showWorkspaceTab(selected) {
@@ -123,11 +153,20 @@
   }
 
   function renderInferenceLog() {
-    const data = session?.data;
+    const data = classificationData();
     const events = [...savedInferenceEvents(data), ...heldInferenceEvents, ...(inferenceRun?.events ?? [])];
-    const totalTokens = events.reduce((sum, event) => sum + (Number.isSafeInteger(event?.inputTokens) ? event.inputTokens : 0), 0);
+    let totalTokens = 0, qwenInput = 0, qwenOutput = 0;
+    for (const event of events) {
+      const input = Number.isSafeInteger(event?.inputTokens) ? event.inputTokens : 0;
+      if (event?.engine === "qwen") {
+        qwenInput += input;
+        qwenOutput += Number.isSafeInteger(event.outputTokens) ? event.outputTokens : 0;
+      } else totalTokens += input;
+    }
     byId("inference-log-count").textContent = events.length.toLocaleString();
     byId("inference-log-tokens").textContent = totalTokens.toLocaleString();
+    byId("llm-totals").hidden = !qwenInput && !qwenOutput;
+    byId("llm-log-tokens").textContent = qwenInput.toLocaleString() + " in · " + qwenOutput.toLocaleString() + " out";
     byId("inference-log-empty").hidden = events.length > 0;
     const pages = Math.max(1, Math.ceil(events.length / perPage));
     inferenceLogPage = Math.min(inferenceLogPage, pages - 1);
@@ -158,9 +197,12 @@
       const metadata = document.createElement("p");
       metadata.className = "hint";
       const count = Number.isSafeInteger(event?.inputTokens) ? event.inputTokens : 0;
+      const qwen = event?.engine === "qwen";
       const date = new Date(event?.timestamp);
       metadata.textContent = [
-        record?.sourceName, count.toLocaleString() + " input tokens",
+        qwen ? "Qwen2.5" : "Built-in tagger", record?.sourceName, count.toLocaleString() + (qwen ? " input tokens" : " terms"),
+        qwen && Number.isSafeInteger(event.outputTokens) ? event.outputTokens.toLocaleString() + " output tokens" : "",
+        event?.truncated ? "Input shortened" : "",
         Number.isFinite(date.getTime()) ? timeFormat.format(date) : "",
       ].filter(Boolean).join(" · ");
       content.append(recordButton, metadata);
@@ -173,7 +215,7 @@
       const results = document.createElement("div");
       results.className = "classification-tags";
       const tags = Array.isArray(event?.tags) ? event.tags : [];
-      for (const label of tags.length ? tags : ["Unclassified"]) {
+      for (const label of tags.length ? tags : [event?.invalidOutput ? "Invalid output · tags unchanged" : "Unclassified"]) {
         const tag = document.createElement("span");
         tag.className = tags.length ? "topic-tag" : "unclassified-tag";
         tag.textContent = label;
@@ -294,6 +336,7 @@
       const encrypted = await vaultCore.sealVault(next, key, salt, reader);
       if (active !== generation) return;
       session = { ...session, data: next, encrypted, briefDirty: false };
+      activity?.clear();
       resetProjectForm();
       status("Project saved. Save the encrypted vault to keep the changes.");
     } catch (error) {
@@ -433,6 +476,7 @@
       const encrypted = await vaultCore.sealVault(next, key, salt, reader);
       if (active !== generation) return;
       session = { ...session, data: next, encrypted, briefDirty: false };
+      activity?.clear();
       const message = action === "include" ? "Conversation added to " + project.name + "." : "Project updated.";
       status(message + " Save the encrypted vault to keep the change.");
     } catch {
@@ -456,6 +500,7 @@
   function cancelLocalInference() {
     if (!inferenceRun || inferenceRun.canceled) return;
     inferenceRun.canceled = true;
+    inferenceRun.controller?.abort();
     wakeInference(inferenceRun);
     byId("inference-progress").textContent = "Stopping classification…";
     refreshInferenceControls();
@@ -463,8 +508,10 @@
 
   function reportInference(run) {
     const message = run.paused ? "Paused. " : "";
+    const volume = run.qwen ? run.inputTokens.toLocaleString() + " in · " + run.outputTokens.toLocaleString() + " out"
+      : run.inputTokens.toLocaleString() + " terms";
     byId("inference-progress").textContent = message + "Checked " + run.completed + " of " + run.total +
-      " records · " + run.inputTokens.toLocaleString() + " input tokens";
+      " records · " + volume;
     const progress = byId("classification-progress");
     progress.max = run.total || 1;
     progress.value = run.completed;
@@ -479,92 +526,170 @@
     refreshInferenceControls();
   }
 
-  async function runLocalInference() {
-    if (!session || busy) return;
+  function waitIfPaused(run) {
+    if (run.paused && !run.canceled) return new Promise(resolve => { run.resume = resolve; });
+  }
+
+  // A long model run may stop partway through the vault. Apply only the validated,
+  // completed Qwen results. The fast tagger keeps its all-or-nothing semantics.
+  function classificationSnapshot(data, events, run, completed) {
+    const next = { ...data, inferenceEvents: [...savedInferenceEvents(data), ...events] };
+    if (run?.events.length && (completed || run.qwen)) {
+      next.localInferenceEnabled = true;
+      next.recordTags = run.tags;
+      next.recordTagEngines = run.engines;
+    }
+    return next;
+  }
+
+  async function runLocalInference(scope = "pending") {
+    const data = classificationData();
+    if (!data || busy) return;
     const active = generation;
-    const { data, key, salt } = session;
-    const pending = data.records.filter(record => !hasTags(data.recordTags, record));
+    const vault = session;
+    const qwen = usingQwen();
+    const file = qwen ? byId("classification-model").files[0] : null;
+    if (qwen && !file) return;
+    let pending = scope === "all" ? data.records : data.records.filter(record => needsClassification(data, record, qwen));
+    if (scope === "one") pending = (pending.length ? pending : data.records).slice(0, 1);
     if (!pending.length) return;
-    const tags = Object.assign(Object.create(null), data.recordTags);
     const run = {
-      events: [], inputTokens: 0,
+      events: [], inputTokens: 0, outputTokens: 0, invalid: 0,
+      tags: Object.assign(Object.create(null), data.recordTags),
+      engines: Object.assign(Object.create(null), data.recordTagEngines),
+      qwen, controller: qwen ? new AbortController() : null,
       paused: false, canceled: false, saving: false, resume: null, completed: 0, total: pending.length,
+    };
+    const current = () => active === generation && run === inferenceRun && !run.canceled;
+    const modelState = byId("classification-model-state");
+    const update = (stage, done, total) => {
+      if (!current()) return;
+      if (stage === "loading") {
+        modelState.textContent = "Loading Qwen · " + Math.floor(done * 100 / total) + "%";
+      } else {
+        modelState.textContent = "Message " + (run.completed + 1) + " of " + run.total + " · " +
+          (stage === "reading" ? "Reading prompt" : "Writing response") + " · " + done + " tokens";
+      }
     };
     inferenceRun = run;
     inferenceLogPage = 0;
+    classificationError = "";
+    modelState.classList.toggle("problem", false);
     byId("classification-run").hidden = false;
     setBusy(true);
+    status("");
+    let model;
+    let completed = false;
     try {
       reportInference(run);
+      if (qwen) {
+        modelState.textContent = "Loading Qwen…";
+        activity.loading("Loading Qwen for classification…");
+        byId("model-activity").setAttribute("data-live", "");
+        model = await ProjectNarrative.classifier(file, localInference.topicLabels(), run.controller.signal, update);
+        if (!current()) return;
+        activity.idle();
+      }
       let nextHistoryUpdate = 0;
       while (run.completed < run.total) {
         await new Promise(resolve => setTimeout(resolve, 0));
-        while (run.paused && !run.canceled) {
-          await new Promise(resolve => { run.resume = resolve; });
-        }
-        if (active !== generation || run.canceled) return;
-        const end = Math.min(run.completed + 24, run.total);
+        if (run.paused) await waitIfPaused(run);
+        if (!current()) return;
+        const end = Math.min(run.completed + (qwen ? 1 : 24), run.total);
         while (run.completed < end) {
           const record = pending[run.completed];
-          const evaluation = localInference.evaluate(record.text);
-          tags[record.id] = evaluation.tags;
+          let evaluation;
+          if (qwen) {
+            const title = "Message " + (run.completed + 1) + " of " + run.total + " · " + record.sourceName;
+            const call = activity.start("classification", title);
+            try {
+              evaluation = await model.classify(record.text, run.controller.signal, update,
+                pass => { if (current()) call.receive(pass); }, () => waitIfPaused(run));
+            } catch (error) {
+              if (active === generation) call.finish(run.canceled ? "Canceled" : "Failed", run.canceled ? "" : error.message);
+              throw error;
+            }
+            if (!current()) {
+              if (active === generation) call.finish("Canceled", "");
+              return;
+            }
+            call.finish(evaluation.valid ? "Completed" : "Failed", !evaluation.valid ? "Invalid output · tags unchanged" :
+              evaluation.tags.length ? evaluation.tags.join(" · ") : "Unclassified");
+            run.outputTokens += evaluation.outputTokens;
+          } else {
+            evaluation = localInference.evaluate(record.text);
+          }
+          const invalidOutput = qwen && !evaluation.valid;
+          if (invalidOutput) run.invalid += 1;
+          else {
+            run.tags[record.id] = evaluation.tags;
+            if (qwen) run.engines[record.id] = "qwen";
+            else delete run.engines[record.id];
+          }
           run.inputTokens += evaluation.inputTokens;
           run.events.push({
             id: crypto.randomUUID(), recordID: record.id, timestamp: Date.now(), inputTokens: evaluation.inputTokens,
-            tags: evaluation.tags, projectNames: [],
+            tags: invalidOutput ? [] : evaluation.tags, projectNames: [],
+            ...(qwen ? { engine: "qwen", outputTokens: evaluation.outputTokens,
+              truncated: evaluation.truncated, invalidOutput } : {}),
           });
           run.completed += 1;
         }
         const now = Date.now();
-        if (now >= nextHistoryUpdate || run.completed === run.total) {
+        if (qwen || now >= nextHistoryUpdate || run.completed === run.total) {
           reportInference(run);
           if (workspaceTab === "classification") renderInferenceLog();
           nextHistoryUpdate = now + 120;
         }
       }
-      if (active !== generation || run.canceled) return;
-      run.saving = true;
-      byId("inference-progress").textContent = "Encrypting classification results…";
-      refreshInferenceControls();
-      const next = {
-        ...data, localInferenceEnabled: true, recordTags: tags,
-        inferenceEvents: [...savedInferenceEvents(data), ...heldInferenceEvents, ...run.events],
-      };
-      const encrypted = await vaultCore.sealVault(next, key, salt, reader);
-      if (active !== generation || run.canceled) return;
-      session = { ...session, data: next, encrypted, briefDirty: false };
-      heldInferenceEvents = [];
-      run.events = [];
-      renderLibrary();
-      byId("inference-progress").textContent = "Classification complete. Save the encrypted vault to keep the results.";
-      status("Classification complete. Save the encrypted vault to keep the results.");
+      completed = true;
     } catch (error) {
-      if (active === generation) {
-        status("Classification could not finish. " + error.message, true);
+      if (current()) {
+        classificationError = error.message || "The local model could not run.";
+        status("Classification could not finish. " + classificationError, true);
         byId("inference-progress").textContent = "Classification could not finish.";
       }
     } finally {
+      model?.close();
+      if (active === generation && qwen) {
+        activity.idle(classificationError);
+        byId("model-activity").removeAttribute("data-live");
+      }
       if (active === generation && run.events.length) {
+        run.saving = true;
+        refreshInferenceControls();
         try {
-          const next = { ...data, inferenceEvents: [...savedInferenceEvents(data), ...heldInferenceEvents, ...run.events] };
-          const encrypted = await vaultCore.sealVault(next, key, salt, reader);
+          const next = classificationSnapshot(data, [...heldInferenceEvents, ...run.events], run, completed);
+          if (vault) {
+            byId("inference-progress").textContent = "Encrypting classification results…";
+            const encrypted = await vaultCore.sealVault(next, vault.key, vault.salt, reader);
+            if (active === generation) session = { ...vault, data: next, encrypted, briefDirty: false };
+          } else sampleClassification = next;
           if (active === generation) {
-            session = { ...session, data: next, encrypted, briefDirty: false };
             heldInferenceEvents = [];
             run.events = [];
+            renderLibrary();
           }
         } catch {
           if (active === generation) {
             heldInferenceEvents.push(...run.events);
             run.events = [];
             status("The latest classification history is available for this session. The vault could not be updated.", true);
+            byId("inference-progress").textContent = "Classification results could not be saved.";
           }
         }
       }
       if (active === generation) {
-        if (run.canceled && !heldInferenceEvents.length) {
-          byId("inference-progress").textContent = "Classification stopped.";
-          status("Classification stopped. Save the encrypted vault to keep its history.");
+        if (!heldInferenceEvents.length) {
+          if (run.canceled || completed) {
+            const summary = run.canceled ? "Classification stopped." : "Classification complete.";
+            const invalid = run.invalid ? " " + run.invalid + (run.invalid === 1 ? " invalid response" : " invalid responses") +
+              " left existing tags unchanged." : "";
+            const save = !vault ? " Sample results clear when you exit." : run.canceled && !qwen
+              ? " Save the encrypted vault to keep its history." : " Save the encrypted vault to keep the results.";
+            byId("inference-progress").textContent = summary + invalid + save;
+            status(summary + invalid + save);
+          } else byId("inference-progress").textContent = "Classification could not finish.";
         }
         inferenceRun = null;
         setBusy(false);
@@ -602,8 +727,9 @@
 
   function setSampleMode(enabled) {
     browsingSample = enabled;
+    sampleClassification = enabled ? { records: sampleRecords } : null;
     byId("workspace-title").textContent = enabled ? "Sample dataset" : "Your personal dataset";
-    for (const id of ["workspace-tabs", "import-panel", "vault-actions"]) byId(id).hidden = enabled;
+    for (const id of ["projects-tab", "import-panel", "vault-actions"]) byId(id).hidden = enabled;
     for (const id of ["sample-guide", "exit-sample"]) byId(id).hidden = !enabled;
   }
 
@@ -774,7 +900,7 @@
   }
 
   function tagsForRecord(record) {
-    const tags = session?.data.recordTags;
+    const tags = classificationData()?.recordTags;
     return tags && Object.hasOwn(tags, record.id) && Array.isArray(tags[record.id])
       ? tags[record.id].filter(tag => typeof tag === "string")
       : [];
@@ -1078,6 +1204,7 @@
     setSampleMode(false);
     const previous = session;
     const pending = retainDraft && previous ? [...heldInferenceEvents, ...(inferenceRun?.events ?? [])] : [];
+    const history = pending.length ? classificationSnapshot(previous.data, pending, inferenceRun, false) : previous?.data;
     generation += 1;
     const lockGeneration = generation;
     if (previous) lockedDraft = retainDraft ? previous.encrypted : null;
@@ -1088,6 +1215,11 @@
     for (const input of sourceInputs) input.checked = false;
     byId("ai-history-status").textContent = "";
     cancelLocalInference();
+    activity?.clear();
+    byId("model-activity").removeAttribute("data-live");
+    byId("classification-engine").value = "statistical";
+    byId("classification-model").value = "";
+    classificationError = "";
     inferenceRun = null;
     heldInferenceEvents = [];
     byId("classification-run").hidden = true;
@@ -1134,8 +1266,6 @@
     updateGate();
     status(message, false, true);
     if (sealDraft) {
-      const history = pending.length ? { ...previous.data, inferenceEvents: [...savedInferenceEvents(previous.data), ...pending] }
-        : previous.data;
       vaultCore.sealVault(history, previous.key, previous.salt, reader).then(encrypted => {
         if (generation === lockGeneration) lockedDraft = encrypted;
       }).catch(() => {
@@ -1428,6 +1558,7 @@
         const encrypted = await vaultCore.sealVault(next, session.key, session.salt, reader);
         if (active !== generation) return;
         session = { ...session, data: next, encrypted, briefDirty: false };
+        activity?.clear();
       }
       renderLibrary();
       const note = skipped ? " " + skipped + " unreadable lines or unsupported files skipped." : "";
@@ -1588,8 +1719,32 @@
     inferenceLogPage += 1;
     renderInferenceLog();
   });
-  byId("enable-inference").addEventListener("click", runLocalInference);
-  byId("tag-new-records").addEventListener("click", runLocalInference);
+  function resetClassificationChoice() {
+    if (busy) return;
+    classificationError = "";
+    byId("classification-run").hidden = true;
+    if (!usingQwen()) byId("classification-model").value = "";
+    refreshInferenceControls();
+  }
+  byId("model-activity").addEventListener("click", () => activity.open());
+  activity?.configure(() => {
+    if (!classificationData() || busy) return;
+    byId("classification-engine").value = "qwen";
+    resetClassificationChoice();
+    showWorkspaceTab("classification");
+    byId("classification-model").focus();
+  });
+  byId("classification-engine").addEventListener("change", resetClassificationChoice);
+  byId("classification-model").addEventListener("change", resetClassificationChoice);
+  byId("forget-classification-model").addEventListener("click", () => {
+    byId("classification-model").value = "";
+    resetClassificationChoice();
+    byId("classification-model").focus();
+  });
+  byId("classify-one").addEventListener("click", () => runLocalInference("one"));
+  byId("reclassify-all").addEventListener("click", () => runLocalInference("all"));
+  byId("enable-inference").addEventListener("click", () => runLocalInference());
+  byId("tag-new-records").addEventListener("click", () => runLocalInference());
   byId("disable-inference").addEventListener("click", disableLocalInference);
   byId("pause-inference").addEventListener("click", toggleInferencePause);
   byId("cancel-inference").addEventListener("click", cancelLocalInference);
@@ -1667,8 +1822,7 @@
   });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) closeShareReader();
-    if (document.hidden && browsingSample) briefView?.clear();
-    if (document.hidden && (session || busy)) lock("Vault locked while this window was hidden.");
+    if (document.hidden && (session || busy || browsingSample)) lock("Vault locked while this window was hidden.");
   });
   window.addEventListener("pagehide", () => {
     closeShareReader();

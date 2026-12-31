@@ -422,7 +422,7 @@ test("aliases cover listing, question and records while passwords stay masked", 
   assert.ok(!JSON.stringify(payload).includes("futureOwnerField"));
 });
 
-function workspaceFixture({ desktop = false } = {}) {
+function workspaceFixture({ desktop = false, classifier, activity } = {}) {
   const calls = { discoveries: 0, vaults: 0 };
   const nodes = new Map();
   let focused;
@@ -483,6 +483,7 @@ function workspaceFixture({ desktop = false } = {}) {
   }));
   vm.runInNewContext(readFileSync(file("app.js"), "utf8"), {
     document, location: { protocol: "file:" }, window, crypto: webcrypto,
+    AbortController, DOMException, ModelActivity: activity, ProjectNarrative: { classifier },
     bymyselfAIHistories: desktop ? { discover: async () => { calls.discoveries += 1; return {}; } } : undefined,
     Blob, URL: {
       createObjectURL(blob) {
@@ -528,6 +529,178 @@ function workspaceFixture({ desktop = false } = {}) {
   return { element, document, calls, downloads, blobs, inferenceTicks, get focused() { return focused; },
     get lastSaved() { return lastSaved; } };
 }
+
+function qwenWorkspaceFixture() {
+  const calls = [];
+  let setup, loads = 0, releases = 0;
+  const activity = {
+    configure(choose) { setup = choose; },
+    clear() { calls.length = 0; },
+    loading() {}, idle() {},
+    start(kind, title) {
+      const call = { kind, title, passes: [] };
+      calls.push(call);
+      return { receive: pass => call.passes.push(pass), finish: state => { call.state = state; } };
+    },
+  };
+  const classifier = async (file, labels, signal, update) => {
+    loads++;
+    if (file.invalid) throw new Error("Unsupported weights");
+    assert.ok(labels.includes("Finance"));
+    update("loading", 100, 100);
+    return {
+      close() { releases++; },
+      async classify(text, active, report, receive, wait) {
+        assert.equal(active, signal);
+        assert.equal(wait(), undefined);
+        const prompt = "Synthetic prompt: " + text;
+        receive({ prompt, response: "" });
+        report("reading", 16, 16);
+        if (file.holdSecond && calls.length === 2) {
+          await new Promise(resolve => active.addEventListener("abort", resolve, { once: true }));
+          receive({ prompt, response: "Stale response after cancel" });
+          throw new DOMException("Canceled", "AbortError");
+        }
+        const valid = !file.badReply;
+        receive({ prompt, response: valid ? "Finance" : "Invalid synthetic response" });
+        return { tags: valid ? ["Finance"] : [], valid, inputTokens: 16, outputTokens: 1, truncated: true };
+      },
+    };
+  };
+  const fixture = workspaceFixture({ classifier, activity });
+  const { element } = fixture;
+  async function enter() {
+    element("action").value = "create";
+    element("passphrase").value = element("confirm").value = passphrase;
+    await element("authenticate").dispatch("submit");
+  }
+  function choose(file = {}) {
+    setup();
+    assert.equal(element("classification-engine").value, "qwen");
+    assert.equal(fixture.focused, element("classification-model"));
+    element("classification-model").files = [file];
+    element("classification-model").dispatch("change");
+  }
+  const tick = async () => {
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(fixture.inferenceTicks.length);
+    fixture.inferenceTicks.shift()();
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  return { fixture, element, calls, enter, choose, tick, get loads() { return loads; }, get releases() { return releases; } };
+}
+
+test("Qwen classifies earlier statistical results, resumes after stop and keeps raw text out of history", async () => {
+  const env = qwenWorkspaceFixture();
+  const { fixture, element, calls, enter, choose, tick } = env;
+  await enter();
+  choose();
+  assert.match(element("inference-state").textContent, /^50 of 50/);
+  const first = element("classify-one").dispatch("click");
+  await tick();
+  await first;
+  assert.equal(calls[0].kind, "classification");
+  assert.ok(!calls[0].title.includes("Private text"));
+  assert.equal(calls[0].passes.at(-1).response, "Finance");
+  assert.equal(calls[0].state, "Completed");
+  assert.equal(fixture.lastSaved.recordTagEngines["0"], "qwen");
+  assert.deepEqual(fixture.lastSaved.recordTags["0"], ["Finance"]);
+  assert.match(element("inference-state").textContent, /^49 of 50/);
+  const batch = element("tag-new-records").dispatch("click");
+  await tick();
+  await tick();
+  element("pause-inference").dispatch("click");
+  await tick();
+  assert.equal(calls.length, 3);
+  assert.equal(calls[1].passes[0].prompt, "Synthetic prompt: Private text 2");
+  element("cancel-inference").dispatch("click");
+  await batch;
+  assert.equal(env.loads, 2);
+  assert.equal(env.releases, 2);
+  assert.equal(fixture.lastSaved.recordTagEngines["2"], "qwen");
+  assert.deepEqual(fixture.lastSaved.recordTags["2"], ["Finance"]);
+  assert.equal(fixture.lastSaved.recordTags["3"], undefined);
+  const history = fixture.lastSaved.inferenceEvents;
+  assert.ok(history.slice(1).every(event => event.engine === "qwen" && event.outputTokens === 1 && event.truncated));
+  assert.ok(!JSON.stringify(fixture.lastSaved).includes("Synthetic prompt"));
+  assert.equal(element("llm-log-tokens").textContent, "48 in · 3 out");
+  const resume = element("classify-one").dispatch("click");
+  await tick();
+  await resume;
+  assert.equal(calls[3].passes[0].prompt, "Synthetic prompt: Private text 4");
+  element("classification-engine").value = "statistical";
+  element("classification-engine").dispatch("change");
+  const fast = element("reclassify-all").dispatch("click");
+  await tick();
+  await tick();
+  await tick();
+  await fast;
+  assert.deepEqual(fixture.lastSaved.recordTagEngines, {});
+  assert.equal(calls.length, 4);
+  element("lock").dispatch("click");
+  assert.equal(calls.length, 0);
+  assert.equal(element("classification-model").value, "");
+});
+
+test("invalid Qwen weights and invalid output never substitute statistical results or overwrite previous labels", async () => {
+  const { fixture, element, calls, enter, choose, tick } = qwenWorkspaceFixture();
+  await enter();
+  choose({ invalid: true });
+  await element("classify-one").dispatch("click");
+  assert.match(element("classification-model-state").textContent, /Unsupported weights/);
+  assert.equal(calls.length, 0);
+  assert.equal(fixture.lastSaved.inferenceEvents.length, 1);
+  choose({ badReply: true });
+  const attempt = element("classify-one").dispatch("click");
+  await tick();
+  await attempt;
+  assert.equal(calls[0].state, "Failed");
+  assert.deepEqual(fixture.lastSaved.recordTags["0"], ["Engineering"]);
+  assert.equal(fixture.lastSaved.recordTagEngines["0"], undefined);
+  assert.equal(fixture.lastSaved.inferenceEvents.at(-1).invalidOutput, true);
+  assert.ok(!JSON.stringify(fixture.lastSaved).includes("Invalid synthetic response"));
+  assert.match(element("inference-state").textContent, /^50 of 50/);
+});
+
+test("locking during Qwen inference seals only completed results and drops late responses", async () => {
+  const env = qwenWorkspaceFixture();
+  const { fixture, element, calls, enter, choose, tick } = env;
+  await enter();
+  choose({ holdSecond: true });
+  const batch = element("enable-inference").dispatch("click");
+  await tick();
+  await tick();
+  assert.equal(calls.length, 2);
+  const interrupted = calls[1];
+  assert.equal(interrupted.passes.length, 1);
+  element("lock").dispatch("click");
+  await batch;
+  assert.equal(calls.length, 0);
+  assert.equal(interrupted.passes.length, 1);
+  assert.equal(env.releases, 1);
+  assert.equal(element("inference-log-count").textContent, "0");
+  assert.deepEqual(fixture.lastSaved.recordTags, { "0": ["Finance"] });
+  assert.deepEqual(fixture.lastSaved.recordTagEngines, { "0": "qwen" });
+  assert.equal(fixture.lastSaved.inferenceEvents.length, 2);
+  assert.ok(!JSON.stringify(fixture.lastSaved).includes("Synthetic prompt"));
+});
+
+test("sample Qwen classification is ephemeral and cannot resume a pending request after exit", async () => {
+  const { fixture, element, calls, choose, tick } = qwenWorkspaceFixture();
+  element("explore-sample").dispatch("click");
+  choose();
+  const batch = element("enable-inference").dispatch("click");
+  await tick();
+  assert.equal(calls.length, 1);
+  assert.equal(element("inference-log-count").textContent, "1");
+  element("exit-sample").dispatch("click");
+  await tick();
+  await batch;
+  assert.equal(calls.length, 0);
+  assert.equal(fixture.lastSaved, undefined);
+  assert.equal(element("inference-log-count").textContent, "0");
+  assert.equal(element("classification-engine").value, "statistical");
+});
 
 test("the fictional library searches and reads in context while keeping a locked vault resumable", async () => {
   const fixture = workspaceFixture({ desktop: true });

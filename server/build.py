@@ -3,6 +3,7 @@
 import argparse
 import os
 from pathlib import Path
+import runpy
 import stat
 from zipfile import ZipFile, ZipInfo
 
@@ -22,16 +23,24 @@ FILES = {
 }
 
 
+def portable_html():
+    # Build the same empty, self-contained HTML used by the standalone edition.
+    builder = runpy.run_path(str(ROOT.parent / "portable/build.py"))
+    return builder["build"]().encode("utf-8")
+
+
 def build(output):
     with output.open("xb") as stream:
         try:
             stream.write(b"#!/usr/bin/env python3\n")
+            assets = {name: path.read_bytes() for name, path in FILES.items()}
+            assets["static/bymyself.ai-portable.html"] = portable_html()
             with ZipFile(stream, "w") as archive:
-                for name, source in sorted(FILES.items()):
+                for name, data in sorted(assets.items()):
                     info = ZipInfo(name)
                     info.create_system = 3
                     info.external_attr = (stat.S_IFREG | 0o644) << 16
-                    archive.writestr(info, source.read_bytes())
+                    archive.writestr(info, data)
             os.fchmod(stream.fileno(), 0o755)
         except BaseException:
             output.unlink()

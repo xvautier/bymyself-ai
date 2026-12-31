@@ -90,6 +90,7 @@ final class DatasetModel: ObservableObject {
         let generation = generation
         let storage = storage
         operation?.cancel()
+        activity.reset()
         releaseLocalInferencePause()
         operation = nil
         contents = nil
@@ -321,6 +322,7 @@ final class DatasetModel: ObservableObject {
             let removedIDs = Set(contents.records.lazy.filter { $0.sourceID == source.id }.map(\.id))
             for id in removedIDs {
                 contents.recordTags?.removeValue(forKey: id)
+                contents.recordTagEngines?.removeValue(forKey: id)
                 contents.recordProjects?.removeValue(forKey: id)
             }
             contents.inferenceEvents?.removeAll { removedIDs.contains($0.recordID) }
@@ -428,6 +430,32 @@ final class DatasetModel: ObservableObject {
         }
     }
 
+    func startQwen(_ scope: QwenSession.Scope) {
+        guard !busy, let contents else { return }
+        let request = generation
+        let store = storage
+        let job = activity.qwen.start(scope, data: contents, log: activity) { [weak self] updated, checkpoint in
+            // A final completed batch may be saved while locking. Never restore the old UI.
+            if checkpoint { try await store.saveInferenceHistory(updated, generation: request) }
+            guard let self, request == self.generation else { return }
+            self.localInferenceWorkingHistory = updated.inferenceEvents
+            if checkpoint { self.contents = updated }
+        } ended: { [weak self] in
+            guard let self, request == self.generation else { return }
+            self.busy = false
+            self.operation = nil
+            self.localInferenceWorkingHistory = nil
+            if self.activity.qwen.failed { self.failure = self.activity.qwen.status }
+            else { self.status = self.activity.qwen.status }
+        }
+        if let job {
+            busy = true
+            status = nil
+            failure = nil
+            operation = job
+        }
+    }
+
     func hasPendingLocalInference(in contents: VaultContents) -> Bool {
         contents.records.contains { contents.recordTags?[$0.id] == nil }
     }
@@ -484,6 +512,7 @@ final class DatasetModel: ObservableObject {
                 var updated = checkpoint
                 updated.localInferenceEnabled = true
                 updated.recordTags = tags
+                for record in pending { updated.recordTagEngines?.removeValue(forKey: record.id) }
                 updated.inferenceEvents = history
                 try await self.storage.save(updated, generation: generation)
                 guard self.generation == generation else { return }
@@ -746,6 +775,7 @@ final class DatasetModel: ObservableObject {
                 if contents.records[position] != record {
                     if contents.records[position].text != record.text {
                         contents.recordTags?.removeValue(forKey: record.id)
+                        contents.recordTagEngines?.removeValue(forKey: record.id)
                         contents.recordProjects?.removeValue(forKey: record.id)
                     }
                     contents.records[position] = record

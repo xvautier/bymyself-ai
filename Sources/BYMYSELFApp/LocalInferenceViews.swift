@@ -6,6 +6,7 @@ struct ClassificationView: View {
     let contents: VaultContents
 
     @Binding var selectedEventID: UUID?
+    let showQwen: () -> Void
     @State private var showMap = false
 
     private var enabled: Bool { contents.localInferenceEnabled == true }
@@ -70,8 +71,11 @@ struct ClassificationView: View {
                     Text(enabled ? "Classification enabled" : "Classification off")
                         .font(WorkbenchTheme.mono(12, bold: true))
                         .accessibilityIdentifier("classification-state")
-                    Text("A statistical model assigns topic tags on this Mac. Qwen runs only for narrative drafts.")
+                    Text("Built-in tagging uses a statistical classifier.")
                         .font(.callout)
+                    Spacer()
+                    Button("Classify with Qwen…", action: showQwen)
+                        .buttonStyle(WorkbenchButtonStyle(prominent: true))
                 }
                 .foregroundStyle(WorkbenchTheme.muted)
             }
@@ -132,10 +136,12 @@ struct ClassifierHistory: View {
             HStack(spacing: 12) {
                 Text("Classification history").font(WorkbenchTheme.mono(16, bold: true))
                     .accessibilityAddTraits(.isHeader)
-                let abstained = events.lazy.filter { $0.tags.isEmpty }.count
-                Text("\((events.count - abstained).formatted()) tagged · \(abstained.formatted()) unclassified")
+                let abstained = events.lazy.filter { $0.tags.isEmpty && $0.invalidOutput != true }.count
+                let rejected = events.lazy.filter { $0.invalidOutput == true }.count
+                let tagged = events.count - abstained - rejected
+                Text("\(tagged.formatted()) tagged · \(abstained.formatted()) unclassified" + (rejected == 0 ? "" : " · \(rejected) rejected"))
                     .font(WorkbenchTheme.mono(11)).foregroundStyle(WorkbenchTheme.muted)
-                    .accessibilityLabel("\(events.count) evaluations, \(events.count - abstained) tagged, \(abstained) unclassified")
+                    .accessibilityLabel("\(events.count) evaluations, \(tagged) tagged, \(abstained) unclassified, \(rejected) rejected")
                 Spacer(minLength: 0)
                 if selectedEventID != nil || historyAnchor != nil {
                     Button("Follow Latest") { showHistoryPage(0) }
@@ -241,7 +247,7 @@ struct ClassifierHistory: View {
                     .font(WorkbenchTheme.mono(12, bold: true))
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                Text(event.inputTokens == 1 ? "1 term" : "\(event.inputTokens.formatted()) terms")
+                Text(event.isQwen ? "Qwen · \(event.inputTokens) in / \(event.outputTokens ?? 0) out" : (event.inputTokens == 1 ? "1 term" : "\(event.inputTokens.formatted()) terms"))
                     .font(WorkbenchTheme.mono(11))
                     .lineLimit(1)
             }
@@ -253,7 +259,7 @@ struct ClassifierHistory: View {
                 }
             }
             .font(.callout)
-            Text(event.tags.isEmpty ? "Unclassified" : event.tags.joined(separator: " · "))
+            Text(event.invalidOutput == true ? "Rejected · prior tags unchanged" : event.tags.isEmpty ? "Unclassified" : event.tags.joined(separator: " · "))
                 .font(WorkbenchTheme.mono(11, bold: !event.tags.isEmpty))
                 .lineLimit(1)
         }
@@ -265,13 +271,13 @@ struct ClassifierHistory: View {
         let record = recordsByID[event.recordID]
         return ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Local topic classifier")
+                Text(event.isQwen ? "Qwen · local LLM" : "Local topic classifier")
                     .font(WorkbenchTheme.mono(16, bold: true))
-                let terms = event.inputTokens == 1 ? "1 counted term" : "\(event.inputTokens.formatted()) counted terms"
+                let terms = event.isQwen ? "\(event.inputTokens) input · \(event.outputTokens ?? 0) output tokens" : (event.inputTokens == 1 ? "1 counted term" : "\(event.inputTokens.formatted()) counted terms")
                 Text("\(event.timestamp.formatted(date: .abbreviated, time: .standard)) · \(terms)")
                     .font(WorkbenchTheme.mono(11))
                     .foregroundStyle(WorkbenchTheme.muted)
-                Text(event.tags.isEmpty ? "Unclassified" : event.tags.joined(separator: " · "))
+                Text(event.invalidOutput == true ? "Rejected · prior tags unchanged" : event.tags.isEmpty ? "Unclassified" : event.tags.joined(separator: " · "))
                     .font(WorkbenchTheme.mono(13, bold: true))
                     .padding(.vertical, 5)
                     .padding(.horizontal, 7)
@@ -279,7 +285,12 @@ struct ClassifierHistory: View {
                     .overlay { Rectangle().strokeBorder(WorkbenchTheme.rule) }
                     .accessibilityIdentifier("classifier-output")
                 if let record {
-                    if let input = LocalTagger.review(event, in: record) {
+                    if event.isQwen {
+                        Text(event.truncated == true ? "The model used a shortened message." : "One message was processed locally.")
+                        Text("Current message · session prompts and raw responses are in Model Activity → Local LLM.")
+                            .font(.callout).foregroundStyle(WorkbenchTheme.muted)
+                        Text(verbatim: record.text)
+                    } else if let input = LocalTagger.review(event, in: record) {
                         inputDetails(input, record: record, tagged: !event.tags.isEmpty)
                     } else {
                         if event.inputFingerprint == nil {
@@ -334,7 +345,7 @@ struct ClassifierHistory: View {
     }
 }
 
-private struct ClassificationProgressView: View {
+struct ClassificationProgressView: View {
     let progress: LocalInferenceProgress
     let pause: () -> Void
     let resume: () -> Void

@@ -70,6 +70,8 @@ main { min-width: 0; border: 1px solid var(--edge); background: var(--panel); pa
 #context-description { overflow-wrap: anywhere; white-space: pre-wrap; }
 #context-description:empty { display: none; }
 .context-actions { font-size: .85rem; gap: 1rem; }
+.context-header details ol { list-style: decimal; margin-left: 1.35rem; max-width: 70ch; }
+.context-header details li { margin-top: .45rem; }
 .view-nav { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--edge); margin: 1.35rem 0 1.3rem; gap: .15rem; }
 .view-nav button { background: transparent; border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: .5rem .8rem; color: var(--blue); font-family: var(--mono); }
 .view-nav button[aria-pressed="true"] { border-bottom-color: var(--blue); color: var(--ink); }

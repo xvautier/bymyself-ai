@@ -4,9 +4,12 @@ import SwiftUI
 /// One unlocked vault (or one visit to the sample). No file URLs, weights or draft objects.
 @MainActor
 final class ModelActivityLog: ObservableObject {
+    let qwen = QwenSession()
+
     struct Call: Identifiable {
         let id = UUID()
         let project: String
+        let classification: Bool
         let started = Date()
         var ended: Date?
         var state = "Loading model"
@@ -30,15 +33,16 @@ final class ModelActivityLog: ObservableObject {
     @Published var keepUntilLock = false {
         didSet {
             if !keepUntilLock {
-                for i in calls.indices where calls[i].ended != nil { calls[i].redact() }
+                for i in calls.indices where !calls[i].classification && calls[i].ended != nil { calls[i].redact() }
             }
         }
     }
 
     var running: Bool { !calls.isEmpty && calls.last?.ended == nil }
 
-    func start(project: String) -> UUID {
-        let call = Call(project: project)
+    func start(project: String, classification: Bool = false) -> UUID {
+        var call = Call(project: project, classification: classification)
+        if classification { call.state = "Preparing input" }
         calls.append(call)
         return call.id
     }
@@ -63,10 +67,15 @@ final class ModelActivityLog: ObservableObject {
     }
 
     func closeBrief() {
-        if let last = calls.last, last.ended == nil { finish(last.id, state: "Canceled") }
+        if let last = calls.last, !last.classification, last.ended == nil { finish(last.id, state: "Canceled") }
         if !keepUntilLock {
-            for i in calls.indices where !calls[i].textCleared { calls[i].redact() }
+            for i in calls.indices where !calls[i].classification && !calls[i].textCleared { calls[i].redact() }
         }
+    }
+
+    func reset() {
+        qwen.reset()
+        clear()
     }
 
     func clear() {
@@ -87,7 +96,7 @@ struct ModelActivityButton: View {
             HStack(spacing: 6) {
                 Image(systemName: "waveform.path.ecg")
                 Text("Model Activity")
-                if classifying || log.running {
+                if classifying || log.running || log.qwen.progress != nil {
                     Text("LIVE").font(WorkbenchTheme.mono(10, bold: true))
                 }
             }
@@ -104,15 +113,18 @@ struct ModelActivityView<Classifier: View>: View {
     @ObservedObject var log: ModelActivityLog
     let eventCount: Int
     let sample: Bool
+    let controls: QwenControls
     let close: () -> Void
-    @ViewBuilder var classifier: () -> Classifier
+    @ViewBuilder var classifier: (@escaping () -> Void) -> Classifier
     @State private var localLLM: Bool
 
     init(log: ModelActivityLog, eventCount: Int, sample: Bool = false, preferLLM: Bool,
-         close: @escaping () -> Void, @ViewBuilder classifier: @escaping () -> Classifier) {
+         controls: QwenControls, close: @escaping () -> Void,
+         @ViewBuilder classifier: @escaping (@escaping () -> Void) -> Classifier) {
         self.log = log
         self.eventCount = eventCount
         self.sample = sample
+        self.controls = controls
         self.close = close
         self.classifier = classifier
         _localLLM = State(initialValue: preferLLM)
@@ -122,7 +134,7 @@ struct ModelActivityView<Classifier: View>: View {
         VStack(spacing: 10) {
             HStack(spacing: 16) {
                 Picker("Model activity", selection: $localLLM) {
-                    Text("Classifier (\(eventCount.formatted()))").tag(false)
+                    Text("Evaluations (\(eventCount.formatted()))").tag(false)
                     Text("Local LLM (\(log.calls.count.formatted()))").tag(true)
                 }
                 .pickerStyle(.segmented)
@@ -133,9 +145,9 @@ struct ModelActivityView<Classifier: View>: View {
                     .buttonStyle(WorkbenchButtonStyle())
             }
             if localLLM {
-                LanguageModelHistory(log: log, sample: sample)
+                LanguageModelHistory(log: log, sample: sample, controls: controls)
             } else {
-                classifier()
+                classifier { localLLM = true }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -146,6 +158,7 @@ struct ModelActivityView<Classifier: View>: View {
 private struct LanguageModelHistory: View {
     @ObservedObject var log: ModelActivityLog
     let sample: Bool
+    let controls: QwenControls
     @State private var selection: UUID?
 
     private var selected: ModelActivityLog.Call? {
@@ -158,18 +171,20 @@ private struct LanguageModelHistory: View {
             HStack {
                 Text("Qwen2.5 1.5B Instruct").font(WorkbenchTheme.mono(15, bold: true))
                 Spacer()
-                Toggle(sample ? "Keep text until sample exit" : "Keep text until lock", isOn: $log.keepUntilLock)
+                Toggle(sample ? "Keep narrative text until exit" : "Keep narrative text until lock", isOn: $log.keepUntilLock)
                     .toggleStyle(.checkbox)
-                    .help("Retain prompt and response text in memory after closing the brief. Turning this off clears finished text.")
+                    .help("Retain narrative prompts and responses in memory after closing a brief. Classification text always clears on lock.")
                 Button("Clear") { log.clear(); selection = nil }
                     .buttonStyle(WorkbenchButtonStyle())
-                    .disabled(log.running || log.calls.isEmpty)
+                    .disabled(log.running || log.calls.isEmpty || log.qwen.progress != nil)
             }
             .padding(.horizontal, 14).padding(.vertical, 9)
             Divider()
+            controls
+            Divider()
             if log.calls.isEmpty {
-                WorkbenchEmpty(title: "No language model calls yet",
-                               message: "To see a real prompt and response, open Build Brief → Narrative, choose local weights and generate a draft. Topic classification uses a separate built-in model.",
+                WorkbenchEmpty(title: "No Qwen calls yet",
+                               message: "The built-in classifier runs without Qwen. Choose a local model above and try one message. Each prompt and response will appear here live. Classification text stays in memory until you clear it or lock.",
                                symbol: "text.bubble")
                     .frame(maxWidth: 510)
                     .frame(maxWidth: .infinity)
@@ -217,7 +232,7 @@ private struct LanguageModelHistory: View {
                 if call.textCleared {
                     Text("The prompt and response text was cleared. Only activity details remain.")
                 } else if !call.passes.isEmpty {
-                    Text("Raw model output before draft and citation checks. Text stays in memory only.")
+                    Text(call.classification ? "Raw model output before label validation. Cleared on lock or Clear." : "Raw model output before draft and citation checks. Text stays in memory only.")
                         .font(.callout).foregroundStyle(WorkbenchTheme.muted)
                 }
                 ForEach(call.passes.reversed(), id: \.index) { pass in

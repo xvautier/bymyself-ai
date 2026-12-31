@@ -110,7 +110,7 @@ function ProjectBriefView(dialog, onBuilt) {
     display(selected - 1, true);
   }
 
-  function narrativePanel(result, signal, sourceButton, invalidateSource) {
+  function narrativePanel(result, signal, sourceButton, invalidateSource, title) {
     const panel = node("section", "brief-draft");
     const evidence = new Map();
     for (const group of [...result.timeline, ...result.highlights]) {
@@ -141,6 +141,7 @@ function ProjectBriefView(dialog, onBuilt) {
     });
     const clearDraft = button("brief-unload", "Clear draft", () => {
       reset();
+      activity?.closeBrief();
       file.focus();
     });
     const progress = node("progress", "brief-progress");
@@ -149,6 +150,8 @@ function ProjectBriefView(dialog, onBuilt) {
     state.setAttribute("role", "status");
     const draft = node("div", "brief-output");
     actions.append(generate, cancel, clearDraft);
+    const activity = typeof ModelActivity === "undefined" ? null : ModelActivity;
+    if (activity) actions.append(button("brief-activity", "Model Activity", activity.open));
     panel.append(node("p", "brief-stats", "Draft a narrative from project passages"),
       node("p", "brief-meta", "Generation runs offline on this device. No account is needed. Closing the brief clears the draft."),
       label, help, file, actions, progress, state, draft);
@@ -172,7 +175,7 @@ function ProjectBriefView(dialog, onBuilt) {
     }
     reset();
     file.addEventListener("change", () => reset(Boolean(file.files[0])));
-    signal.addEventListener("abort", () => reset(), { once: true });
+    signal.addEventListener("abort", () => { reset(); activity?.closeBrief(); }, { once: true });
 
     async function run() {
       if (signal.aborted || job || !file.files[0]) return;
@@ -194,9 +197,12 @@ function ProjectBriefView(dialog, onBuilt) {
       }
       update("loading");
       let paragraphs;
+      const trace = activity?.start("narrative", title);
+      active.signal.addEventListener("abort", () => trace?.finish("Canceled"), { once: true });
       try {
-        paragraphs = await ProjectNarrative.generate(file.files[0], result, active.signal, update);
+        paragraphs = await ProjectNarrative.generate(file.files[0], result, active.signal, update, trace?.receive);
       } catch (error) {
+        trace?.finish(error?.name === "AbortError" ? "Canceled" : "Failed", error?.message);
         if (active !== job) return;
         reset();
         if (error?.name !== "AbortError") {
@@ -213,9 +219,11 @@ function ProjectBriefView(dialog, onBuilt) {
         typeof p?.text === "string" && p.text.trim() && Array.isArray(p.sources) && p.sources.length &&
         p.sources.every(citation => citation && evidence.has(sourceKey(citation))))) {
         state.setAttribute("data-error", "true");
+        trace?.finish("Rejected", "Draft failed citation checks.");
         state.textContent = "The model did not return a draft with valid sources. Review Highlights or try again.";
         return;
       }
+      trace?.finish("Completed", count(paragraphs.length, "cited paragraph"));
       state.textContent = "AI draft from selected passages. Check each sentence against its sources. The model has been unloaded.";
       clearDraft.textContent = "Clear draft";
       clearDraft.hidden = false;
@@ -363,7 +371,7 @@ function ProjectBriefView(dialog, onBuilt) {
       narrative.setAttribute("aria-pressed", String(view === "narrative"));
       body.scrollTop = 0;
       if (view === "narrative") {
-        narrativeView ??= narrativePanel(result, signal, sourceButton, invalidate);
+        narrativeView ??= narrativePanel(result, signal, sourceButton, invalidate, project.name);
         body.replaceChildren(notice, narrativeView.panel);
         return;
       }

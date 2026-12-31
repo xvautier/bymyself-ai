@@ -114,6 +114,17 @@ enum OfflineProjectCheck {
         try checkNarrative(model, in: folder, project: project, data: example)
         try checkDiscovery()
         try checkActivity()
+        if let model { try checkQwen(model) }
+    }
+
+    private static func checkQwen(_ file: URL) throws {
+        let classifier = try ProjectNarrative.Classifier(file: file) { _, _, _ in }
+        let first = try classifier.classify("Forecast our company budget and reconcile invoices with payroll expenses.")
+        let second = try classifier.classify("Refactor this JavaScript code and debug the failing unit test in my Node.js application.")
+        guard first.tags == ["Finance"], second.tags == ["Engineering"],
+              first.inputTokens > 0, second.outputTokens > 0, !first.invalidOutput, !second.invalidOutput
+        else { throw Failure.activity }
+        print("PASS Qwen classification — two isolated prompts on one local model load.")
     }
 
     private static func checkActivity() throws {
@@ -137,6 +148,13 @@ enum OfflineProjectCheck {
         guard log.calls.last?.state == "Canceled", log.calls.last?.passes == [pass] else { throw Failure.activity }
         log.keepUntilLock = false
         guard log.calls.last?.passes.first?.prompt == "" else { throw Failure.activity }
+        let label = log.start(project: "Test message", classification: true)
+        log.receive(pass, for: label)
+        log.closeBrief()
+        guard log.running, log.calls.last?.passes == [pass] else { throw Failure.activity }
+        log.finish(label, state: "Completed")
+        log.closeBrief()
+        guard log.calls.last?.passes == [pass] else { throw Failure.activity }
         let pending = log.start(project: "Example")
         log.clear()
         log.receive(pass, for: pending)

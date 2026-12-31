@@ -230,6 +230,8 @@ footer { text-align: center; padding: .65rem var(--gutter) 1.35rem; }
 .workspace-tabs { gap: .18rem; margin: .8rem 0 .75rem; border-bottom: 1px solid var(--edge); }
 .workspace-tabs button { padding: .56rem .9rem; border: 1px solid transparent; border-bottom: 0; background: transparent; }
 .workspace-tabs button[aria-pressed="true"] { border-color: var(--edge); background: var(--panel); color: var(--ink); }
+.workspace-tabs #model-activity { margin-left: auto; border-bottom: 2px solid var(--accent); }
+.workspace-tabs #model-activity[data-live]::before { content: "● "; }
 .inference-actions button { margin-top: 0; }
 #project-description {
   display: block;
@@ -265,6 +267,16 @@ footer { text-align: center; padding: .65rem var(--gutter) 1.35rem; }
   gap: .75rem 1.5rem;
 }
 .classification-heading h2, .classification-heading p { margin-bottom: .18rem; }
+.engine-choice { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.engine-choice label { margin: 0; }
+.engine-choice select { width: auto; max-width: 100%; }
+#tagger-help { margin: .55rem 0; }
+#classification-weights { margin: .8rem 0; padding: .75rem; border: 1px solid var(--outline); }
+#classification-weights label { margin: 0; }
+#classification-weights .hint { margin: .4rem 0; }
+#classification-model { flex: 1 1 16rem; }
+#classification-model-state { margin-top: .5rem; font: 700 .84rem/1.4 var(--mono); }
+#classification-actions { margin-top: .7rem; }
 .classification-run { padding: .65rem .75rem; margin: .85rem 0; border: 1px solid var(--outline); background: var(--sky); }
 #inference-progress { margin: 0 0 .35rem; color: var(--ink); font: 700 .85rem/1.4 var(--mono); }
 #classification-progress { appearance: none; display: block; width: 100%; height: .6rem; border: 0; background: var(--paper); }

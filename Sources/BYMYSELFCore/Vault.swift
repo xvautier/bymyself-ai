@@ -11,6 +11,25 @@ public struct VaultContents: Codable, Sendable {
     public var donationHiddenUntil: Date?
     public var localInferenceEnabled: Bool?
     public var recordTags: [String: [String]]?
+    /// Only successful, currently applied Qwen evaluations are marked here.
+    public var recordTagEngines: [String: String]?
+
+    public func needsQwen(_ record: InteractionRecord) -> Bool {
+        recordTagEngines?[record.id] != "qwen" || recordTags?[record.id] == nil
+    }
+
+    public mutating func applyQwen(_ event: LocalInferenceEvent) {
+        guard event.isQwen else { return }
+        if inferenceEvents == nil { inferenceEvents = [] }
+        inferenceEvents?.append(event)
+        guard event.invalidOutput != true else { return }
+        if recordTags == nil { recordTags = [:] }
+        if recordTagEngines == nil { recordTagEngines = [:] }
+        recordTags?[event.recordID] = event.tags
+        recordTagEngines?[event.recordID] = "qwen"
+        localInferenceEnabled = true
+    }
+
     public var projects: [LocalProject]?
     public var recordProjects: [String: [UUID]]?
     public var inferenceEvents: [LocalInferenceEvent]?

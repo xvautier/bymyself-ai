@@ -73,17 +73,26 @@ The default export, `share.bymyself.json`, is a data-only encrypted package. Giv
 
 ## Classification
 
-Open **Classification** and choose **Start classification** to run the built-in classifier on your device. The history shows each result as it arrives, with the source interaction, timestamp, input token count, and up to three topic tags. Records with no confident match appear as **Unclassified**.
+The built-in statistical classifier is available without a model file. **Start classification** checks the selected vault locally and can assign up to three topics. Its history includes unclassified messages. **Reclassify All** appends fresh evaluations. On Mac, newer statistical evaluations include a fingerprint of the input. If the source has changed, its original text can no longer be verified.
 
-Use **Pause**, **Resume**, or **Stop** to control a run. Use **Classify new records** after importing more data. The vault keeps tags and completed evaluations encrypted. Save the encrypted vault to keep changes in the browser edition.
+### Classify with the local language model
 
-### Inspect model activity on macOS
+Choose a trusted, fully downloaded **Qwen2.5 1.5B Instruct Q4_K_M** GGUF file (about 940 MiB). The app loads it on demand, runs inference on the CPU, reuses the weights across the batch and unloads them at the end. A large vault can take a long time. Start with one interaction and review its result before classifying the rest.
 
-Choose **Model Activity** or press **Shift–Command–A**. Switch back with **Back**. You can inspect the current run without closing its project brief. To try it without opening a vault, choose **Explore sample dataset → Model Activity → Classify sample**.
+- **Mac** — Open **Classification → Classify with Qwen…** or **Model Activity → Local LLM**. Choose **Choose local model…**, select the GGUF and use **Try one**. The numbered **Classify** button runs the remaining messages. In the read-only sample, open **Model Activity → Use Qwen**.
+- **Portable, Linux and Windows** — Open **Classification**, switch the classifier to **Local LLM**, choose the file and select **Classify one** or **Classify remaining**. Use **Model Activity** to inspect the live calls. Save the encrypted vault before closing the app.
+- **Newly saved HTML readers** — After unlocking, expand **Classify with local LLM**. Check the selected message or all filtered results. These results are held only for this reader session.
+- **Server** — Download the blank portable app from **Classify offline** and import an authorized JSONL export locally. The server never receives the weights or generated labels. The readable export is sensitive.
 
-- **Classifier** shows each evaluation from the statistical topic tagger, including unclassified results. Select an event to see the tags, counted terms, matching vocabulary and the source text used. The tagger reads at most 12,288 UTF-8 bytes. If a message has changed, a fingerprint check prevents showing it as the original input. Use **Reclassify All** to append fresh evaluations for an older vault. Previously saved tags stay intact if you stop the job before the final save.
-- **Local LLM** shows each generation and its individual model passes. Open **Build Brief → Narrative**, select a supported local model and generate a draft. While it runs, open **Model Activity** to read the exact fitted prompts and raw responses, including token counts, before the app checks the draft. Topic classification uses the built-in tagger even when you have selected a language model.
-- The language model log lives in memory. Closing the brief or unloading clears the prompt and response text by default. To keep it across briefs, enable **Keep text until lock** before closing. Turning it off clears finished text. **Clear** removes completed calls. Locking or changing the source records or project evidence clears the log. The fictional sample uses separate session data.
+Every Qwen call uses one message. The model receives a fitted prefix when a message exceeds the context limit. It chooses one topic from the built-in vocabulary or **Unclassified**. An invalid response leaves prior tags intact. A valid result replaces the current tags for that record. Earlier evaluations remain in encrypted history. The model can make mistakes. Review the result before relying on a topic.
+
+A statistical evaluation does not mark a message as processed by Qwen. **Pause**, **Resume**, and **Stop** are available for longer runs. A stop keeps completed Qwen evaluations and discards unfinished output. Successfully applied Qwen tags count toward progress in subsequent runs. Reclassifying with the statistical engine replaces those tags. Project membership is always a manual choice.
+
+### Model Activity
+
+The Mac shortcut is **Shift–Command–A**. The **Evaluations** pane shows completed classifications. **Local LLM** shows both classification and narrative calls. The browser and desktop renderer have a **Model Activity** button in the workspace and in the Narrative panel. Inspect each actual fitted prompt, live raw response, input and output token counts, and final status. Returning from the inspector leaves inference running.
+
+Prompts and raw responses stay in session memory. Clear the activity log or lock the vault to remove them. Narrative text clears when closing a brief unless you choose to keep it until lock. Labels, engine identifiers and token counts can remain in the encrypted vault. File paths and raw model prompts are never added to the saved history. The sample is separate from your vault.
 
 ### Capture the macOS app
 

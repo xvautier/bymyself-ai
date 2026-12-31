@@ -75,6 +75,7 @@
         <button id="dataset-tab" type="button" aria-pressed="true" aria-controls="dataset-panel">Dataset</button>
         <button id="classification-tab" type="button" aria-pressed="false" aria-controls="classification-panel">Classification</button>
         <button id="projects-tab" type="button" aria-pressed="false" aria-controls="projects-panel">Projects</button>
+        <button id="model-activity" type="button" aria-haspopup="dialog">Model Activity</button>
       </nav>
       <p id="status" role="status"></p>
       <div class="grid" id="dataset-panel">
@@ -231,13 +232,32 @@
             <h2 id="classification-title">Classification</h2>
             <p class="hint" id="inference-state" role="status"></p>
           </div>
-          <div class="inference-actions">
-            <button id="enable-inference" class="primary" type="button">Start classification</button>
-            <button id="tag-new-records" class="primary" type="button" hidden>Classify new records</button>
-            <button id="pause-inference" type="button" hidden>Pause</button>
-            <button id="cancel-inference" type="button" hidden>Stop</button>
-            <button id="disable-inference" type="button" hidden>Turn off</button>
+          <div class="engine-choice">
+            <label for="classification-engine">Classifier</label>
+            <select id="classification-engine">
+              <option value="statistical">Built-in topic tagger</option>
+              <option value="qwen">Local LLM · Qwen2.5 1.5B</option>
+            </select>
           </div>
+        </div>
+        <p class="hint" id="tagger-help">The built-in statistical tagger runs without a language model. Choose Local LLM to classify with Qwen and inspect its prompts.</p>
+        <div id="classification-weights" hidden>
+          <label for="classification-model">Local Qwen2.5 1.5B Instruct Q4_K_M file</label>
+          <p class="hint" id="classification-model-help">Choose a fully downloaded GGUF file (about 940 MiB). Qwen reads one message at a time. Try one first, then classify the rest. See live prompts and responses in Model Activity.</p>
+          <div class="inference-actions">
+            <input id="classification-model" type="file" aria-describedby="classification-model-help">
+            <button id="forget-classification-model" type="button" hidden>Remove file</button>
+          </div>
+          <p id="classification-model-state" role="status"></p>
+        </div>
+        <div class="inference-actions" id="classification-actions">
+          <button id="classify-one" type="button" hidden>Classify one</button>
+          <button id="enable-inference" class="primary" type="button">Start classification</button>
+          <button id="tag-new-records" class="primary" type="button" hidden>Classify new records</button>
+          <button id="reclassify-all" type="button" hidden>Reclassify all</button>
+          <button id="pause-inference" type="button" hidden>Pause</button>
+          <button id="cancel-inference" type="button" hidden>Stop</button>
+          <button id="disable-inference" type="button" hidden>Turn off</button>
         </div>
         <div id="classification-run" class="classification-run" hidden>
           <p id="inference-progress" role="status"></p>
@@ -245,11 +265,12 @@
         </div>
         <div class="classification-ledger-heading">
           <h3>Classification history</h3>
-          <p class="hint">The local model assigns topics as it checks each record.</p>
+          <p class="hint">Each evaluation shows the engine used, the message and the assigned topics.</p>
         </div>
         <dl class="inference-totals">
-          <div><dt>Records checked</dt><dd id="inference-log-count">0</dd></div>
-          <div><dt>Input tokens</dt><dd id="inference-log-tokens">0</dd></div>
+          <div><dt>Evaluations</dt><dd id="inference-log-count">0</dd></div>
+          <div><dt>Tagger terms</dt><dd id="inference-log-tokens">0</dd></div>
+          <div id="llm-totals" hidden><dt>Qwen tokens</dt><dd id="llm-log-tokens"></dd></div>
         </dl>
         <p class="hint" id="inference-log-empty">No records checked yet.</p>
         <ol class="classification-ledger" id="inference-log-entries"></ol>

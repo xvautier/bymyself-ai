@@ -2,6 +2,7 @@
 """Run a self-hosted BYMYSELF context server on loopback."""
 import argparse
 import contextlib
+from functools import cache
 import hashlib
 from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,7 +18,9 @@ from urllib.parse import parse_qs, urlsplit
 import store
 
 MAX_BODY = 512 * 1024
+PORTABLE = "bymyself.ai-portable.html"
 STATIC = {
+    "/" + PORTABLE: (PORTABLE, "application/octet-stream"),
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -28,7 +31,16 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self';
        "connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'")
 
 
+@cache
+def source_classifier():
+    # Only a source checkout needs to build the download on demand.
+    from build import portable_html
+    return portable_html()
+
+
 def asset(filename):
+    if filename == PORTABLE and Path(__file__).is_file():
+        return source_classifier()
     if hasattr(__loader__, "get_data"):
         try:
             return __loader__.get_data(str(Path(__file__).with_name("static") / filename))
@@ -99,13 +111,15 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
 
-    def respond(self, status, body, content_type="application/json; charset=utf-8"):
+    def respond(self, status, body, content_type="application/json; charset=utf-8", *, portable=False):
         if not isinstance(body, bytes):
             body = json.dumps(body, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.common_headers()
         if self.set_cookie:
             self.send_header("Set-Cookie", self.set_cookie)
+        if portable:
+            self.send_header("Content-Disposition", f'attachment; filename="{PORTABLE}"')
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -195,7 +209,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(200, b"ok\n", "text/plain")
             if read and path in STATIC:
                 name, mime = STATIC[path]
-                return self.respond(200, asset(name), mime)
+                return self.respond(200, asset(name), mime, portable=name == PORTABLE)
             if method == "HEAD" or not path.startswith("/api/"):
                 raise store.Problem(404, "Route not found.")
             if self.headers.get("Sec-Fetch-Site") == "cross-site":

@@ -11,6 +11,12 @@ On some Ubuntu 24.04 setups, AppArmor restricts the user namespaces Chromium nee
 
 The Linux ZIP includes Electron and the local classifier. Choose **Explore sample dataset** to try searching fictional conversations. When you create or open your own vault, the app looks for local histories from Codex, Claude Code, Gemini CLI, GitHub Copilot CLI, and Antigravity and suggests available local Documents and Desktop folders. Review the paths under **Dataset**. Select the sources you want and choose **Import selected sources** to read the conversations and supported text files. Use **Check again** to update the list. You can also import individual files from the same panel or repeat the import to bring in new records.
 
+### Optional local language model
+
+Choose **Classification → Local LLM** and select a fully downloaded Qwen2.5 1.5B Instruct Q4_K_M GGUF file. **Classify one** tries the first remaining message. **Classify remaining** processes records that still need a Qwen label, including ones previously checked only with the built-in tagger. **Reclassify all** replaces applied labels on valid responses. Invalid responses preserve existing tags.
+
+Open **Model Activity** to see every fitted prompt and raw reply in real time, including in **Narrative**. Input may be shortened to fit the context. The model is loaded once per batch. Pause, resume or stop at any time. Keep the app open and save the encrypted vault to retain completed tags. New HTML readers can classify selected or filtered messages temporarily after unlock. The prompt log is memory-only and clears on lock.
+
 Choose **Start classification** in **Classification** to tag records on your device. Watch progress and results in **Classification history**, including records with no confident match.
 
 Choose **Build brief** in **Projects** to see grouped **Highlights** and a **Decision timeline**. Choose any numbered **Source** to highlight the original passage. Rebuild after changing project evidence to see which messages were reused. The encrypted vault can retain the local index for the next session.

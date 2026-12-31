@@ -199,3 +199,61 @@
   .brief-paging { gap: .3rem; }
   .brief-paging button { padding: .45rem .42rem; font-size: .83rem; }
 }
+
+/* The activity inspector can sit above an open brief without interrupting generation. */
+#model-activity-dialog {
+  color: var(--ink); background: var(--panel); border: 1px solid var(--edge);
+  padding: 0; width: min(64rem, calc(100% - 1rem)); max-width: none;
+  height: min(42rem, 90vh); height: min(42rem, 90dvh); max-height: 94dvh;
+  margin: auto; overflow: auto; line-height: 1.45;
+}
+#model-activity-dialog::backdrop { background: rgb(12 29 37 / .65); }
+#model-activity-dialog[open] { display: flex; flex-direction: column; }
+#model-activity-dialog :is(h2,h3,h4,p,pre) { margin: 0; }
+#model-activity-dialog .ma-bar, .reader-llm-actions {
+  display: flex; gap: .6rem; align-items: center; flex-wrap: wrap;
+}
+#model-activity-dialog > .ma-bar, #model-activity-dialog .ma-status { padding: .75rem 1rem; }
+#model-activity-dialog .ma-bar h2 { flex: 1; min-width: max-content; font: bold 1.12rem var(--mono); }
+#model-activity-dialog > .ma-bar:last-child { justify-content: space-between; color: var(--muted); font-size: .85rem; }
+#model-activity-dialog label { display: flex; align-items: center; gap: .4rem; margin: 0; }
+#model-activity-dialog input[type=checkbox] { width: 1rem; height: 1rem; min-height: 0; margin: 0; }
+#model-activity-dialog .ma-status { background: var(--paper); font: bold .87rem/1.5 var(--mono); overflow-wrap: anywhere; }
+#model-activity-dialog > select { display: none; }
+#model-activity-dialog .ma-body {
+  display: grid; grid-template-columns: minmax(13rem, 32%) minmax(0, 1fr);
+  flex: 1; min-height: 12rem; border-block: 1px solid var(--edge);
+}
+#model-activity-dialog .ma-side { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--edge); }
+#model-activity-dialog .ma-side .ma-bar { padding: .5rem; justify-content: space-between; }
+#model-activity-dialog .ma-list, #model-activity-dialog .ma-detail { min-height: 0; overflow: auto; flex: 1; overscroll-behavior: contain; }
+#model-activity-dialog .ma-call {
+  width: 100%; text-align: left; display: grid; gap: .3rem; padding: .8rem; box-shadow: none;
+  border: 0; border-bottom: 1px solid var(--line, var(--outline)); color: var(--ink); background: var(--panel); white-space: normal;
+}
+#model-activity-dialog .ma-call strong { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+#model-activity-dialog .ma-call[aria-pressed=true], #model-activity-dialog .ma-call:hover { background: var(--selected, var(--sky)); }
+#model-activity-dialog .ma-detail { padding: 1rem; overflow-wrap: anywhere; }
+#model-activity-dialog .ma-detail > * + * { display: block; margin-top: .65rem; }
+#model-activity-dialog .ma-info { color: var(--muted); font-size: .9rem; }
+#model-activity-dialog h4 { font: bold .85rem var(--mono); border-top: 1px solid var(--edge); padding-top: .9rem; }
+#model-activity-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; font: .89rem/1.55 var(--mono); padding: .8rem; background: var(--paper); }
+#model-activity-dialog .ma-response { background: var(--selected, var(--sky)); }
+#model-activity-dialog.ma-empty .ma-side { display: none; }
+#model-activity-dialog.ma-empty .ma-body { display: flex; align-items: center; }
+#model-activity-dialog.ma-empty .ma-detail { max-width: 34rem; margin: auto; }
+.reader-llm { padding: 1rem; margin-bottom: 1rem; }
+.reader-llm summary { cursor: pointer; font: bold 1rem var(--mono); }
+.reader-llm > * + * { margin-top: .6rem; }
+.reader-llm input { width: 100%; max-width: 32rem; }
+.reader-llm-actions button { white-space: normal; }
+@media (max-width: 660px) {
+  #model-activity-dialog .ma-body { display: flex; }
+  #model-activity-dialog .ma-side { border: 0; }
+  #model-activity-dialog .ma-list { display: none; }
+  #model-activity-dialog > select:not([hidden]) { display: block; width: calc(100% - 1.5rem); margin: .5rem .75rem; }
+  #model-activity-dialog .ma-bar { gap: .4rem; padding: .6rem; }
+  #model-activity-dialog .ma-body { flex-direction: column; }
+  #model-activity-dialog .ma-detail { padding: .8rem; }
+  #model-activity-dialog button { font-size: .78rem; padding-inline: .55rem; }
+}

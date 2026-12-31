@@ -292,6 +292,7 @@ const localInference = (() => {
   return {
     tagsFor: text => evaluate(text).tags, evaluate, projectVectors, projectList, snapshot, conversation, pageSize,
     conversationKey, projectMembership, projectEvidence, withEvidenceDecision,
+    topicLabels: () => settings().classes.map(topic => topic.label),
     instruction: () => settings().instruction,
   };
 })();

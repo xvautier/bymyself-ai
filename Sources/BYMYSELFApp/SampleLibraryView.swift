@@ -12,6 +12,7 @@ struct SampleLibraryView: View {
     @State private var showingActivity = false
     @State private var sampleEvents: [LocalInferenceEvent] = []
     @State private var selectedEvent: UUID?
+    @State private var sampleData = Self.example
 
     var body: some View {
         VStack(spacing: 14) {
@@ -56,18 +57,25 @@ struct SampleLibraryView: View {
             .overlay {
                 if showingActivity {
                     ModelActivityView(log: activity, eventCount: sampleEvents.count, sample: true,
-                                      preferLLM: showingBrief, close: { showingActivity = false }) {
+                                      preferLLM: showingBrief || !activity.calls.isEmpty,
+                                      controls: QwenControls(session: activity.qwen, count: sampleData.records.count,
+                                          pending: sampleData.records.filter { sampleData.needsQwen($0) }.count,
+                                          blocked: activity.running, start: startQwen),
+                                      close: { showingActivity = false }) { showQwen in
                         HStack {
-                            Text("The built-in topic classifier runs on these fictional messages only.")
+                            Text("Only fictional messages are classified here.")
                                 .font(.callout).foregroundStyle(WorkbenchTheme.muted)
                             Spacer()
+                            Button("Use Qwen", action: showQwen).buttonStyle(WorkbenchButtonStyle())
                             Button(sampleEvents.isEmpty ? "Classify sample" : "Run again") {
                                 let tagger = LocalTagger()
                                 sampleEvents.append(contentsOf: Self.example.records.map { tagger.event(for: $0) })
+                                sampleData.inferenceEvents = sampleEvents
+                                sampleData.recordTagEngines = nil
                                 selectedEvent = nil
                             }
                             .buttonStyle(WorkbenchButtonStyle(prominent: true))
-                            .disabled(!LocalTagger.isAvailable)
+                            .disabled(!LocalTagger.isAvailable || activity.qwen.progress != nil)
                         }
                         ClassifierHistory(contents: Self.example, events: sampleEvents, active: false,
                                           selectedEventID: $selectedEvent)
@@ -77,9 +85,18 @@ struct SampleLibraryView: View {
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 20)
+        .onDisappear { activity.reset() }
         .sheet(isPresented: $showingDiscovery) {
             ProjectDiscoveryView(contents: ProjectDiscovery.sample())
         }
+    }
+
+    private func startQwen(_ scope: QwenSession.Scope) {
+        selectedEvent = nil
+        activity.qwen.start(scope, data: sampleData, log: activity) { data, _ in
+            sampleData = data
+            sampleEvents = data.inferenceEvents ?? []
+        } ended: {}
     }
 
     // These examples exist only in the read-only browser; no DatasetModel or storage is attached.

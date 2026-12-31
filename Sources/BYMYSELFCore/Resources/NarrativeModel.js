@@ -192,10 +192,16 @@ const NarrativeModel = (() => {
     return { encode, chat, text };
   }
 
-  // Both CPU backends use the same checked layout, tokenizer, prompts and stop rule.
-  function plan(bytes, size, makePrompt) {
+  // Parse and tokenize the GGUF vocabulary once for an entire job.
+  function setup(bytes, size) {
     const spec = read(bytes, size);
     const codec = tokenizer(spec);
+    return { start: spec.start, tensors: spec.tensors, context, codec,
+      decode: codec.text, decodePrompt: ids => codec.text(ids, true) };
+  }
+
+  function plan(bytes, size, makePrompt) {
+    const { codec, ...layout } = setup(bytes, size);
     const prompts = makePrompt(codec, context - maxOutput);
     guard(prompts.length > 0 && prompts.length <= 3 && prompts.every(ids => ids.length && ids.length <= context - maxOutput));
     function stop(token, previous) {
@@ -205,13 +211,12 @@ const NarrativeModel = (() => {
       if (previous != null && piece === "." && /\d$/.test(codec.text([previous]))) return false;
       return /[.!?。！？]["'”)]?\s*$/.test(piece);
     }
-    return { start: spec.start, tensors: spec.tensors, prompts, context, maxOutput, stop,
-      decode: codec.text, decodePrompt: ids => codec.text(ids, true) };
+    return { ...layout, prompts, maxOutput, stop };
   }
 
   // The browser copies the payload straight into the kernel's linear memory.
   function prepare(spec, size, program) {
-    const { prompts } = spec;
+    const { maxOutput } = spec;
     const module = new WebAssembly.Module(program);
     available(!WebAssembly.Module.imports(module).length);
     const kernel = new WebAssembly.Instance(module).exports;
@@ -225,36 +230,55 @@ const NarrativeModel = (() => {
     }
     const buffer = new Uint8Array(kernel.memory.buffer);
     const ids = new Int32Array(buffer.buffer, kernel.input(), 16);
-    const finished = [], output = [];
-    let position = 0, batch = 0;
-    function tick() {
-      const input = prompts[finished.length];
-      const prefill = position < input.length;
-      if (!batch) {
-        batch = prefill ? Math.min(16, input.length - position) : 1;
-        if (prefill) ids.set(input.slice(position, position + batch));
-        else ids[0] = output[output.length - 1];
-        available(kernel.begin(position, batch) === 1);
+    // The caller can reuse a completed run's fixed chat prefix. A new begin()
+    // discards the old attention cache from position onward, including all user text.
+    function startRun(prompts, activity, position = 0) {
+      const finished = [], output = [];
+      let batch = 0, prompt = null;
+      function emit(isComplete) {
+        const input = prompts[finished.length];
+        activity({ index: finished.length + 1, total: prompts.length, prompt,
+          inputTokens: input.length, response: spec.decode(output), outputTokens: output.length,
+          isComplete, truncated: !!spec.truncated });
       }
-      const remaining = kernel.step();
-      available(remaining >= 0);
-      if (remaining) return null;
-      position += batch;
-      batch = 0;
-      const select = position >= input.length;
-      const next = kernel.finish(select ? 1 : 0);
-      available(next >= 0 && next < 151936);
-      if (select && next < 151643) output.push(next);
-      if (select && (output.length === maxOutput || spec.stop(next, output.at(-2)))) {
-        finished.push(output.slice());
-        if (finished.length === prompts.length) return ["done", finished];
-        output.length = position = 0; // begin(0, ...) resets attention to this section only.
-        return ["reading", 0, prompts[finished.length].length];
-      }
-      return prefill ? ["reading", position, input.length] : ["writing", output.length, maxOutput];
+      return function tick() {
+        const input = prompts[finished.length];
+        if (activity && prompt === null) {
+          prompt = spec.decodePrompt(input);
+          emit(false);
+        }
+        const prefill = position < input.length;
+        if (!batch) {
+          batch = prefill ? Math.min(16, input.length - position) : 1;
+          if (prefill) ids.set(input.slice(position, position + batch));
+          else ids[0] = output[output.length - 1];
+          available(kernel.begin(position, batch) === 1);
+        }
+        const remaining = kernel.step();
+        available(remaining >= 0);
+        if (remaining) return null;
+        position += batch;
+        batch = 0;
+        const select = position >= input.length;
+        const next = kernel.finish(select ? 1 : 0);
+        available(next >= 0 && next < 151936);
+        if (select && next < 151643) {
+          output.push(next);
+          if (activity) emit(false);
+        }
+        if (select && (output.length === maxOutput || spec.stop(next, output.at(-2)))) {
+          if (activity) emit(true);
+          finished.push(output.slice());
+          if (finished.length === prompts.length) return ["done", finished];
+          output.length = position = 0;
+          prompt = null;
+          return ["reading", 0, prompts[finished.length].length];
+        }
+        return prefill ? ["reading", position, input.length] : ["writing", output.length, maxOutput];
+      };
     }
-    return { start: spec.start, base, buffer, tick, clear: () => buffer.fill(0, 0, base) };
+    return { start: spec.start, base, buffer, startRun, clear: () => buffer.fill(0, 0, base) };
   }
 
-  return { headerBytes, formatError, runtimeError, supportsSize, read, tokenizer, plan, prepare };
+  return { headerBytes, formatError, runtimeError, supportsSize, read, tokenizer, setup, plan, prepare };
 })();

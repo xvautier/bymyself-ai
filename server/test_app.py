@@ -2,7 +2,9 @@ import concurrent.futures
 import contextlib
 import http.client
 import json
+import runpy
 from pathlib import Path
+from zipfile import ZipFile
 import stat
 import subprocess
 import sys
@@ -86,6 +88,42 @@ class ServerTest(unittest.TestCase):
         self.api("GET", "contexts", token=self.owner, status=401)
         result = self.api("GET", context, token=rotated)
         self.assertEqual(result["context"]["role"], "owner")
+
+    def test_classifier_is_the_blank_portable_app_and_export_stays_private(self):
+        route = "/bymyself.ai-portable.html"
+        context = self.make_context()
+        note = "Private test note for the context only"
+        self.api("POST", context + "/entries", {"text": note}, token=self.owner, status=201)
+        self.api("GET", context + "/export", status=404)
+        self.assertIn(note.encode(), self.api("GET", context + "/export", token=self.owner))
+        code, html, headers = self.call("GET", route)
+        self.assertEqual(code, 200)
+        self.assertEqual(headers["Content-Type"], "application/octet-stream")
+        self.assertEqual(headers["Content-Disposition"], 'attachment; filename="bymyself.ai-portable.html"')
+        self.assertEqual(headers["Content-Security-Policy"], app.CSP)
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertNotIn("Set-Cookie", headers)
+        self.assertNotIn(note.encode(), html)
+        self.assertNotIn(self.owner.encode(), html)
+        self.assertIn(b'id="model-activity"', html)
+        self.assertIn(b'id="classification-model"', html)
+        self.assertIn(b"const ModelActivity =", html)
+        self.assertIn(b"ProjectNarrative.classifier(", html)
+        self.assertIn(b'href="/bymyself.ai-portable.html" download', self.call("GET", "/")[1])
+        self.assertEqual(self.call("GET", route, token=self.owner)[1], html)
+        head, empty, meta = self.call("HEAD", route)
+        self.assertEqual((head, empty, meta["Content-Length"]), (200, b"", str(len(html))))
+        self.assertEqual(self.call("POST", route, {})[0], 404)
+        self.assertEqual(self.call("GET", route, headers={"Origin": "https://other.example"})[0], 403)
+
+        root = Path(__file__).resolve().parent
+        standalone = runpy.run_path(str(root.parent / "portable/build.py"))["build"]()
+        self.assertEqual(html, standalone.encode("utf-8"))
+        archive = Path(self.tmp.name) / "server.pyz"
+        runpy.run_path(str(root / "build.py"))["build"](archive)
+        with ZipFile(archive) as package:
+            self.assertEqual(package.read("static" + route), html)
+            self.assertFalse(any(name.lower().endswith(".gguf") for name in package.namelist()))
 
     def test_session_lifecycle_and_http_origin(self):
         code, data, headers = self.call("POST", "/api/login", {"token": self.owner})

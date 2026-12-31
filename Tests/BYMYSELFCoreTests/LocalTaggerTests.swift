@@ -129,6 +129,7 @@ private func message(_ text: String, id: String = "message") -> InteractionRecor
                                     inputTokens: 8, tags: ["Engineering"], projectNames: [project.name])
     contents.localInferenceEnabled = true
     contents.recordTags = [taggedID: ["Engineering"], untaggedID: []]
+    contents.recordTagEngines = [taggedID: "qwen"]
     contents.projects = [project]
     contents.recordProjects = [taggedID: [project.id]]
     let verified = LocalTagger().event(for: message("Synthetic history.", id: untaggedID),
@@ -138,7 +139,10 @@ private func message(_ text: String, id: String = "message") -> InteractionRecor
 
     let contentsOnDisk = try String(contentsOf: vault.indexURL, encoding: .utf8)
     #expect(!contentsOnDisk.contains("localInferenceEnabled"))
-    #expect(!contentsOnDisk.contains("recordTags"))
+    // The offline reader references recordTags after unlock. Only the encrypted
+    // envelope can contain serialized user tags or engine assignments.
+    #expect(!contentsOnDisk.contains(#""recordTags":"#))
+    #expect(!contentsOnDisk.contains(#""recordTagEngines":"#))
     #expect(!contentsOnDisk.contains(taggedID))
     #expect(!contentsOnDisk.contains(untaggedID))
     #expect(!contentsOnDisk.contains(project.name))
@@ -156,7 +160,33 @@ private func message(_ text: String, id: String = "message") -> InteractionRecor
     #expect(restored.localInferenceEnabled == true)
     #expect(restored.recordTags?[taggedID] == ["Engineering"])
     #expect(restored.recordTags?[untaggedID] == [])
+    #expect(restored.recordTagEngines == [taggedID: "qwen"])
     #expect(restored.projects == [project])
     #expect(restored.recordProjects?[taggedID] == [project.id])
     #expect(restored.inferenceEvents == [event, verified])
+}
+
+@Test func qwenHistoryIsDistinctFromStatisticalTagsAndRejectsMalformedResponses() throws {
+    let record = message("Check the quarterly budget.")
+    var data = VaultContents(records: [record], recordTags: [record.id: ["Planning"]])
+    #expect(data.needsQwen(record))
+    func event(tags: [String], invalid: Bool) -> LocalInferenceEvent {
+        LocalInferenceEvent(recordID: record.id, timestamp: Date(timeIntervalSince1970: 900),
+                            inputTokens: 121, tags: tags, projectNames: [], engine: "qwen",
+                            outputTokens: 2, truncated: false, invalidOutput: invalid)
+    }
+    data.applyQwen(event(tags: [], invalid: true))
+    #expect(data.recordTags?[record.id] == ["Planning"])
+    #expect(data.needsQwen(record))
+    data.applyQwen(event(tags: ["Finance"], invalid: false))
+    #expect(data.recordTags?[record.id] == ["Finance"])
+    #expect(!data.needsQwen(record))
+    let reopened = try JSONDecoder().decode(VaultContents.self, from: JSONEncoder().encode(data))
+    #expect(!reopened.needsQwen(record))
+    #expect(reopened.inferenceEvents == data.inferenceEvents)
+    #expect(reopened.inferenceEvents?.last?.outputTokens == 2)
+    #expect(reopened.inferenceEvents?.first?.invalidOutput == true)
+    data.applyQwen(event(tags: [], invalid: false))
+    #expect(data.recordTags?[record.id] == [])
+    #expect(!data.needsQwen(record))
 }

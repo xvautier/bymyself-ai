@@ -228,6 +228,8 @@ RELEASE_081_PUBLIC_SOURCE = PRE_081_PUBLIC_SOURCE | {
 }
 PUBLIC_SOURCE = RELEASE_081_PUBLIC_SOURCE | {
     "Sources/BYMYSELFApp/ModelActivity.swift",
+    "Sources/BYMYSELFApp/QwenSession.swift",
+    "Sources/BYMYSELFCore/Resources/ModelActivity.js",
     "scripts/release-evidence",
     "scripts/test_release_evidence.py",
 }

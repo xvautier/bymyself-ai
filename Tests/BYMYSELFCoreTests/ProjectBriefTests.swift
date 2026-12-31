@@ -227,6 +227,12 @@ private func gardenNarrativeFixture() throws -> (LocalProject, VaultContents, Pr
             Issue.record("Unusable weights should never show a model prompt.")
         }) { _, _, _ in }
     }
+    #expect(throws: ProjectNarrative.Failure.format) {
+        try ProjectNarrative.Classifier(file: file) { _, _, _ in }
+    }
+    #expect(throws: ProjectNarrative.Failure.file) {
+        try ProjectNarrative.Classifier(file: link) { _, _, _ in }
+    }
     // Following the link would reach the same invalid weights and yield .format instead.
     #expect(throws: ProjectNarrative.Failure.file) {
         try ProjectNarrative.generate(file: link, brief: brief) { _, _, _ in }
@@ -245,6 +251,11 @@ private func gardenNarrativeFixture() throws -> (LocalProject, VaultContents, Pr
         return try ProjectNarrative.generate(file: missing, brief: populated) { _, _, _ in }
     }
     await #expect(throws: CancellationError.self) { try await task.value }
+    let classifier = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        _ = try ProjectNarrative.Classifier(file: missing) { _, _, _ in }
+    }
+    await #expect(throws: CancellationError.self) { try await classifier.value }
 }
 
 // Only run inference when the operator explicitly supplies a local model file.
@@ -315,4 +326,48 @@ func offlineNarrativeLinksEveryDraftParagraphToTheOriginalPassages() throws {
         let encodedText = String(decoding: try encoder.encode(paragraph.text), as: UTF8.self)
         #expect(!serialized.contains(encodedText))
     }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["BYMYSELF_TEST_NARRATIVE_MODEL"]?.isEmpty == false))
+func offlineQwenClassifierReusesWeightsAndIsolatesMessages() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["BYMYSELF_TEST_NARRATIVE_MODEL"])
+    let loads = OSAllocatedUnfairLock(initialState: 0)
+    let classifier = try ProjectNarrative.Classifier(file: URL(fileURLWithPath: path)) { stage, read, total in
+        if stage == "loading" && read == total { loads.withLock { $0 += 1 } }
+    }
+    let short = "Forecast our company budget and reconcile invoices with payroll expenses."
+    let long = "Refactor this JavaScript code and debug the failing unit test in my Node.js application."
+    let trace = OSAllocatedUnfairLock(initialState: [ProjectNarrative.Activity]())
+    func classify(_ text: String) throws -> (ProjectNarrative.Classification, ProjectNarrative.Activity) {
+        trace.withLock { $0.removeAll() }
+        let result = try classifier.classify(text) { event in trace.withLock { $0.append(event) } }
+        let events = trace.withLock { $0 }
+        let end = try #require(events.last)
+        #expect(end.isComplete)
+        #expect(!end.response.isEmpty)
+        #expect(end.inputTokens == result.inputTokens)
+        #expect(end.outputTokens == result.outputTokens)
+        #expect(events.first?.response == "")
+        #expect(events.dropLast().map(\.outputTokens) == Array(0...result.outputTokens))
+        #expect(events.allSatisfy { $0.index == 1 && $0.total == 1 && $0.prompt == end.prompt })
+        #expect(end.prompt.contains(text))
+        #expect(end.prompt.contains("<|im_start|>user"))
+        #expect(end.prompt.contains("<|im_start|>assistant"))
+        #expect(!end.prompt.contains(path))
+        #expect(!result.truncated)
+        #expect(!result.invalidOutput)
+        #expect(result.tags.allSatisfy(LocalTagger.availableTags.contains))
+        return (result, end)
+    }
+    let (cold, first) = try classify(short)
+    let (different, second) = try classify(long)
+    let (warm, third) = try classify(short)
+    #expect(cold.tags.contains("Finance"))
+    #expect(different.tags.contains("Engineering"))
+    #expect(second.inputTokens > first.inputTokens)
+    #expect(!second.prompt.contains("payroll expenses"))
+    #expect(!third.prompt.contains("Node.js application"))
+    #expect(first == third)
+    #expect(cold == warm)
+    #expect(loads.withLock { $0 } == 1)
 }

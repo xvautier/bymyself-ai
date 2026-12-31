@@ -10,6 +10,7 @@ import socket
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 import time
 
 
@@ -69,6 +70,11 @@ def verify(archive, folder):
         for route in ("/", "/styles.css", "/app.js", "/icon.png"):
             if not request("GET", route):
                 raise RuntimeError("Missing packaged console resource " + route)
+        classifier = "/bymyself.ai-portable.html"
+        with ZipFile(archive) as package:
+            blank = package.read("static" + classifier)
+        if request("GET", classifier) != blank or b'id="classification-model"' not in blank or b'id="model-activity"' not in blank:
+            raise RuntimeError("The packaged offline classifier is missing or differs from its archive.")
         owner = (data / "owner-token").read_text().strip()
         context = request("POST", "/api/contexts", {"name": "Fixture", "level": "family"}, owner, 201)["context"]
         route = "/api/contexts/" + context["id"]
@@ -91,6 +97,9 @@ def verify(archive, folder):
         if ("From Fixture updates\nLocal test\n" not in record["content"]
                 or not record["content"].endswith("\n\nLibrary opens at nine.") or record["origin"] != "Local test"):
             raise RuntimeError("Unexpected contents or provenance in the JSON Lines export.")
+        request("GET", route + "/export", expected=404)
+        if request("GET", classifier, token=user["token"]) != blank or owner.encode() in blank:
+            raise RuntimeError("The offline classifier download must remain independent of context and credentials.")
         request("POST", route + "/entries", {"text": "Read-only test"}, user["token"], 403)
         request("PATCH", route + "/level", {"level": "open"}, owner)
         request("GET", route, expected=404)
@@ -108,7 +117,7 @@ def verify(archive, folder):
         stop(process)
     return {"version": version, "artifactSHA256": hashlib.sha256(archive.read_bytes()).hexdigest(),
             "system": platform.system(), "architecture": platform.machine(), "python": platform.python_version(),
-            "verified": ["console assets", "private context", "named reader", "source registration",
+            "verified": ["console assets", "blank offline classifier", "private context", "named reader", "source registration",
                          "JSONL ingestion and retry", "export provenance", "read-only permissions",
                          "explicit publication", "withdrawal", "restart persistence"]}
 

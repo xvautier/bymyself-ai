@@ -28,10 +28,17 @@ public struct LocalInferenceEvent: Codable, Equatable, Identifiable, Sendable {
     public let projectNames: [String]
     /// Covers only the consumed bytes. Older events have no input check.
     public let inputFingerprint: String?
+    // Legacy evaluations have no engine. A model prompt is never part of the saved event.
+    public let engine: String?
+    public let outputTokens: Int?
+    public let truncated: Bool?
+    public let invalidOutput: Bool?
+    public var isQwen: Bool { engine == "qwen" }
 
     public init(
         id: UUID = UUID(), recordID: String, timestamp: Date = Date(),
-        inputTokens: Int, tags: [String], projectNames: [String], inputFingerprint: String? = nil
+        inputTokens: Int, tags: [String], projectNames: [String], inputFingerprint: String? = nil,
+        engine: String? = nil, outputTokens: Int? = nil, truncated: Bool? = nil, invalidOutput: Bool? = nil
     ) {
         self.id = id
         self.recordID = recordID
@@ -40,6 +47,10 @@ public struct LocalInferenceEvent: Codable, Equatable, Identifiable, Sendable {
         self.tags = tags
         self.projectNames = projectNames
         self.inputFingerprint = inputFingerprint
+        self.engine = engine
+        self.outputTokens = outputTokens
+        self.truncated = truncated
+        self.invalidOutput = invalidOutput
     }
 }
 
@@ -106,7 +117,7 @@ public struct LocalTagger: Sendable {
     /// Check the original input before displaying it. The term list uses today's vocabulary.
     /// Never rerun classification to infer the historical result.
     public static func review(_ event: LocalInferenceEvent, in record: InteractionRecord) -> InputReview? {
-        guard let model, record.id == event.recordID, let fingerprint = event.inputFingerprint,
+        guard !event.isQwen, let model, record.id == event.recordID, let fingerprint = event.inputFingerprint,
               model.fingerprint(record.text) == fingerprint else { return nil }
         let terms = model.tokenize(record.text).counts.keys.filter { word in
             guard let entry = model.terms[word] else { return false }

@@ -46,7 +46,17 @@
             <span id="context-role"></span>
             <button type="button" id="copy-link" class="text-button">Copy link</button>
             <a id="export" class="text-button" download>Export readable JSONL</a>
+            <a class="text-button" href="/bymyself.ai-portable.html" download aria-describedby="offline-guide">Classify offline ↓</a>
           </div>
+          <p id="offline-guide" class="hint">The offline app starts empty. Export your JSONL separately and keep it private.</p>
+          <details class="hint">
+            <summary>How to classify this context on your device</summary>
+            <ol>
+              <li>Open the downloaded HTML file locally and create a vault. Import the JSONL using <strong>Generic text or conversation JSON</strong>.</li>
+              <li>Under <strong>Classification</strong>, choose <strong>Local LLM</strong> and select your local Qwen2.5 1.5B Instruct Q4_K_M GGUF file.</li>
+              <li>Choose <strong>Classify one</strong> and open <strong>Model Activity</strong> to see the prompt and response. The model and results stay on your device.</li>
+            </ol>
+          </details>
         </header>
         <nav id="section-nav" class="view-nav" aria-label="Context sections">
           <button type="button" data-view="entries" aria-pressed="true">Entries</button>

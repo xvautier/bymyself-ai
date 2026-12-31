@@ -30,6 +30,17 @@ The owner can delete a context by confirming its exact name in **Sharing**. This
 
 The server records receipt times, source identity and the external event ID. Source descriptions and origins are supplied by the operator. A valid token identifies the registered producer. Check its authority and the contents before sharing publicly. Rotating or revoking one source credential affects that source’s ability to add new entries. A person and a source have separate credentials and permissions.
 
+## Classify exported entries offline
+
+In a build with **Classify offline**, open a context you can read. Choose **Export readable JSONL** and **Classify offline**. These are separate downloads. The export contains the context in plaintext. Keep it in a private local folder outside cloud sync. The HTML is a blank portable vault with the local CPU inference engine. It contains no context records, credentials or model weights.
+
+1. Have a trusted local Qwen2.5 1.5B Instruct Q4_K_M GGUF file ready. You can disconnect and close the server console now.
+2. Open `bymyself.ai-portable.html` from disk in a trusted browser with local Web Crypto and WebAssembly SIMD support. Create a vault, choose **Generic text or conversation JSON**, select the JSONL file and choose **Import files**.
+3. Go to **Classification → Local LLM**, choose the GGUF file, then choose **Classify one**. Open **Model Activity** to inspect the prompt and raw response. Review the tags before classifying the remaining records.
+4. Save the encrypted vault locally to keep the results. The original JSONL is still readable. The portable app does not send model files, prompts, responses or tags back to the server.
+
+This workflow analyzes the exported snapshot. Exporting still requires permission to read the context. The server's existing data storage, connectors and network access are independent of the local analysis.
+
 ## Remote access on a server you administer
 
 The app always binds to IPv4 loopback. Local file and feed connectors can use that listener immediately. For remote people or webhook producers, supply a public HTTPS origin and run a TLS reverse proxy on the same host. The website distributes the app. Your instance, accounts and data remain on your host.

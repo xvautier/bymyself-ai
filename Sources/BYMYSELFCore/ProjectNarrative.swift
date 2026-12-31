@@ -3,7 +3,7 @@ import Darwin
 import Foundation
 import JavaScriptCore
 
-/// A one-shot inference session. The selected weights and the draft never enter VaultContents.
+/// Local CPU inference. Loaded weights, prompts and responses never enter VaultContents.
 public enum ProjectNarrative {
     public struct Paragraph: Sendable {
         public let text: String
@@ -54,12 +54,137 @@ public enum ProjectNarrative {
     ) throws -> [Paragraph] {
         try Task.checkCancellation()
         guard !brief.timeline.isEmpty || !brief.highlights.isEmpty else { throw Failure.noEvidence }
+        var citations: [ProjectBrief.Citation] = []
+        func groups(_ values: [ProjectBrief.Group]) -> [[String: Any]] {
+            values.compactMap { group in
+                guard let first = group.sources.first else { return nil }
+                let start = citations.count
+                citations.append(contentsOf: group.sources)
+                var row: [String: Any] = [
+                    "quote": first.quote, "role": first.role,
+                    "kind": group.decision.isEmpty ? first.kind : group.decision,
+                    "refs": Array(start..<citations.count)
+                ]
+                if let date = first.timestamp { row["timestamp"] = date.timeIntervalSince1970 * 1000 }
+                return row
+            }
+        }
+        let input = ["timeline": groups(brief.timeline), "highlights": groups(brief.highlights)]
+        return try autoreleasepool {
+            let runtime = try load(file: file, method: "plan", input: input, progress: progress)
+            let plan = runtime.plan
+            guard let prompts = plan.forProperty("prompts")?.toArray() as? [[Int]], !prompts.isEmpty
+            else { throw Failure.runtime }
+            var output: [[Int]] = []
+            for (index, prompt) in prompts.enumerated() {
+                output.append(try infer(runtime, prompt: prompt, index: index + 1, total: prompts.count,
+                                        activity: activity, progress: progress))
+            }
+
+            try Task.checkCancellation()
+            guard let paragraphs = plan.invokeMethod("complete", withArguments: [output])?.toArray() as? [[String: Any]],
+                  !paragraphs.isEmpty, runtime.context.exception == nil else { throw classify(runtime.context) }
+            return try paragraphs.map { row in
+                guard let text = row["text"] as? String, !text.isEmpty,
+                      let refs = row["refs"] as? [Int], !refs.isEmpty, refs.allSatisfy(citations.indices.contains)
+                else { throw Failure.uncited }
+                return Paragraph(text: text, sources: refs.map { citations[$0] })
+            }
+        }
+    }
+
+    public struct Classification: Sendable, Equatable {
+        public let tags: [String]
+        public let inputTokens: Int
+        public let outputTokens: Int
+        public let truncated: Bool
+        public let invalidOutput: Bool
+    }
+
+    /// Own one classifier per run, isolated to a serial worker. No file access after initialization.
+    public final class Classifier {
+        private let runtime: Runtime
+        private let labels: Set<String>
+        private var prefix: [Int] = []
+
+        public init(file: URL, progress: @Sendable (String, Int, Int) -> Void) throws {
+            try Task.checkCancellation()
+            let vocabulary = LocalTagger.availableTags
+            guard !vocabulary.isEmpty else { throw Failure.runtime }
+            labels = Set(vocabulary)
+            runtime = try load(file: file, method: "classificationPlan", input: vocabulary, progress: progress)
+        }
+
+        public func classify(
+            _ text: String, activity: (@Sendable (Activity) -> Void)? = nil
+        ) throws -> Classification {
+            try Task.checkCancellation()
+            return try autoreleasepool {
+                let plan = runtime.plan
+                guard let prompt = plan.invokeMethod("prompt", withArguments: [text])?.toArray() as? [Int],
+                      let truncated = plan.forProperty("truncated"), truncated.isBoolean,
+                      runtime.context.exception == nil else { throw Failure.runtime }
+
+                // Only the identical system instruction and role wrapper can be reused. begin(pos)
+                // discards all KV rows from pos onward. A failed or interrupted pass invalidates reuse.
+                let count = Int(plan.forProperty("prefixCount")?.toInt32() ?? 0)
+                let reuse = count > 0 && count < prompt.count && prefix.count == count && prompt.starts(with: prefix)
+                prefix = []
+                let ids = try infer(runtime, prompt: prompt, start: reuse ? count : 0, index: 1, total: 1,
+                                    activity: activity, progress: { _, _, _ in })
+                try Task.checkCancellation()
+                guard let result = plan.invokeMethod("complete", withArguments: [ids]),
+                      let tags = result.forProperty("tags")?.toArray() as? [String],
+                      let valid = result.forProperty("valid"), valid.isBoolean,
+                      runtime.context.exception == nil else { throw Failure.runtime }
+                if count > 0, count < prompt.count { prefix = Array(prompt.prefix(count)) }
+                let accepted = valid.toBool() && tags.count <= 3 && Set(tags).count == tags.count &&
+                    tags.allSatisfy(labels.contains)
+                return Classification(tags: accepted ? tags : [], inputTokens: prompt.count, outputTokens: ids.count,
+                                      truncated: truncated.toBool(), invalidOutput: !accepted)
+            }
+        }
+    }
+
+    /// The kernel borrows an aligned, private copy of the GGUF tensor payload. Release it last,
+    /// including when inspection, loading or tensor registration fails partway through.
+    private final class Runtime {
+        let context: JSContext
+        let plan: JSValue
+        let capacity: Int
+        let limit: Int
+        let payload: UnsafeMutableRawPointer
+        let kernel: OpaquePointer
+
+        init(context: JSContext, plan: JSValue, capacity: Int32, limit: Int32, length: Int) throws {
+            guard let bytes = malloc(length) else { throw Failure.runtime }
+            guard let handle = bm_narrative_create(bytes, length, 151936, capacity) else {
+                free(bytes)
+                throw Failure.runtime
+            }
+            self.context = context
+            self.plan = plan
+            self.capacity = Int(capacity)
+            self.limit = Int(limit)
+            self.payload = bytes
+            self.kernel = handle
+        }
+
+        deinit {
+            bm_narrative_destroy(kernel)
+            free(payload)
+        }
+    }
+
+    private static func load(
+        file: URL, method: String, input: Any, progress: @Sendable (String, Int, Int) -> Void
+    ) throws -> Runtime {
         guard file.isFileURL, file.host == nil || file.host == "" || file.host == "localhost" else { throw Failure.file }
         let scoped = file.startAccessingSecurityScopedResource()
         defer { if scoped { file.stopAccessingSecurityScopedResource() } }
         do {
             return try LocalScanner.withoutCloudDownloads {
-                try autoreleasepool { try run(file: file, brief: brief, activity: activity, progress: progress) }
+                try autoreleasepool { try readModel(file: file, method: method, input: input, progress: progress) }
             }
         } catch is CancellationError {
             throw CancellationError()
@@ -70,11 +195,9 @@ public enum ProjectNarrative {
         }
     }
 
-    private static func run(
-        file: URL, brief: ProjectBrief.Result,
-        activity: (@Sendable (Activity) -> Void)?,
-        progress: @Sendable (String, Int, Int) -> Void
-    ) throws -> [Paragraph] {
+    private static func readModel(
+        file: URL, method: String, input: Any, progress: @Sendable (String, Int, Int) -> Void
+    ) throws -> Runtime {
         guard !LocalScanner.isCloudStorage(file.standardizedFileURL) else { throw Failure.file }
         let fd = open(file.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { throw Failure.file }
@@ -99,22 +222,6 @@ public enum ProjectNarrative {
               let api = context.evaluateScript(model + "\n" + driver + "\nProjectNarrative"),
               context.exception == nil else { throw Failure.runtime }
 
-        var citations: [ProjectBrief.Citation] = []
-        func groups(_ values: [ProjectBrief.Group]) -> [[String: Any]] {
-            values.compactMap { group in
-                guard let first = group.sources.first else { return nil }
-                let start = citations.count
-                citations.append(contentsOf: group.sources)
-                var row: [String: Any] = [
-                    "quote": first.quote, "role": first.role,
-                    "kind": group.decision.isEmpty ? first.kind : group.decision,
-                    "refs": Array(start..<citations.count)
-                ]
-                if let date = first.timestamp { row["timestamp"] = date.timeIntervalSince1970 * 1000 }
-                return row
-            }
-        }
-        let input = ["timeline": groups(brief.timeline), "highlights": groups(brief.highlights)]
         let headerSize = 12 * 1024 * 1024
         guard let header = context.evaluateScript("new Uint8Array(NarrativeModel.headerBytes)") else {
             throw Failure.runtime
@@ -123,95 +230,94 @@ public enum ProjectNarrative {
             try readFile(fd, from: 0, length: headerSize, into: destination)
         }
         try Task.checkCancellation()
-        guard let plan = api.invokeMethod("plan", withArguments: [header, size, input]),
+        guard let plan = api.invokeMethod(method, withArguments: [header, size, input]),
               context.exception == nil, !plan.isUndefined else { throw classify(context) }
         guard let start = plan.forProperty("start")?.toInt32(), start > 0, start <= headerSize,
               let tensors = plan.forProperty("tensors")?.toArray() as? [[String: Int]],
-              let prompts = plan.forProperty("prompts")?.toArray() as? [[Int]],
               let capacity = plan.forProperty("context")?.toInt32(),
-              let limit = plan.forProperty("maxOutput")?.toInt32()
+              let limit = plan.forProperty("maxOutput")?.toInt32(), limit > 0, limit < capacity
         else { throw Failure.format }
 
         // A private copy stays valid if another process truncates the original file.
         let length = size - Int(start)
-        guard let payload = malloc(length) else { throw Failure.runtime }
-        defer { free(payload) }
+        let runtime = try Runtime(context: context, plan: plan, capacity: capacity, limit: limit, length: length)
         var cursor = 0
         while cursor < length {
             try Task.checkCancellation()
             let count = min(8 * 1024 * 1024, length - cursor)
-            try readFile(fd, from: Int(start) + cursor, length: count, into: payload + cursor)
+            try readFile(fd, from: Int(start) + cursor, length: count, into: runtime.payload + cursor)
             cursor += count
             progress("loading", Int(start) + cursor, size)
         }
         var after = stat()
         guard fstat(fd, &after) == 0, after.st_size == info.st_size, after.st_mtimespec.tv_sec == info.st_mtimespec.tv_sec,
               after.st_mtimespec.tv_nsec == info.st_mtimespec.tv_nsec else { throw Failure.file }
-        guard let kernel = bm_narrative_create(payload, length, 151936, capacity) else { throw Failure.runtime }
-        defer { bm_narrative_destroy(kernel) }
+        try Task.checkCancellation()
         for tensor in tensors {
             guard let layer = tensor["block"], let slot = tensor["slot"], let type = tensor["type"],
                   let offset = tensor["offset"], offset >= 0, offset < length,
-                  bm_narrative_tensor(kernel, Int32(layer), Int32(slot), UInt32(offset), Int32(type)) == 1
+                  bm_narrative_tensor(runtime.kernel, Int32(layer), Int32(slot), UInt32(offset), Int32(type)) == 1
             else { throw Failure.format }
         }
 
-        var output: [[Int]] = []
-        for (index, prompt) in prompts.enumerated() {
-            try Task.checkCancellation()
-            var position = 0
-            var ids: [Int] = []
-            // Inspect the IDs actually passed to the kernel, after evidence selection and truncation.
-            let inputText = activity == nil ? "" : try decode(prompt, using: "decodePrompt", plan: plan)
-            func emit(complete: Bool) throws {
-                guard let activity else { return }
-                let response = try decode(ids, using: "decode", plan: plan)
-                activity(Activity(index: index + 1, total: prompts.count, prompt: inputText,
-                                  inputTokens: prompt.count, response: response,
-                                  outputTokens: ids.count, isComplete: complete))
-            }
-            try emit(complete: false)
-            while ids.count < limit {
-                try Task.checkCancellation()
-                let reading = position < prompt.count
-                let batch = reading ? prompt[position..<min(position + 16, prompt.count)].map { Int32($0) }
-                    : [Int32(ids[ids.count - 1])]
-                guard bm_narrative_begin(kernel, Int32(position), Int32(batch.count), batch) == 1
-                else { throw Failure.runtime }
-                while true {
-                    try Task.checkCancellation()
-                    let remaining = bm_narrative_step(kernel)
-                    guard remaining >= 0 else { throw Failure.runtime }
-                    if remaining == 0 { break }
-                }
-                position += batch.count
-                let select = position >= prompt.count
-                let next = bm_narrative_finish(kernel, select ? 1 : 0)
-                guard next >= 0 else { throw Failure.runtime }
-                if reading { progress("reading", position, prompt.count) }
-                if !select { continue }
-                if next >= 151643 { break }
-                ids.append(Int(next))
-                try emit(complete: false)
-                progress("writing", ids.count, Int(limit))
-                let suffix = ids.count > 1 ? [Int(next), ids[ids.count - 2]] : [Int(next)]
-                guard let stop = plan.invokeMethod("stop", withArguments: suffix), context.exception == nil
-                else { throw Failure.runtime }
-                if stop.toBool() { break }
-            }
-            try emit(complete: true)
-            output.append(ids)
-        }
+        return runtime
+    }
 
+    private static func infer(
+        _ runtime: Runtime, prompt: [Int], start: Int = 0, index: Int, total: Int,
+        activity: (@Sendable (Activity) -> Void)?, progress: @Sendable (String, Int, Int) -> Void
+    ) throws -> [Int] {
+        // The C handle borrows the tensor allocation until the final kernel call.
+        defer { withExtendedLifetime(runtime) {} }
+        let kernel = runtime.kernel
+        let plan = runtime.plan
+        let limit = runtime.limit
+        guard !prompt.isEmpty, prompt.count + limit <= runtime.capacity,
+              prompt.allSatisfy({ (0..<151936).contains($0) }) else { throw Failure.runtime }
         try Task.checkCancellation()
-        guard let paragraphs = plan.invokeMethod("complete", withArguments: [output])?.toArray() as? [[String: Any]],
-              !paragraphs.isEmpty, context.exception == nil else { throw classify(context) }
-        return try paragraphs.map { row in
-            guard let text = row["text"] as? String, !text.isEmpty,
-                  let refs = row["refs"] as? [Int], !refs.isEmpty, refs.allSatisfy(citations.indices.contains)
-            else { throw Failure.uncited }
-            return Paragraph(text: text, sources: refs.map { citations[$0] })
+        var position = start
+        var ids: [Int] = []
+        // Inspect the IDs actually passed to the kernel, after evidence selection and truncation.
+        let inputText = activity == nil ? "" : try decode(prompt, using: "decodePrompt", plan: plan)
+        func emit(complete: Bool) throws {
+            guard let activity else { return }
+            let response = try decode(ids, using: "decode", plan: plan)
+            activity(Activity(index: index, total: total, prompt: inputText,
+                              inputTokens: prompt.count, response: response,
+                              outputTokens: ids.count, isComplete: complete))
         }
+        try emit(complete: false)
+        while ids.count < limit {
+            try Task.checkCancellation()
+            let reading = position < prompt.count
+            let batch = reading ? prompt[position..<min(position + 16, prompt.count)].map { Int32($0) }
+                : [Int32(ids[ids.count - 1])]
+            guard bm_narrative_begin(kernel, Int32(position), Int32(batch.count), batch) == 1
+            else { throw Failure.runtime }
+            while true {
+                try Task.checkCancellation()
+                let remaining = bm_narrative_step(kernel)
+                guard remaining >= 0 else { throw Failure.runtime }
+                if remaining == 0 { break }
+            }
+            position += batch.count
+            let select = position >= prompt.count
+            let next = bm_narrative_finish(kernel, select ? 1 : 0)
+            guard next >= 0 else { throw Failure.runtime }
+            if reading { progress("reading", position, prompt.count) }
+            if !select { continue }
+            if next >= 151643 { break }
+            ids.append(Int(next))
+            try emit(complete: false)
+            progress("writing", ids.count, Int(limit))
+            let suffix = ids.count > 1 ? [Int(next), ids[ids.count - 2]] : [Int(next)]
+            guard let stop = plan.invokeMethod("stop", withArguments: suffix), runtime.context.exception == nil
+            else { throw Failure.runtime }
+            if stop.toBool() { break }
+        }
+        try Task.checkCancellation()
+        try emit(complete: true)
+        return ids
     }
 
     private static func decode(_ ids: [Int], using method: String, plan: JSValue) throws -> String {

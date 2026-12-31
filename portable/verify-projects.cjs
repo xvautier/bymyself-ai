@@ -142,6 +142,11 @@ async function verifyNarrative(page, sources) {
     assert.equal(await page.textContent("#brief-dialog mark"), expected);
     await page.click(".brief-back");
   }
+  await page.click(".brief-activity");
+  const inspector = page.locator("#model-activity-dialog");
+  assert.match(await inspector.locator(".ma-info").textContent(), /Completed/);
+  assert.match(await inspector.locator(".ma-prompt").first().textContent(), /<\|im_start\|>system/);
+  await inspector.locator(".ma-close").click();
   await page.click(".brief-unload");
   assert.equal(await page.textContent(".brief-output"), "");
 }
@@ -180,6 +185,38 @@ async function lock(page) {
   assert.ok(await page.isHidden("#lock"));
 }
 
+async function inspectClassification(page, reader) {
+  if (!model) return;
+  await page.click("#model-activity");
+  const dialog = page.locator("#model-activity-dialog");
+  await dialog.getByText("No Qwen calls yet", {exact:true}).waitFor();
+  await dialog.locator(".ma-setup").click();
+  const picker = reader ? "#reader-model" : "#classification-model";
+  if (!reader) {
+    assert.equal(await page.inputValue("#classification-engine"), "qwen");
+  }
+  await page.setInputFiles(picker, model);
+  await page.click(reader ? "#reader-one" : "#classify-one");
+  await page.click("#model-activity");
+  await dialog.locator(".ma-prompt").waitFor({timeout:90000});
+  const prompt = await dialog.locator(".ma-prompt").textContent();
+  assert.match(prompt, /<\|im_start\|>system[\s\S]*Message: [\s\S]*<\|im_start\|>assistant/);
+  assert.ok(!prompt.includes("Community beds"));
+  await dialog.locator(".ma-info").filter({hasText:/Completed|Failed|Rejected/}).waitFor({timeout:90000});
+  assert.match(await dialog.locator(".ma-info").textContent(), /Completed/);
+  assert.match(await dialog.locator(".ma-response").textContent(), /\p{L}/u);
+  assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
+  await dialog.locator(".ma-close").click();
+  if (!reader) {
+    await page.locator("#inference-log-entries li").filter({hasText:/Qwen/}).first().waitFor();
+    assert.match(await page.textContent("#inference-state"), /8 of 9 messages remaining/);
+    await page.click("#projects-tab");
+  } else {
+    assert.match(await page.textContent("#message-meta"), /Qwen \(session\)/);
+  }
+  console.log("PASS", reader ? "saved HTML reader" : "workspace", "local Qwen prompt and response");
+}
+
 async function verify(browser, filename, edition, folder) {
   const context = await browser.newContext({ offline: true, acceptDownloads: true, locale: "en-US" });
   const errors = [];
@@ -197,6 +234,7 @@ async function verify(browser, filename, edition, folder) {
     await page.goto(pathToFileURL(path.resolve(filename)).href);
     assert.equal(await page.title(), edition === "portable" ? "bymyself.ai portable" : "bymyself.ai");
     await prepare(page, password);
+    await inspectClassification(page, false);
     await verifyBrief(page, false);
     const download = page.waitForEvent("download");
     await page.click("#save");
@@ -214,9 +252,11 @@ async function verify(browser, filename, edition, folder) {
     await page.locator("#unlock-status").filter({ hasText: /incorrect/ }).waitFor();
     await page.fill("#passphrase", password);
     await page.click("#unlock-button");
+    await inspectClassification(page, true);
     await verifyBrief(page, true);
     await verifyDiscovery(page);
     await lock(page);
+    assert.equal(await page.locator("#model-activity-dialog").count(), 0);
     assert.deepEqual(errors, []);
     console.log("PASS", edition, "and encrypted reader, offline. Real narrative model", model ? "verified." : "skipped.");
   } finally {

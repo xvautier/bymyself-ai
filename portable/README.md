@@ -17,6 +17,12 @@ The header shows the installed version so you can compare it with the public rel
 
 In **Dataset**, search **Interactions** by message text, source, file, role, tag, or project. Select a message and choose **Open conversation** to read the messages around it. Long conversations open on the page containing the selected message. When your vault has projects, **Add to project** files the whole conversation in the project you choose. Choose **Spatial** to browse the same results as a deck. Select a side card or use the left and right arrow keys to move. Locking the vault clears its messages and returns to the list.
 
+### Optional local language model
+
+Choose **Classification → Local LLM** and select a fully downloaded Qwen2.5 1.5B Instruct Q4_K_M GGUF file. **Classify one** tries the first remaining message. **Classify remaining** processes records that still need a Qwen label, including ones previously checked only with the built-in tagger. **Reclassify all** replaces applied labels on valid responses. Invalid responses preserve existing tags.
+
+Open **Model Activity** to see every fitted prompt and raw reply in real time, including in **Narrative**. Input may be shortened to fit the context. The model is loaded once per batch. Pause, resume or stop at any time. Keep the app open and save the encrypted vault to retain completed tags. New HTML readers can classify selected or filtered messages temporarily after unlock. The prompt log is memory-only and clears on lock.
+
 Choose **Start classification** in **Classification** to run the offline classifier. **Classification history** updates as each group of records is processed and shows the source text, tags, and input token counts. Records with no confident match appear as **Unclassified**. Use **Pause**, **Resume**, or **Stop** to control the run. Stopping or locking the vault discards unfinished tag changes and keeps completed evaluations in the history.
 
 Open **Projects** and choose **Manage conversations** to add or remove evidence for a project. Choose **Save encrypted vault** to keep your projects, evidence decisions, tags, and history on disk.

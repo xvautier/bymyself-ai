@@ -60,6 +60,10 @@ final class ProjectNarrativeSession: ObservableObject {
     func generate(_ brief: ProjectBrief.Result, numbers: [String: Int],
                   activity: ModelActivityLog, projectName: String) {
         guard let file, worker == nil, picker == nil else { return }
+        guard activity.qwen.progress == nil else {
+            failure = "Finish or stop classification in Model Activity before generating a draft."
+            return
+        }
         generation += 1
         let request = generation
         failure = nil

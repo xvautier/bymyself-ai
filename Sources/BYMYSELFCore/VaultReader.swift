@@ -13,7 +13,7 @@ enum VaultReader {
         var reader = try text("Vault", "html")
         let scripts = ["ProjectMembership", "ProjectBriefEngine", "ProjectBrief", "NarrativeModel",
                        "ProjectNarrative", "ProjectDiscoveryEngine", "ProjectDiscovery",
-                       "ProjectBriefView", "ProjectDiscoveryView"]
+                       "ModelActivity", "ProjectBriefView", "ProjectDiscoveryView"]
         let program = try scripts.map { try text($0, "js") }.joined(separator: "\n")
         guard let kernel = CoreResources.url(forResource: "NarrativeKernel", withExtension: "wasm"),
               program.contains("{{NARRATIVE_KERNEL}}") else { throw VaultError.format }

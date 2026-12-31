@@ -56,6 +56,7 @@ private struct DatasetWindow: View {
     @State private var selectedRecord: String?
     @State private var datasetSearch = ""
     @State private var showingActivity = false
+    @State private var preferLLM = false
     @State private var activitySelection: UUID?
     @State private var selectedEvaluation: UUID?
     @State private var selectedProject: UUID?
@@ -132,6 +133,7 @@ private struct DatasetWindow: View {
             exploringSample = false
             if locked {
                 showingActivity = false
+                preferLLM = false
                 activitySelection = nil
                 selectedTab = .dataset
                 showShareDraft = false
@@ -260,6 +262,7 @@ private struct DatasetWindow: View {
                                     showing: $showingActivity)
                     .padding(.bottom, 5)
             }
+            .onChange(of: showingActivity) { _, visible in if !visible { preferLLM = false } }
             .overlay(alignment: .bottom) {
                 Rectangle().fill(WorkbenchTheme.edge).frame(height: 1)
             }
@@ -269,7 +272,10 @@ private struct DatasetWindow: View {
                     LibraryView(model: model, contents: contents, selectedSource: $selectedSource,
                                 selectedRecord: $selectedRecord, search: $datasetSearch, endScreenshots: endScreenshots)
                 case .classification:
-                    ClassificationView(model: model, contents: contents, selectedEventID: $selectedEvaluation)
+                    ClassificationView(model: model, contents: contents, selectedEventID: $selectedEvaluation) {
+                        preferLLM = true
+                        showingActivity = true
+                    }
                 case .projects:
                     ProjectsTab(model: model, contents: contents, selectedProjectID: $selectedProject)
                 }
@@ -282,9 +288,12 @@ private struct DatasetWindow: View {
                 if showingActivity {
                     let count = (model.localInferenceWorkingHistory ?? contents.inferenceEvents)?.count ?? 0
                     ModelActivityView(log: model.activity, eventCount: count,
-                                      preferLLM: model.activity.running || (selectedTab == .projects && !model.activity.calls.isEmpty),
-                                      close: { showingActivity = false }) {
-                        ClassificationView(model: model, contents: contents, selectedEventID: $activitySelection)
+                                      preferLLM: preferLLM || model.activity.qwen.progress != nil || !model.activity.calls.isEmpty,
+                                      controls: QwenControls(session: model.activity.qwen, count: contents.records.count,
+                                          pending: contents.records.lazy.filter { contents.needsQwen($0) }.count,
+                                          blocked: model.busy || model.activity.running, start: model.startQwen),
+                                      close: { showingActivity = false }) { showQwen in
+                        ClassificationView(model: model, contents: contents, selectedEventID: $activitySelection, showQwen: showQwen)
                     }
                 }
             }

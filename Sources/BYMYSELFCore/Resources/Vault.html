@@ -107,7 +107,21 @@
       <div class="dataset-header">
         <h1 id="dataset-heading" tabindex="-1">Your personal dataset</h1>
         <p id="total" class="note"></p>
+        <button type="button" id="model-activity">Model Activity</button>
       </div>
+      <details class="panel reader-llm" id="reader-classification">
+        <summary>Classify with local LLM</summary>
+        <p class="note">Choose a local Qwen2.5 1.5B Instruct Q4_K_M GGUF file. This read-only viewer keeps new tags in memory until lock. Use the app to save changes.</p>
+        <label for="reader-model">Local model file</label>
+        <input id="reader-model" type="file">
+        <div class="reader-llm-actions">
+          <button id="reader-one" type="button" disabled>Classify selected</button>
+          <button id="reader-batch" type="button" disabled>Classify filtered</button>
+          <button id="reader-pause" type="button" hidden>Pause</button>
+          <button id="reader-stop" type="button" hidden>Stop</button>
+        </div>
+        <p id="reader-llm-state" class="note" role="status">Idle · choose a local model to start.</p>
+      </details>
       <section id="brief-panel" class="panel" aria-labelledby="brief-title" hidden>
         <div class="discovery-heading">
           <h2 id="brief-title">Project briefs</h2>
@@ -193,6 +207,104 @@
       let page = 0;
       let unlockAttempt = 0;
 
+      // The saved HTML reader never rewrites its encrypted payload. Only in-memory
+      // labels for this unlocked session can be changed here.
+      const localFile = byId('reader-model');
+      const readerState = byId('reader-llm-state');
+      const transient = new Map();
+      let batch;
+      function readerButtons() {
+        const busy = Boolean(batch);
+        localFile.disabled = busy;
+        byId('reader-one').disabled = busy || !selection || !localFile.files[0];
+        byId('reader-batch').disabled = busy || !results.length || !localFile.files[0];
+        byId('reader-stop').hidden = !busy;
+        byId('reader-pause').hidden = !busy;
+        byId('reader-pause').textContent = batch?.paused ? 'Resume' : 'Pause';
+        byId('build-brief').disabled = busy;
+        byId('reader-batch').textContent = 'Classify filtered (' + results.length.toLocaleString() + ')';
+      }
+      function releasePause() {
+        if (batch) {
+          batch.paused = false;
+          batch.resume?.();
+          batch.resume = null;
+        }
+      }
+      function stopReadOnly() {
+        releasePause();
+        batch?.abort();
+      }
+      function clearReader() {
+        stopReadOnly();
+        batch = null;
+        localFile.value = '';
+        transient.clear();
+        ModelActivity.clear();
+        readerState.textContent = 'Idle · choose a local model to start.';
+        byId('reader-classification').open = false;
+        readerButtons();
+      }
+      async function classifyReader(records) {
+        if (!contents || batch || !records.length || !localFile.files[0]) return;
+        const run = batch = new AbortController();
+        const check = () => { if (run.signal.aborted || run !== batch) throw new DOMException('Stopped', 'AbortError'); };
+        const wait = () => run.paused && !run.signal.aborted ? new Promise(resolve => { run.resume = resolve; }) : undefined;
+        let model, call, completed = 0;
+        readerButtons();
+        readerState.textContent = 'Loading Qwen from disk…';
+        ModelActivity.loading(readerState.textContent);
+        try {
+          model = await ProjectNarrative.classifier(localFile.files[0], ProjectNarrative.topicLabels(), run.signal);
+          check();
+          ModelActivity.idle();
+          for (const record of records) {
+            await wait();
+            check();
+            const label = 'Message ' + (completed + 1) + ' of ' + records.length;
+            call = ModelActivity.start('classification', label + ' · ' + record.sourceName);
+            const result = await model.classify(record.text, run.signal, (phase, value) => {
+              if (run === batch && !run.paused) readerState.textContent = label + ' · ' +
+                (phase === 'reading' ? 'Reading' : 'Generating') + ' · ' + value + ' tokens';
+            }, call.receive, wait);
+            check();
+            const output = result.valid ? result.tags.join(' · ') || 'Unclassified' : 'Invalid response · previous tags unchanged';
+            call.finish(result.valid ? 'Completed' : 'Rejected', output);
+            call = null;
+            completed++;
+            if (result.valid) transient.set(record.id, result.tags);
+            if (selection === record) showDetail(record);
+            readerState.textContent = label + ' · ' + output;
+          }
+          readerState.textContent += ' · model unloaded';
+        } catch (error) {
+          if (batch !== run) return;
+          const message = run.signal.aborted ? 'Stopped · ' + completed + ' checked' : error.message;
+          call?.finish(run.signal.aborted ? 'Canceled' : 'Failed', message);
+          readerState.textContent = message;
+          ModelActivity.idle(message);
+        } finally {
+          model?.close();
+          if (batch === run) { batch = null; readerButtons(); }
+        }
+      }
+      ModelActivity.configure(() => { byId('reader-classification').open = true; localFile.focus(); });
+      byId('model-activity').addEventListener('click', ModelActivity.open);
+      byId('reader-one').addEventListener('click', () => { if (selection) classifyReader([selection]); });
+      byId('reader-batch').addEventListener('click', () => classifyReader(results.slice()));
+      byId('reader-stop').addEventListener('click', stopReadOnly);
+      byId('reader-pause').addEventListener('click', () => {
+        if (!batch) return;
+        if (batch.paused) releasePause();
+        else batch.paused = true;
+        readerState.textContent = batch.paused ? 'Paused' : 'Running…';
+        readerButtons();
+      });
+      localFile.addEventListener('change', () => {
+        readerState.textContent = localFile.files[0] ? 'Ready · inference starts when you choose Classify.' : 'Idle · choose a local model to start.';
+        readerButtons();
+      });
+
       function count(noun, number) {
         return `${number.toLocaleString()} ${noun}${number === 1 ? '' : 's'}`;
       }
@@ -257,6 +369,10 @@
         metadata.textContent = record
           ? [record.sourceName, record.relativePath, formattedDate(record.timestamp)].filter(Boolean).join(' · ')
           : 'Select a message to read it.';
+        const tags = record && (transient.get(record.id) || contents?.recordTags?.[record.id]);
+        if (Array.isArray(tags)) metadata.textContent += ' · ' + (transient.has(record.id) ? 'Qwen (session) · ' : '') +
+          (tags.join(' · ') || 'Unclassified');
+        readerButtons();
         text.textContent = record?.text || '';
         text.hidden = !record;
         byId('open-conversation').hidden = !record || conversations.get(conversationKey(record))?.length <= 1;
@@ -341,6 +457,7 @@
 
       function lockDataset(message = '') {
         unlockAttempt += 1;
+        clearReader();
         briefView.clear();
         byId('brief-panel').hidden = true;
         byId('brief-project').replaceChildren();

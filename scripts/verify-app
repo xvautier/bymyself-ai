@@ -29,7 +29,7 @@ fi
 resources=(Vault.html LocalTagger.json InferenceMap.html)
 if [[ "$allow_legacy" == false ]]; then
     resources+=(ProjectMembership.js ProjectBriefEngine.js ProjectBrief.js ProjectBriefView.js ProjectBrief.css
-                NarrativeModel.js ProjectNarrative.js NarrativeKernel.wasm
+                ModelActivity.js NarrativeModel.js ProjectNarrative.js NarrativeKernel.wasm
                 ProjectDiscoveryEngine.js ProjectDiscovery.js ProjectDiscoveryView.js)
 fi
 for resource in "${resources[@]}"; do

@@ -122,7 +122,14 @@ const vaultCore = (() => {
 
   async function sealVault(data, key, salt, reader) {
     if (!reader.includes(slot)) throw new Error("The offline reader is unavailable.");
-    const plaintext = encode.encode(JSON.stringify(validate(data)));
+    validate(data);
+    const prepared = data.projectBriefCache ? ProjectBrief.pruned(data) : data;
+    let plaintext = encode.encode(JSON.stringify(prepared));
+    // An optional derived index must never prevent the owner from saving their data.
+    if (plaintext.length > maxDocument * 2 / 3 && prepared.projectBriefCache) {
+      plaintext.fill(0);
+      plaintext = encode.encode(JSON.stringify({ ...prepared, projectBriefCache: undefined }));
+    }
     if (plaintext.length > (maxDocument * 2 / 3)) {
       plaintext.fill(0);
       throw new Error("This vault would exceed the portable size limit.");

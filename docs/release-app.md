@@ -32,7 +32,10 @@ Run the following acceptance checks on an Apple Silicon Mac and an Intel Mac bef
 
 ### Verify project briefs offline
 
-Use synthetic messages in two conversations assigned to a project. Include an emoji, an instruction that reverses an earlier one, and a question after at least 30 messages. Disconnect the device. In **Projects**, build a brief and check that each numbered source highlights exactly its displayed passage. Navigate away and back to the quote. Remove one conversation and rebuild. Its text must disappear. Lock during generation and again while viewing a source. Reopen the vault and verify the source text is hidden until you build the brief again. Save and unlock the standalone HTML reader offline and repeat the citation checks.
+1. Disconnect the device and include three synthetic conversations in a project. Use dated user messages making a choice twice, reversing it, and reinstating it. Include an assistant proposal, an undated user instruction, and an emoji after at least 30 messages.
+2. Build a brief. Check that the decision timeline groups the first two occurrences, retains the reversal and reinstatement separately, omits the assistant proposal, and separates the undated instruction. Follow each source to the exact passage, including the emoji.
+3. Build again and verify unchanged messages are reused. Add a conversation, remove another, and rebuild. Check the update counts, source links and absence of removed evidence. Save the encrypted vault, reopen it in the app and the HTML reader offline, and verify reuse after unlock.
+4. Lock during generation and again with a source open. Check that no excerpt remains visible and that the next successful build contains only the current evidence.
 
 ## Prepare a public release
 

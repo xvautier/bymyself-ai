@@ -5,9 +5,12 @@ import SwiftUI
 struct ProjectBriefView: View {
     let project: LocalProject
     let contents: VaultContents
+    let model: DatasetModel?
     let cancel: () -> Void
 
-    @State private var citations: [ProjectBrief.Citation]?
+    private enum Section { case highlights, timeline }
+    @State private var section = Section.highlights
+    @State private var brief: ProjectBrief.Result?
     @State private var failed = false
     @State private var source: Source?
     @State private var sourceUnavailable = false
@@ -23,26 +26,8 @@ struct ProjectBriefView: View {
             if failed {
                 WorkbenchEmpty(title: "Couldn’t build this brief", message: "Return to the records and try again.",
                                symbol: "exclamationmark.triangle")
-            } else if let citations {
-                if citations.isEmpty {
-                    WorkbenchEmpty(title: "No passages found", message: "Review the saved records or add more conversations to this project.",
-                                   symbol: "text.magnifyingglass")
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Project brief").font(WorkbenchTheme.mono(17, bold: true))
-                            Text(introduction(citations))
-                                .font(.callout)
-                                .foregroundStyle(WorkbenchTheme.muted)
-                            ForEach(citations.indices, id: \.self) { index in
-                                Rectangle().fill(WorkbenchTheme.rule).frame(height: 1)
-                                excerpt(citations[index], number: index + 1)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(18)
-                    }
-                }
+            } else if let brief {
+                report(brief)
             } else {
                 VStack(spacing: 12) {
                     ProgressView("Building project brief on this device…")
@@ -53,9 +38,9 @@ struct ProjectBriefView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task {
-            guard citations == nil, !failed else { return }
+            guard brief == nil, !failed else { return }
             let worker = Task.detached(priority: .userInitiated) { [project, contents] in
-                try ProjectBrief.generate(project: project, in: contents)
+                try ProjectBrief.build(project: project, in: contents)
             }
             do {
                 let result = try await withTaskCancellationHandler {
@@ -64,7 +49,8 @@ struct ProjectBriefView: View {
                     worker.cancel()
                 }
                 try Task.checkCancellation()
-                citations = result
+                brief = result
+                model?.rememberBrief(result, project: project, snapshot: contents)
             } catch {
                 if !Task.isCancelled { failed = true }
             }
@@ -72,7 +58,7 @@ struct ProjectBriefView: View {
         .onDisappear {
             source = nil
             sourceUnavailable = false
-            citations = nil
+            brief = nil
         }
         .sheet(item: $source) { source in
             VStack(alignment: .leading, spacing: 12) {
@@ -101,32 +87,161 @@ struct ProjectBriefView: View {
         }
     }
 
-    private func introduction(_ citations: [ProjectBrief.Citation]) -> String {
-        let count = Set(citations.map(\.conversationKey)).count
-        let passages = citations.count == 1 ? "1 passage" : "\(citations.count) passages"
-        let conversations = count == 1 ? "1 conversation" : "\(count) conversations"
-        return "\(passages) from \(conversations). Select a source to read the surrounding messages."
+    private struct Entry: Identifiable {
+        var id: String { primary.id }
+        let group: ProjectBrief.Group
+        let primary: ProjectBrief.Citation
     }
 
-    private func excerpt(_ citation: ProjectBrief.Citation, number: Int) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(label(for: citation.kind)).font(WorkbenchTheme.mono(13, bold: true))
-                Spacer()
-                Button("Source [\(number)]") {
-                    guard let passage = ProjectBrief.resolve(citation, in: contents),
-                          let position = passage.conversation.firstIndex(where: { $0.id == passage.record.id }) else {
-                        sourceUnavailable = true
-                        return
-                    }
-                    source = Source(id: number, passage: passage, position: position)
-                }
-                .buttonStyle(WorkbenchButtonStyle())
+    // Keep a citation's number stable when the reader switches between views.
+    private func sourceNumbers(_ result: ProjectBrief.Result) -> [String: Int] {
+        var numbers: [String: Int] = [:]
+        for group in result.timeline + result.highlights {
+            for citation in group.sources where numbers[citation.id] == nil {
+                numbers[citation.id] = numbers.count + 1
             }
-            Text(verbatim: citation.quote)
+        }
+        return numbers
+    }
+
+    private func report(_ result: ProjectBrief.Result) -> some View {
+        let numbers = sourceNumbers(result)
+        let groups = section == .timeline ? result.timeline : result.highlights
+        let rows = groups.compactMap { group in group.sources.first.map { Entry(group: group, primary: $0) } }
+        let undated = rows.first { $0.primary.timestamp == nil }?.id
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Project brief").font(WorkbenchTheme.mono(17, bold: true))
+                Spacer()
+                Picker("Brief view", selection: $section) {
+                    Text("Highlights").tag(Section.highlights)
+                    Text("Decision timeline").tag(Section.timeline)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    Text(updateSummary(result.stats))
+                        .font(WorkbenchTheme.mono(11))
+                        .foregroundStyle(WorkbenchTheme.muted)
+                    introduction(rows, omitted: result.omitted)
+                        .font(.callout)
+                        .foregroundStyle(WorkbenchTheme.muted)
+                    ForEach(rows) { row in
+                        Rectangle().fill(WorkbenchTheme.rule).frame(height: 1)
+                        if section == .timeline, row.id == undated {
+                            Text("Undated messages").font(.headline)
+                            Text("These messages have no timestamp. Their order is unknown.")
+                                .font(.callout)
+                                .foregroundStyle(WorkbenchTheme.muted)
+                        }
+                        excerpt(row, numbers: numbers)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 14)
+            }
+            .id(section)
+        }
+    }
+
+    private func updateSummary(_ stats: ProjectBrief.Stats) -> String {
+        if stats.first {
+            return "First brief · \(stats.added.formatted()) \(stats.added == 1 ? "message" : "messages") analyzed"
+        }
+        if stats.added == 0, stats.changed == 0, stats.removed == 0 {
+            return "\(stats.reused.formatted()) \(stats.reused == 1 ? "message" : "messages") reused"
+        }
+        return "Project messages · \(stats.reused.formatted()) reused · \(stats.added.formatted()) new · " +
+            "\(stats.changed.formatted()) changed · \(stats.removed.formatted()) removed"
+    }
+
+    @ViewBuilder
+    private func introduction(_ rows: [Entry], omitted: Int) -> some View {
+        if section == .timeline {
+            if rows.isEmpty {
+                Text("No clear decisions, directions or changes found. Check Highlights for other passages.")
+            } else {
+                Text("Only user messages appear here. Check the source to confirm what was agreed.")
+                if omitted > 0 {
+                    Text("\(omitted.formatted()) \(omitted == 1 ? "event" : "events") omitted.")
+                }
+            }
+        } else if rows.isEmpty {
+            Text("No passages found. Review the matched records or add more conversations to this project.")
+        } else {
+            let count = Set(rows.flatMap { $0.group.sources.map(\.conversationKey) }).count
+            let passages = rows.count == 1 ? "1 passage" : "\(rows.count) passages"
+            let conversations = count == 1 ? "1 conversation" : "\(count) conversations"
+            Text("\(passages) from \(conversations). Select a source to read the surrounding messages.")
+        }
+    }
+
+    private func excerpt(_ row: Entry, numbers: [String: Int]) -> some View {
+        let group = row.group
+        let timeline = section == .timeline
+        let accent = group.decision == "reversal" ? WorkbenchTheme.error : WorkbenchTheme.blue
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline) {
+                if !group.decision.isEmpty {
+                    eventLabel(group.decision)
+                        .foregroundStyle(accent)
+                } else {
+                    Text(label(for: row.primary.kind))
+                }
+                if timeline {
+                    Spacer()
+                    Text(dateLabel(row.primary.timestamp)).font(.callout)
+                }
+            }
+            .font(WorkbenchTheme.mono(13, bold: true))
+            Text(verbatim: row.primary.quote)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("\(citation.role.capitalized) · \(citation.sourceName) · \(dateLabel(citation.timestamp))")
+            if group.count > 1 {
+                let shown = group.sources.count
+                Text(shown == group.count ? "\(shown) occurrences" : "Showing \(shown) of \(group.count.formatted()) occurrences")
+                    .font(.caption.weight(.semibold))
+            }
+            ForEach(group.sources) { citation in
+                if let number = numbers[citation.id] {
+                    sourceLink(citation, number: number, showDate: !timeline || citation.id != row.primary.id)
+                }
+            }
+        }
+        .padding(.leading, timeline ? 12 : 0)
+        .overlay(alignment: .leading) {
+            if timeline { Rectangle().fill(accent).frame(width: 2) }
+        }
+    }
+
+    private func eventLabel(_ kind: String) -> some View {
+        switch kind {
+        case "reversal": Label("Change of plan", systemImage: "arrow.uturn.backward")
+        case "direction": Label("Direction", systemImage: "arrow.right")
+        default: Label("Decision", systemImage: "checkmark.circle")
+        }
+    }
+
+    private func sourceLink(_ citation: ProjectBrief.Citation, number: Int, showDate: Bool) -> some View {
+        HStack(spacing: 10) {
+            Button("Source [\(number)]") {
+                guard let passage = ProjectBrief.resolve(citation, in: contents),
+                      let position = passage.conversation.firstIndex(where: { $0.id == passage.record.id }) else {
+                    sourceUnavailable = true
+                    return
+                }
+                source = Source(id: number, passage: passage, position: position)
+            }
+            .buttonStyle(WorkbenchButtonStyle())
+            .fixedSize()
+            let fields = [citation.role.capitalized, citation.sourceName, showDate ? dateLabel(citation.timestamp) : ""]
+            Text(fields.filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(WorkbenchTheme.mono(11))
                 .foregroundStyle(WorkbenchTheme.muted)
         }

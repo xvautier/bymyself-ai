@@ -1,11 +1,13 @@
 "use strict";
 
 // Shared by the local app and the read-only vault. Only the open dialog holds a brief.
-function ProjectBriefView(dialog) {
+function ProjectBriefView(dialog, onBuilt) {
   const labels = {
     instruction: "Instruction", proposal: "Proposal", report: "Reported outcome",
     question: "Question", context: "Context",
   };
+  const decisions = { direction: "Direction", decision: "Decision", reversal: "Change of plan" };
+  const dates = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
   let controller;
 
   function node(tag, className, text) {
@@ -22,12 +24,24 @@ function ProjectBriefView(dialog) {
     return control;
   }
 
-  function metadata({ role, sourceName, timestamp }) {
-    const date = Number.isFinite(timestamp) ? new Date(timestamp) : null;
-    const when = date && Number.isFinite(date.getTime())
-      ? date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Undated";
+  function when({ timestamp }) {
+    return Number.isFinite(timestamp) && Number.isFinite(new Date(timestamp).getTime()) ? dates.format(timestamp) : "";
+  }
+
+  function metadata({ role, sourceName, timestamp }, includeDate = true) {
     const speaker = role === "user" ? "User" : role === "assistant" ? "Assistant" : "Transcript";
-    return [speaker, sourceName, when].filter(Boolean).join(" · ");
+    return [speaker, sourceName, includeDate && (when({ timestamp }) || "Undated")].filter(Boolean).join(" · ");
+  }
+
+  function count(n, noun) {
+    return n.toLocaleString() + " " + noun + (n === 1 ? "" : "s");
+  }
+
+  function updateSummary({ first, added, changed, reused, removed }) {
+    if (first) return "First brief · " + count(added, "message") + " analyzed";
+    if (!(added || changed || removed)) return count(reused, "message") + " reused";
+    return ["Project messages", reused.toLocaleString() + " reused", added.toLocaleString() + " new",
+      changed.toLocaleString() + " changed", removed.toLocaleString() + " removed"].join(" · ");
   }
 
   function clear() {
@@ -102,16 +116,18 @@ function ProjectBriefView(dialog) {
     heading.append(node("p", "brief-label", "Project brief"), title);
     const close = button("brief-close", "Cancel", clear);
     header.append(heading, close);
-    const brief = node("div", "brief-scroll");
+    const brief = node("div", "brief-report");
+    const body = node("div", "brief-scroll");
     const status = node("p", "brief-meta", "Finding passages in your saved conversations…");
     status.setAttribute("role", "status");
-    brief.append(status);
+    body.append(status);
+    brief.append(body);
     dialog.append(header, brief);
     dialog.showModal();
 
-    let citations;
+    let result;
     try {
-      citations = await ProjectBrief.generate(data, project, signal);
+      result = await ProjectBrief.build(data, project, signal);
     } catch {
       if (!signal.aborted) {
         close.textContent = "Close";
@@ -120,48 +136,109 @@ function ProjectBriefView(dialog) {
       return;
     }
     if (signal.aborted || !dialog.open) return;
+    const { highlights, timeline, stats, omitted } = result;
+    if (stats.first || stats.added || stats.changed || stats.removed) onBuilt?.(data, project, result.cache);
     close.textContent = "Close";
-    if (!citations.length) {
-      status.textContent = "No passages found. Add matching conversations to this project in bymyself.ai and try again.";
-      return;
+    const views = node("div", "brief-views");
+    views.setAttribute("role", "group");
+    views.setAttribute("aria-label", "Brief view");
+    const overview = button("brief-highlights", "Highlights", () => render(false));
+    const history = button("brief-timeline", "Decision timeline", () => render(true));
+    views.append(overview, history);
+    brief.replaceChildren(views, body);
+    const summary = node("p", "brief-stats", updateSummary(stats));
+    const notice = node("p", "brief-warning");
+    notice.setAttribute("role", "alert");
+    let request = 0;
+    // A passage keeps the same source number when switching between views.
+    const numbers = new Map();
+
+    function sourceNumber(citation) {
+      const key = JSON.stringify([citation.key, citation.recordID, citation.start, citation.end]);
+      if (!numbers.has(key)) numbers.set(key, numbers.size + 1);
+      return numbers.get(key);
     }
-    const count = new Set(citations.map(citation => citation.key)).size;
-    const introduction = citations.length + (citations.length === 1 ? " passage" : " passages") +
-      " from " + count + (count === 1 ? " conversation." : " conversations.") +
-      " Select a source to read the surrounding messages.";
-    status.textContent = introduction;
-    const list = node("ol", "brief-list");
-    brief.append(list);
-    let resolving = false;
-    citations.forEach((citation, index) => {
-      const number = index + 1;
-      const item = node("li", "brief-item");
-      const line = node("div", "brief-byline");
+    for (const group of timeline) for (const source of group.sources) sourceNumber(source);
+
+    function sourceButton(citation) {
+      const number = sourceNumber(citation);
       const source = button("brief-source", "Source [" + number + "]", async () => {
-        if (signal.aborted || resolving) return;
-        resolving = true;
-        let result;
+        if (signal.aborted) return;
+        const active = ++request;
+        let passage;
         try {
-          result = await ProjectBrief.resolve(citation, data);
+          passage = await ProjectBrief.resolve(citation, data);
         } catch {
-          result = null;
-        } finally {
-          resolving = false;
+          passage = null;
         }
-        if (signal.aborted || !dialog.open) return;
-        if (!result) {
-          status.textContent = "Source [" + number + "] is unavailable. Rebuild the brief to check the current evidence.";
-          status.scrollIntoView({ block: "nearest" });
+        if (signal.aborted || !dialog.open || active !== request) return;
+        if (!passage) {
+          notice.textContent = "Source [" + number + "] is unavailable. Rebuild the brief to check the current evidence.";
+          notice.scrollIntoView({ block: "nearest" });
           return;
         }
-        status.textContent = introduction;
-        showSource(result, number, brief, source);
+        notice.textContent = "";
+        showSource(passage, number, brief, source);
       });
-      line.append(node("strong", "brief-kind", labels[citation.kind] || labels.context),
-        node("span", "brief-meta", metadata(citation)), source);
-      item.append(line, node("blockquote", "brief-excerpt", citation.quote));
-      list.append(item);
-    });
+      return source;
+    }
+
+    function addList(groups, view) {
+      const dated = view === "dated";
+      const list = node("ol", dated ? "brief-list brief-track" : "brief-list");
+      for (const group of groups) {
+        const primary = group.sources[0];
+        const item = node("li", "brief-item");
+        const line = node("div", "brief-byline");
+        if (dated) line.append(node("span", "brief-date", when(primary)));
+        const label = decisions[group.decision] || labels[primary.kind] || labels.context;
+        if (view !== "highlights" && group.decision === "reversal") item.setAttribute("data-change", "true");
+        line.append(node("strong", "brief-kind", label));
+        if (group.count > 1) {
+          const prefix = group.count > group.sources.length ? "Showing " + group.sources.length + " of " : "";
+          line.append(node("span", "brief-meta", prefix + count(group.count, "occurrence")));
+        }
+        item.append(line, node("blockquote", "brief-excerpt", primary.quote));
+        for (const citation of group.sources) {
+          const row = node("div", "brief-reference");
+          row.append(sourceButton(citation), node("span", "brief-meta", metadata(citation, !dated || citation !== primary)));
+          item.append(row);
+        }
+        list.append(item);
+      }
+      body.append(list);
+    }
+
+    function render(showTimeline) {
+      ++request;
+      overview.setAttribute("aria-pressed", String(!showTimeline));
+      history.setAttribute("aria-pressed", String(showTimeline));
+      notice.textContent = "";
+      body.replaceChildren(summary, status, notice);
+      body.scrollTop = 0;
+      if (!showTimeline) {
+        const conversations = new Set(highlights.flatMap(group => group.sources.map(source => source.key)));
+        status.textContent = highlights.length
+          ? count(highlights.length, "passage") + " from " + count(conversations.size, "conversation") +
+            ". Select a source to read the surrounding messages."
+          : "No passages found. Try adding more conversations to this project.";
+        addList(highlights, "highlights");
+        return;
+      }
+      status.textContent = timeline.length
+        ? "Only user messages appear here. Check the source to confirm what was agreed."
+        : "No directions, decisions or changes were identified in the included messages.";
+      if (omitted) body.append(node("p", "brief-meta", count(omitted, "event") + " omitted."));
+      const dated = [], undated = [];
+      for (const group of timeline) (when(group.sources[0]) ? dated : undated).push(group);
+      if (dated.length) addList(dated, "dated");
+      if (undated.length) {
+        body.append(node("h3", "brief-undated", "Undated messages"),
+          node("p", "brief-meta", "These messages have no timestamp. Their order is unknown."));
+        addList(undated, "undated");
+      }
+    }
+    render(false);
   }
   return { open, clear };
 }

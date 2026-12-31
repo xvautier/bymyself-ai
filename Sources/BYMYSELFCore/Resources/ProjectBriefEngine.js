@@ -5,6 +5,9 @@
 const ProjectBriefEngine = (() => {
   const limit = 16;
   const perMessage = 6;
+  const eventLimit = 150;
+  const eventsPerMessage = 512;
+  const sourcesPerGroup = 5;
   const stopWords = new Set(("and are but for from has have how into our that the their this to was were " +
     "what when where which who why will with would you your").split(" "));
   function terms(text) {
@@ -15,20 +18,49 @@ const ProjectBriefEngine = (() => {
   // Classify the wording of an excerpt, never the truth or status of a claim.
   const actions = new Set(("use keep switch make create build implement add fix update replace remove change " +
     "avoid allow run check verify test ship deploy stop revert cancel disable enable move save show include " +
-    "support ensure").split(" "));
-  const request = /^(?:please|let's|i (?:want|need)|we need|do not|don't|never|always)\b/;
+    "support ensure choose adopt approve reject drop retain store set migrate roll require publish send " +
+    "water schedule follow stick go").split(" "));
+  const request = /^(?:please|kindly|let's|let us|i (?:want|need)|we need|do not|don't|never|always)\b/;
   const proposed = /\b(?:recommend|suggest|propose|should|could|might|would|proposal|i'll|we'll|i'd|we'd|(?:i|we) (?:can|will|plan to))\b/;
-  const reported = /\b(?:agreed|chose|decided|confirmed|approved|rejected|reversed|reverted|replaced|removed|switched|changed|implemented|added|updated|completed|fixed|resolved|shipped|deployed|installed|restored|tested|verified|passed|failed|blocked|cancelled|canceled|rolled back)\b/;
+  const reported = /\b(?:agreed|chose|decided|confirmed|approved|rejected|reversed|reverted|replaced|removed|switched|changed|implemented|added|updated|completed|fixed|resolved|shipped|deployed|installed|restored|tested|verified|passed|failed|blocked|cancelled|canceled|rolled back|selected|adopted|abandoned|dropped)\b/;
   const correction = /\b(?:instead|actually|no longer|revert(?:ed)?|reversed|replaced|supersedes|stop|cancel|never|do not|don't|roll(?:ed)? back)\b/;
   function classify(text, role) {
     if (/[?？]["')\]”]*$/.test(text)) return "question";
     const opening = text.replace(/^(?:no|actually|instead),? /, "");
     const imperative = request.test(opening) || actions.has(opening.split(" ", 1)[0]);
-    if (role === "user" && imperative) return "instruction";
     if (proposed.test(text)) return "proposal";
+    if (role === "user" && imperative) return "instruction";
     if (reported.test(text) && !/^(?:if|unless|when)\b/.test(text)) return "report";
     if (role === "assistant" && imperative) return "proposal";
     return "context";
+  }
+
+  // Only a user's own explicit choices and firm instructions enter the timeline.
+  // Reports by assistants, proposed alternatives and quoted text remain highlights.
+  const choice = /^(?:(?:we|i)(?:'ve| have)? )?(?:decided|agreed|chose|chosen|selected|approved|adopted|rejected|ruled out|settled on|went with)\b/;
+  const change = /^(?:(?:we|i)(?:'ve| have)? )?(?:reversed|switched|reverted|replaced|abandoned|dropped|rolled back|changed (?:my|our) mind|no longer|stopped using)\b/;
+  const changeCue = /\b(?:instead|no longer|switch(?:ing)?|revert|reverse|replace|roll back|go back to|abandon)\b/;
+  function eventFor(text, role, kind) {
+    if (role !== "user" || kind === "question" || kind === "proposal") return "";
+    const opening = text.replace(/^(?:no|actually|instead|now),? /, "");
+    if (change.test(opening) || /^(?:reversal|correction):/.test(opening)) return "reversal";
+    if (choice.test(opening) || /^(?:(?:our|my|the) )?(?:final )?decision(?: is|:)|^(?:we|i) (?:choose|approve|reject)\b/.test(opening)) {
+      return changeCue.test(text) ? "reversal" : "decision";
+    }
+    if (kind !== "instruction" || /\b(?:consider|explore|maybe|perhaps|whether|wonder|think about)\b/.test(text)) return "";
+    return changeCue.test(text) ? "reversal" : "direction";
+  }
+
+  // Match polite wrappers and sentence punctuation. Retain names, case within
+  // identifiers, operators, versions, conditions and every negation.
+  function restatementKey(excerpt) {
+    const wording = excerpt.normalize("NFC").replace(/\s+/g, " ")
+      .replace(/^(?:please|kindly) /i, "").replace(/, please([.!]?)$/i, "$1")
+      .replace(/^(?:don't|don’t) /i, "do not ").replace(/[.!]$/, "");
+    return wording.replace(/^[A-Z][a-z]*\b/, first => {
+      const lower = first.toLowerCase();
+      return actions.has(lower) || /^(?:we|do|never|always|decision|let)$/.test(lower) ? lower : first;
+    });
   }
 
   // Omit oversized sentences rather than truncating a condition or negation.
@@ -40,14 +72,14 @@ const ProjectBriefEngine = (() => {
       cursor = end;
       const source = paragraph.slice(offset, end);
       const excerpt = source.trim();
-      if (excerpt.length < 8 || excerpt.length > 400) return;
+      if (excerpt.length < 5 || excerpt.length > 400) return;
       const start = base + offset + source.indexOf(excerpt);
       visit(excerpt, start, start + excerpt.length);
     }
     for (const part of paragraph.matchAll(/[.!?]["'’”*)\]]*(?=\s|$)|[。！？]/g)) {
       if (++scanned % 256 === 0) yield;
       const before = paragraph.slice(Math.max(0, part.index - 5), part.index);
-      if (part[0] === "." && /\b(?:e\.g|i\.e|mr|ms|dr|vs|[a-z])$/i.test(before)) continue;
+      if (part[0] === "." && /\b(?:e\.g|i\.e|mr|ms|dr|vs|[a-z]\.[a-z])$/i.test(before)) continue;
       emit(part.index + part[0].length);
     }
     emit(paragraph.length);
@@ -92,78 +124,191 @@ const ProjectBriefEngine = (() => {
     return b.score - a.score || Number(b.dated) - Number(a.dated) || byTime(b, a);
   }
 
-  // Bound both a very long message and a large vault. Collapse repeated quotes
-  // before trimming so a pasted transcript cannot occupy the whole shortlist.
-  function retain(pool, item, capacity) {
-    const previous = pool.get(item.key);
-    if (previous && byRank(previous, item) <= 0) return;
-    pool.set(item.key, item);
-    if (pool.size < 2 * capacity) return;
-    const ordered = [...pool.values()].sort(byRank);
-    pool.clear();
-    const counts = new Map();
-    for (const entry of ordered) {
-      const count = counts.get(entry.conversation) || 0;
-      if (count >= limit) continue;
-      pool.set(entry.key, entry);
-      counts.set(entry.conversation, count + 1);
-      if (pool.size === capacity) break;
+  function span({ index, start, end, kind }) {
+    return { index, start, end, kind };
+  }
+  function group(item) {
+    return { decision: item.decision, count: 1, sources: [span(item)] };
+  }
+  function appendSource(group, item) {
+    group.count++;
+    if (group.sources.length < sourcesPerGroup) group.sources.push(span(item));
+  }
+
+  // A chronological run, unlike a highlight, can only merge adjacent restatements.
+  // A → B → A must retain both occurrences of A, even across different messages.
+  function chronology(events, skipped) {
+    const dated = [], undated = [];
+    let previous;
+    for (const item of events.sort(byTime)) {
+      const timeline = item.dated ? dated : undated;
+      if (previous && previous.key === item.key && previous.decision === item.decision &&
+          previous.dated === item.dated) {
+        appendSource(timeline[timeline.length - 1], item);
+      } else {
+        timeline.push(group(item));
+        if (timeline.length > eventLimit) {
+          timeline.shift();
+          skipped++;
+        }
+      }
+      previous = item;
     }
+    // Missing dates do not imply recency. Fill spare slots with undated groups
+    // in saved order, without displacing the latest dated changes.
+    const overflow = Math.max(0, dated.length + undated.length - eventLimit);
+    return { timeline: dated.concat(undated.slice(overflow)), omitted: skipped + overflow };
+  }
+
+  function topGroups(groups, capacity) {
+    const ranked = [...groups.values()].sort((a, b) => byRank(a.primary, b.primary));
+    const counts = new Map();
+    groups.clear();
+    for (const entry of ranked) {
+      const item = entry.primary;
+      const count = counts.get(item.conversation) || 0;
+      if (count >= limit) continue;
+      groups.set(item.key, entry);
+      counts.set(item.conversation, count + 1);
+      if (groups.size === capacity) break;
+    }
+  }
+
+  function retain(groups, item, capacity) {
+    const prior = groups.get(item.key);
+    // An assistant repeating an instruction is not a second user confirmation.
+    if (!prior || (item.decision && !prior.primary.decision)) {
+      groups.set(item.key, { primary: item, evidence: group(item) });
+    } else if (prior.primary.decision === item.decision) {
+      if (byRank(item, prior.primary) < 0) {
+        prior.primary = item;
+        prior.evidence.sources.unshift(span(item));
+        prior.evidence.sources.length = Math.min(sourcesPerGroup, prior.evidence.sources.length);
+        prior.evidence.count++;
+      } else appendSource(prior.evidence, item);
+    }
+    if (groups.size >= 2 * capacity) topGroups(groups, capacity);
+  }
+
+  // Reward new conversations and types without imposing a quota on sparse projects.
+  function highlights(groups) {
+    const candidates = [...groups.values()].sort((a, b) => byRank(a.primary, b.primary));
+    const selected = [];
+    while (selected.length < limit && candidates.length) {
+      let best = 0, highest = -Infinity;
+      for (const [i, { primary: item }] of candidates.entries()) {
+        let value = item.score;
+        for (const { primary: prior } of selected) {
+          if (item.conversation === prior.conversation) value -= 4;
+          if (item.index === prior.index) value -= 3;
+          if (item.kind === prior.kind) value -= 1;
+        }
+        if (value > highest) { best = i; highest = value; }
+      }
+      selected.push(candidates.splice(best, 1)[0]);
+    }
+    return selected.sort((a, b) => byTime(a.primary, b.primary)).map(entry => entry.evidence);
   }
 
   function create(project) {
     const topic = terms((project.name + " " + (project.description || "")).slice(0, 4096).normalize("NFKC").toLowerCase());
     const pool = new Map();
-    // Checkpoints let the caller cancel inside one large transcript without splitting
-    // sentences or losing the state of a code fence across chunks.
-    function* scan({ text, role, timestamp }, index, conversationOrdinal) {
-      const record = new Map();
-      const dated = Number.isFinite(timestamp);
-      const time = dated ? timestamp : Infinity;
-      yield* passages(text, (excerpt, start, end) => {
-        const normalized = excerpt.normalize("NFKC").toLowerCase().replace(/[’]/g, "'")
-          .replace(/[`*_]/g, "").replace(/\s+/g, " ").trim();
-        if (/^(?:thanks?\b|thank you\b|you're welcome\b|here(?:'s| is| are)\b|let me\b|i(?:'ll| will) (?:check|inspect|look|review)\b)/.test(normalized)) return;
-        if (/[{}]|=>|^\w+\s*=|^[\w.]+\(.*\);?$|^[a-z0-9+/=-]{64}/.test(normalized)) return;
+    const events = [];
+    let skipped = 0;
+
+    function candidate(message, index, conversation, excerpt, start, end, cachedScore) {
+      const { role, timestamp } = message;
+      const normalized = excerpt.normalize("NFKC").toLowerCase().replace(/[’]/g, "'")
+        .replace(/[\x60*_]/g, "").replace(/\s+/g, " ").trim();
+      if (/^(?:thanks?\b|thank you\b|you're welcome\b|here(?:'s| is| are)\b|let me\b|i(?:'ll| will) (?:check|inspect|look|review)\b)/.test(normalized)) return null;
+      if (/[{}]|=>|^\w+\s*=|^[\w.]+\(.*\);?$|^[a-z0-9+/=-]{64}/.test(normalized)) return null;
+      const kind = classify(normalized, role);
+      const decision = eventFor(normalized, role, kind);
+      const base = (kind === "context" ? 0 : 3)
+        + (role === "user" ? 1 : 0) + (correction.test(normalized) ? 4 : 0)
+        + (excerpt.length >= 24 && excerpt.length <= 240 ? 1 : 0);
+      let score = cachedScore;
+      if (score === undefined) {
         const words = terms(normalized);
         let hits = 0;
         for (const word of words) if (topic.has(word)) hits++;
-        const kind = classify(normalized, role);
-        if (!words.size || (words.size < 3 && !hits && kind === "context" && !/[\p{Script=Han}\p{Script=Thai}]/u.test(normalized))) return;
-        const score = Math.min(4, hits) * 2 + (kind === "context" ? 0 : 3)
-          + (role === "user" ? 1 : 0) + (correction.test(normalized) ? 4 : 0)
-          + (excerpt.length >= 24 && excerpt.length <= 240 ? 1 : 0);
-        const key = normalized.replace(/^please /, "").replace(/[.!]$/, "");
-        retain(record, { index, start, end, kind, conversation: conversationOrdinal, key, score, dated, time }, perMessage);
-      });
-      for (const item of [...record.values()].sort(byRank).slice(0, perMessage)) retain(pool, item, 256);
-    }
-
-    function add(message, index, conversationOrdinal) {
-      const steps = scan(message, index, conversationOrdinal);
-      while (!steps.next().done) { /* synchronous caller */ }
-    }
-
-    function finish() {
-      // Reward new conversations and types without imposing a quota on sparse projects.
-      const candidates = [...pool.values()].sort(byRank);
-      const selected = [];
-      while (selected.length < limit && candidates.length) {
-        let best = 0, highest = -Infinity;
-        for (const [i, item] of candidates.entries()) {
-          let value = item.score;
-          for (const prior of selected) {
-            if (item.conversation === prior.conversation) value -= 4;
-            if (item.index === prior.index) value -= 3;
-            if (item.kind === prior.kind) value -= 1;
-          }
-          if (value > highest) { best = i; highest = value; }
-        }
-        selected.push(candidates.splice(best, 1)[0]);
+        if (!words.size || (!decision && words.size < 3 && !hits && kind === "context" &&
+            !/[\p{Script=Han}\p{Script=Thai}]/u.test(normalized))) return null;
+        score = base + Math.min(4, hits) * 2;
+      } else if (score < base || score > base + 8 || (score - base) % 2 !== 0) {
+        // Reuse the topic score without tokenizing or scoring the passage again.
+        return null;
       }
-      return selected.sort(byTime).map(({ index, start, end, kind }) => ({ index, start, end, kind }));
+      const dated = Number.isFinite(timestamp);
+      return { index, start, end, kind, conversation, key: restatementKey(excerpt), score,
+        dated, time: dated ? timestamp : Infinity, decision };
     }
-    return { scan, add, finish };
+
+    function assemble(items) {
+      for (const item of items) {
+        if (item.decision) events.push(item);
+        retain(pool, item, 256);
+      }
+    }
+
+    // The cache contains only bounded ranges and classifications. Do not cache a
+    // saturated event list, since replay could not recover its omitted count.
+    function* scan(message, index, conversation) {
+      const ranked = new Map(), decisions = [];
+      let count = 0;
+      yield* passages(message.text, (excerpt, start, end) => {
+        const item = candidate(message, index, conversation, excerpt, start, end);
+        if (!item) return;
+        if (item.decision) {
+          decisions[count++ % eventsPerMessage] = item;
+        } else {
+          retain(ranked, item, perMessage);
+        }
+      });
+      if (count > eventsPerMessage) skipped += count - eventsPerMessage;
+      topGroups(ranked, perMessage);
+      const items = [...decisions, ...Array.from(ranked.values(), entry => entry.primary)].sort(byTime);
+      assemble(items);
+      return items.map(({ start, end, kind, score, decision }) => [start, end, kind, score, decision]);
+    }
+
+    function add(message, index, conversation) {
+      const steps = scan(message, index, conversation);
+      let result = steps.next();
+      while (!result.done) result = steps.next();
+      return result.value;
+    }
+
+    // The host checks the project and record fingerprints first. Revalidate
+    // the small selected spans without scanning the entire message again.
+    function replay(message, index, conversation, tuples) {
+      if (!Array.isArray(tuples) || tuples.length > perMessage + eventsPerMessage) return false;
+      const items = [];
+      let lastEnd = 0, decisions = 0, other = 0;
+      for (const tuple of tuples) {
+        if (!Array.isArray(tuple) || tuple.length !== 5) return false;
+        const [start, end, kind, score, decision] = tuple;
+        if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || !Number.isSafeInteger(score) || start < lastEnd ||
+            end - start < 5 || end - start > 400 || end > message.text.length) return false;
+        const excerpt = message.text.slice(start, end);
+        if (excerpt.trim() !== excerpt) return false;
+        const item = candidate(message, index, conversation, excerpt, start, end, score);
+        if (!item || item.kind !== kind || item.decision !== decision) return false;
+        if (decision ? ++decisions >= eventsPerMessage : ++other > perMessage) return false;
+        items.push(item);
+        lastEnd = end;
+      }
+      assemble(items);
+      return true;
+    }
+
+    function summary() {
+      return { highlights: highlights(pool), ...chronology(events, skipped) };
+    }
+    function finish() {
+      return highlights(pool).map(group => group.sources[0]);
+    }
+    return { scan, add, replay, summary, finish };
   }
   return { create };
 })();

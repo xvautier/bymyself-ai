@@ -14,6 +14,7 @@ public struct VaultContents: Codable, Sendable {
     public var projects: [LocalProject]?
     public var recordProjects: [String: [UUID]]?
     public var inferenceEvents: [LocalInferenceEvent]?
+    public var projectBriefCache: [String: ProjectBrief.Cache]?
     public var projectEvidenceOverrides: [String: [String: Bool]]?
     public var historyFingerprints: [String]?
     public var shareCorrespondences: [ShareCorrespondence]?
@@ -177,7 +178,14 @@ private extension Vault {
     static func makeDocument(_ contents: VaultContents, salt: Data, key: SymmetricKey) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .millisecondsSince1970
-        let plaintext = try encoder.encode(contents)
+        var prepared = contents
+        prepared.pruneBriefCache()
+        var plaintext = try encoder.encode(prepared)
+        // Keep the existing portable size budget available to the owner's records.
+        if prepared.projectBriefCache != nil, plaintext.count > 64 * 1024 * 1024 {
+            prepared.projectBriefCache = nil
+            plaintext = try encoder.encode(prepared)
+        }
         let sealed = try AES.GCM.seal(plaintext, using: key, authenticating: context)
         guard let box = sealed.combined else { throw VaultError.encryption }
         let envelope = try encoder.encode(Envelope(version: 1, salt: salt, box: box))

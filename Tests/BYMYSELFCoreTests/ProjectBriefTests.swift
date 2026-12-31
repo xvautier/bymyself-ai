@@ -72,3 +72,125 @@ private func message(_ id: String, _ source: UUID, _ text: String, role: String 
     }
     await #expect(throws: CancellationError.self) { try await task.value }
 }
+
+@Test func briefTimelineSeparatesSpeakersDatesAndReversalsAndPreservesEachSource() throws {
+    let project = LocalProject(name: "Atlas", description: "Backup destination")
+    let source = UUID()
+    let choice = "We decided to use Atlas for backups."
+    let prefix = "---\n\n" // A second copy of the same decision starts at a different offset.
+    func entry(_ id: String, _ text: String, _ time: Int?, role: String = "user") -> InteractionRecord {
+        message(id, source, text, role: role, path: "\(id).jsonl",
+                date: time.map { Date(timeIntervalSince1970: Double($0)) })
+    }
+
+    // Vault order differs from event order. A return to the first choice is its own event.
+    let records = [
+        entry("undated", "Keep the backup logs offline.", nil),
+        entry("return", choice, 40),
+        entry("change", "We switched to local storage instead.", 30),
+        entry("assistant", choice, 15, role: "assistant"),
+        entry("question", "Should we switch to local storage?", 23),
+        entry("proposal", "I suggest we switch to local storage.", 22),
+        entry("second", prefix + choice, 20),
+        entry("first", choice, 10)
+    ]
+    let matches = Dictionary(uniqueKeysWithValues: records.map { ($0.id, [project.id]) })
+    let data = VaultContents(records: records, projects: [project], recordProjects: matches)
+    let brief = try ProjectBrief.build(project: project, in: data)
+    #expect(brief.timeline.map(\.decision) == ["decision", "reversal", "decision", "direction"])
+    #expect(brief.timeline.map(\.count) == [2, 1, 1, 1])
+    let events = brief.timeline.flatMap(\.sources)
+    #expect(events.map(\.recordID) == ["first", "second", "change", "return", "undated"])
+    #expect(events.allSatisfy { $0.role == "user" })
+    #expect(brief.omitted == 0)
+
+    let highlight = try #require(brief.highlights.first { $0.sources.first?.quote == choice })
+    #expect(highlight.count == 3)
+    #expect(Set(highlight.sources.map(\.recordID)) == ["first", "second", "return"])
+    for citation in events + highlight.sources {
+        let passage = try #require(ProjectBrief.resolve(citation, in: data))
+        #expect(passage.record.id == citation.recordID)
+        #expect(passage.record.text[passage.range] == citation.quote)
+        let expectedOffset = citation.recordID == "second" ? prefix.utf16.count : 0
+        #expect(NSRange(passage.range, in: passage.record.text).location == expectedOffset)
+    }
+}
+
+@Test func encryptedBriefCacheReusesOnlyCurrentProjectEvidence() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let passphrase = "local project brief test passphrase"
+    let project = LocalProject(name: "Cedar", description: "Arrange a garden volunteer rota")
+    let key = project.id.uuidString.lowercased()
+    let source = UUID()
+    let kept = message("stable-message", source, "We decided to water the private cedar plot on Mondays.")
+    let edited = message("edited-message", source, "Keep the original schedule for the private cedar plot.")
+    let excluded = message("excluded-message", source, "Use manual watering here.", path: "side.jsonl")
+    let deleted = message("deleted-message", UUID(), "We decided to cancel watering.")
+    var vault = Vault(folder: folder)
+    var data = try vault.create(passphrase: passphrase)
+    data.projects = [project]
+    data.records = [kept, edited, excluded, deleted]
+    data.recordProjects = [kept.id: [project.id], excluded.id: [project.id], deleted.id: [project.id]]
+    let initial = try ProjectBrief.build(project: project, in: data)
+    #expect(initial.stats.first)
+    #expect(initial.stats.added == 4)
+    #expect(initial.stats.reused == 0)
+    let remembered = data.rememberBrief(initial, project: project)
+    #expect(remembered)
+    let cache = try #require(data.projectBriefCache?[key])
+    let encoded = String(decoding: try JSONEncoder().encode(cache), as: UTF8.self)
+    #expect(!encoded.contains("private cedar plot"))
+    #expect(!encoded.contains("volunteer rota"))
+    #expect(!encoded.contains("side.jsonl"))
+    try vault.save(data)
+    vault.lock()
+
+    let html = try String(contentsOf: vault.indexURL, encoding: .utf8)
+    #expect(!html.contains("private cedar plot"))
+    #expect(!html.contains(kept.id))
+    #expect(!html.contains(key))
+    data = try vault.unlock(passphrase: passphrase)
+    let reused = try ProjectBrief.build(project: project, in: data)
+    #expect(!reused.stats.first)
+    #expect(reused.stats.reused == 4)
+    #expect(reused.stats.added + reused.stats.changed + reused.stats.removed == 0)
+    #expect(reused.highlights == initial.highlights)
+    #expect(reused.timeline == initial.timeline)
+
+    // A refresh can replace text without changing the ID or shift every record's position.
+    let changed = message(edited.id, source, "We switched to watering the cedar plot on Thursdays.")
+    let added = message("new-message", source, "Please check the cedar plot before watering.")
+    data.records = [added, changed, excluded, kept]
+    data.recordProjects?[deleted.id] = nil
+    #expect(ProjectEvidence.setDecision(false, projectID: project.id, record: excluded, in: &data))
+    try vault.save(data)
+    vault.lock()
+    data = try vault.unlock(passphrase: passphrase)
+    let pruned = try #require(data.projectBriefCache?[key])
+    let remaining = String(decoding: try JSONEncoder().encode(pruned), as: UTF8.self)
+    #expect(!remaining.contains(excluded.id))
+    #expect(!remaining.contains(deleted.id))
+    let incremental = try ProjectBrief.build(project: project, in: data)
+    #expect(!incremental.stats.first)
+    #expect(incremental.stats.added == 1)
+    #expect(incremental.stats.changed == 1)
+    #expect(incremental.stats.reused == 1)
+    #expect(incremental.stats.removed == 2)
+    var uncached = data
+    uncached.projectBriefCache = nil
+    let cold = try ProjectBrief.build(project: project, in: uncached)
+    #expect(incremental.highlights == cold.highlights)
+    #expect(incremental.timeline == cold.timeline)
+    #expect(incremental.omitted == cold.omitted)
+    data.rememberBrief(incremental, project: project)
+    let next = try ProjectBrief.build(project: project, in: data)
+    #expect(next.stats.removed == 0)
+    #expect(next.stats.reused == 3)
+
+    data.projects = nil
+    try vault.save(data)
+    vault.lock()
+    let withoutProject = try vault.unlock(passphrase: passphrase)
+    #expect(withoutProject.projectBriefCache?[key] == nil)
+}

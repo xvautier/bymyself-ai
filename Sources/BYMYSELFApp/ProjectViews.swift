@@ -67,8 +67,8 @@ struct ProjectsTab: View {
             page = 0
             evidenceError = nil
         }
-        // Never keep a brief or its source sheet across a vault change.
-        .onReceive(model.$contents.dropFirst()) { _ in showingBrief = false }
+        // Edits and locks invalidate the visible brief. Saving its cache does not.
+        .onReceive(model.$briefRevision.dropFirst()) { _ in showingBrief = false }
         .onChange(of: query) { page = 0 }
         .onChange(of: showingAll) { page = 0 }
         .onChange(of: model.contents == nil) { _, locked in
@@ -113,6 +113,7 @@ struct ProjectsTab: View {
                 }
                 .buttonStyle(WorkbenchButtonStyle())
                 Text(project.description)
+                    .lineLimit(showingBrief ? 2 : nil)
                     .foregroundStyle(WorkbenchTheme.muted)
                     .textSelection(.enabled)
                 if !showingBrief {
@@ -132,7 +133,7 @@ struct ProjectsTab: View {
             Rectangle().fill(WorkbenchTheme.rule).frame(height: 1)
 
             if showingBrief {
-                ProjectBriefView(project: project, contents: contents, cancel: { showingBrief = false })
+                ProjectBriefView(project: project, contents: contents, model: model, cancel: { showingBrief = false })
                     .id(project.id)
             } else if snapshot.rows.isEmpty {
                 WorkbenchEmpty(

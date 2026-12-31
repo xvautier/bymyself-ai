@@ -131,3 +131,114 @@ test("the source view renders text literally, highlights only the cited range an
   await pending;
   assert.equal(dialog.children.length, 0);
 });
+
+function decisionData() {
+  const messages = [
+    ["Use the Atlas index 📁.", 10],
+    ["Please use the Atlas index 📁!", 20],
+    ["We switched to the Atlas archive instead.", 30],
+    ["Use the Atlas index 📁.", 40],
+    ["Use the Atlas index 📁.", 50, "assistant"],
+    ["Should we change our approach?", null],
+  ];
+  const records = messages.map(([text, timestamp, role = "user"], i) => ({
+    id: "msg" + i, role, sourceID, sourceName: "Example", relativePath: "thread-" + i, text, timestamp,
+  }));
+  return { projects: [project], records, recordProjects: Object.fromEntries(records.map(r => [r.id, [project.id]])) };
+}
+
+const plain = value => JSON.parse(JSON.stringify(value));
+
+test("updates only altered messages and recomputes chronological groups with exact source variants", async () => {
+  const { ProjectBrief } = runtime();
+  const data = decisionData();
+  const first = await ProjectBrief.build(data, project, signal);
+  assert.deepEqual(plain(first.stats), { first: true, added: 6, changed: 0, reused: 0, removed: 0 });
+  assert.deepEqual(plain(first.timeline.map(g => [g.decision, g.count])),
+    [["direction", 2], ["reversal", 1], ["direction", 1]]);
+  assert.equal(first.highlights.find(g => g.decision === "direction").count, 3);
+  for (const citation of first.timeline[0].sources) {
+    const source = await ProjectBrief.resolve(citation, data);
+    assert.equal(source.record.text.slice(source.start, source.end), citation.quote);
+  }
+
+  const saved = ProjectBrief.remember(data, project, first.cache);
+  const current = { ...saved, records: [...saved.records].reverse() };
+  const unchanged = await ProjectBrief.build(current, project, signal);
+  assert.equal(unchanged.stats.reused, 6);
+  assert.deepEqual(unchanged.timeline, first.timeline);
+  const [question, assistant, restored, replacement, second, initial] = current.records;
+  current.records = [restored, replacement, second, initial,
+    { ...assistant, role: "user", text: "We chose to use the Atlas index.", timestamp: 60 },
+    { ...question, id: "new", relativePath: initial.relativePath, text: "Use encrypted storage too." }];
+  current.projectEvidenceOverrides = { [projectKey]: { [id + ":path:" + second.relativePath]: false } };
+  const update = await ProjectBrief.build(current, project, signal);
+  assert.deepEqual(plain(update.stats), { first: false, added: 1, changed: 1, reused: 3, removed: 2 });
+  const fresh = await ProjectBrief.build({ ...current, projectBriefCache: undefined }, project, signal);
+  for (const key of ["timeline", "highlights", "omitted", "cache"]) assert.deepEqual(update[key], fresh[key]);
+  assert.equal(await ProjectBrief.resolve(first.timeline[0].sources[1], current), null);
+  assert.equal(update.timeline.at(-1).sources[0].recordID, "new");
+  const cached = ProjectBrief.remember(current, project, update.cache);
+  const newer = { ...project, description: "Different search terms" };
+  const retagged = await ProjectBrief.build({ ...cached, projects: [newer] }, newer, signal);
+  assert.equal(retagged.stats.reused, 0);
+  assert.equal(retagged.stats.changed, 5);
+  assert.equal((await ProjectBrief.build(cached, project, signal)).stats.removed, 0);
+});
+
+test("an invalid or incompatible index is rebuilt and cancellation never commits partial results", async () => {
+  const { ProjectBrief } = runtime();
+  const data = decisionData();
+  const initial = await ProjectBrief.build(data, project, signal);
+  const indexed = ProjectBrief.remember(data, project, initial.cache);
+  initial.cache.entries.msg0.spans[0][1] += 500;
+  const fixed = await ProjectBrief.build(indexed, project, signal);
+  assert.equal(fixed.stats.changed, 1);
+  assert.equal(fixed.stats.reused, 5);
+  assert.deepEqual(fixed.timeline, initial.timeline);
+  initial.cache.version++;
+  const upgraded = await ProjectBrief.build(indexed, project, signal);
+  assert.equal(upgraded.stats.reused, 0);
+  assert.deepEqual(upgraded.timeline, initial.timeline);
+  const before = JSON.stringify(indexed);
+  const controller = new AbortController();
+  const building = ProjectBrief.build(indexed, project, controller.signal);
+  controller.abort();
+  await assert.rejects(building, { name: "AbortError" });
+  assert.equal(JSON.stringify(indexed), before);
+});
+
+test("encrypted owner vault reuses the index after unlock and prunes exclusions and deleted projects", async () => {
+  const directory = new URL(".", import.meta.url);
+  const kdf = readFileSync(new URL("core.js", directory), "utf8");
+  const loader = kdf.includes("vaultArgon2id")
+    ? readFileSync(new URL("VaultKDF.js", resources), "utf8").replace("{{ARGON2_WASM}}",
+      readFileSync(new URL("VaultKDF.wasm", resources)).toString("base64")) : "";
+  const { ProjectBrief, vaultCore } = vm.runInNewContext(
+    loader + "\n" + kdf + "\n" + source + "\n({ ProjectBrief, vaultCore })",
+    { TextEncoder, TextDecoder, Uint8Array, crypto: webcrypto, atob, btoa, performance, setTimeout, AbortController, DOMException });
+  const reader = '<template id="vault-payload"></template>';
+  const password = "synthetic cache fixture only";
+  const { key, salt, data } = await vaultCore.newVault(password);
+  Object.assign(data, decisionData());
+  const initial = await ProjectBrief.build(data, project, signal);
+  const stored = ProjectBrief.remember(data, project, initial.cache);
+  assert.doesNotMatch(JSON.stringify(stored.projectBriefCache), /Atlas|📁|thread-/);
+  const html = await vaultCore.sealVault(stored, key, salt, reader);
+  assert.doesNotMatch(html, /msg0|Atlas|📁|thread-|projectBriefCache/);
+  const unlocked = (await vaultCore.openVault(html, password)).data;
+  const restored = await ProjectBrief.build(unlocked, project, signal);
+  assert.deepEqual(restored.timeline, initial.timeline);
+  assert.equal(restored.stats.reused, 6);
+  unlocked.projectEvidenceOverrides = { [projectKey]: { [id + ":path:thread-0"]: false } };
+  unlocked.records.splice(1, 1);
+  const edited = await vaultCore.sealVault(unlocked, key, salt, reader);
+  const pruned = (await vaultCore.openVault(edited, password)).data;
+  assert.doesNotMatch(JSON.stringify(pruned.projectBriefCache), /msg0|msg1/);
+  const updated = await ProjectBrief.build(pruned, project, signal);
+  assert.equal(updated.stats.removed, 2);
+  assert.equal(updated.stats.reused, 4);
+  pruned.projects = [];
+  const removed = await vaultCore.sealVault(pruned, key, salt, reader);
+  assert.equal((await vaultCore.openVault(removed, password)).data.projectBriefCache, undefined);
+});

@@ -21,7 +21,9 @@ Choose **Start classification** in **Classification** to run the offline classif
 
 Open **Projects** and choose **Manage conversations** to add or remove evidence for a project. Choose **Save encrypted vault** to keep your projects, evidence decisions, tags, and history on disk.
 
-Choose **Build brief** on a project, then **Source [1]** to highlight the quoted words in their saved message. **Earlier**, **Later**, and **Jump to quote** let you read around it. The app selects up to 16 passages from the project's included conversations on this device. Labels are suggestions based on English wording. Closing the dialog or locking the vault clears the brief. Newly saved HTML vaults also offer **Project briefs** after unlock.
+Choose **Build brief** on a project. **Highlights** groups repeated passages. **Decision timeline** shows decisions, directions and changes of plan from user messages, with undated entries separate. English wording rules suggest the labels. Follow any numbered **Source** to check its exact wording in the conversation. **Earlier**, **Later**, and **Jump to quote** let you read around it.
+
+Build again after changing the project evidence to see how many messages were reused, added, changed or removed. **Save encrypted vault** keeps a compact index of matches in the encrypted file. The standalone reader can reuse it offline. Closing the dialog clears the displayed brief and locking clears the unlocked data.
 
 Use **Prepare to share** to edit the listing, preview, question and selected records. **Preview exact export** shows the full recipient payload. Common identifiers and recognized secrets are masked. For consistent aliases, choose **De-identify with consistent aliases**, add names or project terms, and check the transformed text. Save your encrypted vault and select that copy to verify that you have the private correspondence table. Only your vault holds the table. Reopen the vault and use **My saved correspondence tables** to look up an alias. Context can still identify people, clients and projects.
 

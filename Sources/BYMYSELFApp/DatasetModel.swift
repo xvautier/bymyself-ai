@@ -24,7 +24,11 @@ struct SourceSuggestions: Equatable {
 
 @MainActor
 final class DatasetModel: ObservableObject {
-    @Published private(set) var contents: VaultContents?
+    @Published private(set) var contents: VaultContents? {
+        didSet { if !publishingBriefCache { briefRevision &+= 1 } }
+    }
+    @Published private(set) var briefRevision = 0
+    private var publishingBriefCache = false
     @Published private(set) var vaultExists: Bool
     @Published private(set) var busy = false
     @Published private(set) var canStopImport = false
@@ -308,6 +312,21 @@ final class DatasetModel: ObservableObject {
             }
             contents.inferenceEvents?.removeAll { removedIDs.contains($0.recordID) }
             contents.records.removeAll { $0.sourceID == source.id }
+        }
+    }
+
+    func rememberBrief(_ result: ProjectBrief.Result, project: LocalProject, snapshot: VaultContents) {
+        guard !busy, var current = contents, current.projects?.contains(project) == true,
+              current.records == snapshot.records, current.recordProjects == snapshot.recordProjects,
+              current.projectEvidenceOverrides == snapshot.projectEvidenceOverrides,
+              current.rememberBrief(result, project: project) else { return }
+        let updated = current
+        run { generation in
+            try await self.storage.save(updated, generation: generation)
+            guard self.generation == generation else { return }
+            self.publishingBriefCache = true
+            self.contents = updated
+            self.publishingBriefCache = false
         }
     }
 

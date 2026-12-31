@@ -225,6 +225,11 @@ async function runPageVerification(passphrase, fixture, savedVault) {
     byId("projects-list").querySelector(".build-brief").click();
     const dialog = byId("brief-dialog");
     await waitFor(() => dialog.querySelector(".brief-source"), "a project brief from the reopened vault");
+    if (!dialog.querySelector(".brief-stats").textContent.includes("1 message reused")) {
+      throw new Error("The reopened vault must reuse its indexed message.");
+    }
+    dialog.querySelector(".brief-timeline").click();
+    await waitFor(() => dialog.querySelector(".brief-source"), "the saved user direction");
     const excerpt = dialog.querySelector(".brief-excerpt").textContent;
     dialog.querySelector(".brief-source").click();
     await waitFor(() => dialog.querySelector("mark"), "the highlighted source");
@@ -245,6 +250,15 @@ async function runPageVerification(passphrase, fixture, savedVault) {
     throw new Error("The sample must show fictional conversation context in a read-only library.");
   }
   byId("project-conversation-close").click();
+  byId("sample-brief").click();
+  await waitFor(() => document.querySelector(".brief-timeline"), "the sample decision timeline");
+  document.querySelector(".brief-timeline").click();
+  const events = document.querySelectorAll(".brief-track .brief-item");
+  if (events.length !== 2 || events[0].querySelectorAll(".brief-source").length !== 2 ||
+      !events[1].hasAttribute("data-change") || !document.querySelector(".brief-undated")) {
+    throw new Error("Sample decisions must group repeats and preserve the later change and undated instruction.");
+  }
+  document.querySelector(".brief-close").click();
   byId("exit-sample").click();
   byId("passphrase").value = byId("confirm").value = passphrase;
   byId("authenticate").requestSubmit();
@@ -352,6 +366,11 @@ async function runPageVerification(passphrase, fixture, savedVault) {
   byId("add-to-project").open = true;
   byId("library-projects").querySelector("button").click();
   await waitFor(() => byId("detail-projects").textContent.includes("Swift compiler"), "filing a library conversation");
+
+  byId("projects-tab").click();
+  byId("projects-list").querySelector(".build-brief").click();
+  await waitFor(() => document.querySelector(".brief-source"), "building the initial brief index");
+  document.querySelector(".brief-close").click();
 
   // The hidden verification window cannot interact with native dialogs.
   // Test the same export blob while routing its save destination to the temporary profile.

@@ -13,8 +13,8 @@ struct SampleLibraryView: View {
             HStack(alignment: .top, spacing: 20) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(Self.project.name).font(WorkbenchTheme.mono(24, bold: true))
-                    Text(showingBrief ? "Follow a source to check the watering schedule in these fictional conversations."
-                         : "Search these fictional conversations for “watering” to find the agreed schedule.")
+                    Text(showingBrief ? "Open the decision timeline to see why the garden volunteers changed watering days."
+                         : "Search these fictional conversations for “watering” or build a brief to find the latest schedule.")
                         .foregroundStyle(WorkbenchTheme.muted)
                 }
                 Spacer()
@@ -28,7 +28,7 @@ struct SampleLibraryView: View {
             .workbenchPanel()
             Group {
                 if showingBrief {
-                    ProjectBriefView(project: Self.project, contents: Self.example, cancel: { showingBrief = false })
+                    ProjectBriefView(project: Self.project, contents: Self.example, model: nil, cancel: { showingBrief = false })
                 } else {
                     LibraryBrowser(contents: Self.example, selectedRecord: $selectedRecord, search: $search)
                 }
@@ -46,18 +46,27 @@ struct SampleLibraryView: View {
 
     private static let example: VaultContents = {
         let sourceID = UUID()
-        let conversations: [(title: String, messages: [String])] = [
-            ("Tool shed inventory", [
-                "What should we check before the work day?",
+        let conversations: [(title: String, day: Int?, messages: [String])] = [
+            ("Tool shed inventory", nil, [
+                "Please check the tool shed inventory before the work day.",
                 "Count the spades, gloves and hand forks. Add missing items to the tool shed inventory."
             ]),
-            ("Seed swap signup", [
+            ("Seed swap signup", 0, [
                 "What do we need on the seed swap signup sheet?",
                 "Leave columns for the variety, the quantity offered and any growing notes."
             ]),
-            ("Watering plan", [
+            ("Watering plan", 1, [
                 "Which mornings should the volunteers water the community garden?",
-                "The watering schedule is Monday and Thursday mornings, before the garden opens.",
+                "I suggest Tuesday and Friday mornings, before the garden opens.",
+                "We decided to water the garden on Tuesday and Friday mornings."
+            ]),
+            ("Volunteer rota", 3, [
+                "We decided to water the garden on Tuesday and Friday mornings.",
+                "We should check when the gate opens before printing the rota."
+            ]),
+            ("Watering plan", 7, [
+                "We switched the watering schedule to Monday and Thursday mornings because the gate is locked on Tuesdays.",
+                "Set watering shifts for Monday and Thursday mornings. Check the soil first and skip the shift after heavy rain.",
                 "What should we do after rain?",
                 "Check the soil first. If it is still damp, skip that visit and leave a note for the next volunteer."
             ])
@@ -69,7 +78,9 @@ struct SampleLibraryView: View {
                 records.append(InteractionRecord(
                     id: "example-\(index)", sourceID: sourceID, sourceName: "Garden notebook",
                     relativePath: conversation.title, role: position.isMultiple(of: 2) ? "user" : "assistant",
-                    text: message, timestamp: Date(timeIntervalSince1970: 1_780_000_000 + Double(index) * 60)
+                    text: message, timestamp: conversation.day.map {
+                        Date(timeIntervalSince1970: 1_780_000_000 + Double($0 * 86_400 + position * 60))
+                    }
                 ))
             }
         }

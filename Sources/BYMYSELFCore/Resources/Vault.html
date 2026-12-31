@@ -176,7 +176,10 @@
 
       const byId = id => document.getElementById(id);
       const encoder = new TextEncoder();
-      const briefView = ProjectBriefView(byId('brief-dialog'));
+      // The standalone reader can reuse a saved index but never writes back to its file.
+      const briefView = ProjectBriefView(byId('brief-dialog'), (data, project, cache) => {
+        if (contents === data && cache) contents = ProjectBrief.remember(data, project, cache);
+      });
       const pageSize = 30;
       let contents = null;
       let results = [];

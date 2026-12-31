@@ -42,14 +42,19 @@
   const recordsByID = new WeakMap();
   const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
   const sampleRecords = [
-    ["community-garden.jsonl", "user", "Can you help set a watering schedule for our community garden?"],
-    ["community-garden.jsonl", "assistant", "Set watering shifts for Monday and Thursday mornings. Check the soil first and skip the shift after heavy rain."],
-    ["community-garden.jsonl", "user", "What should volunteers bring to the first shift?"],
-    ["community-garden.jsonl", "assistant", "Bring gloves and a sun hat. The shed has a hose and two spare cans."],
-    ["seed-swap.jsonl", "user", "How should we organize the seed swap table?"],
-    ["seed-swap.jsonl", "assistant", "Group packets by planting season. Leave a few blank labels and pencils beside the trays."],
-  ].map(([relativePath, role, text], index) => ({
+    ["garden-plan.jsonl", 1, "user", "We decided to water the garden on Tuesday and Friday mornings."],
+    ["volunteer-rota.jsonl", 3, "user", "We decided to water the garden on Tuesday and Friday mornings."],
+    ["volunteer-rota.jsonl", 3, "assistant", "We should check when the gate opens before printing the rota."],
+    ["community-garden.jsonl", 7, "user", "We switched the watering schedule to Monday and Thursday mornings because the gate is locked on Tuesdays."],
+    ["community-garden.jsonl", 7, "assistant", "Set watering shifts for Monday and Thursday mornings. Check the soil first and skip the shift after heavy rain."],
+    ["community-garden.jsonl", 7, "user", "What should volunteers bring to the first shift?"],
+    ["community-garden.jsonl", 7, "assistant", "Bring gloves and a sun hat. The shed has a hose and two spare cans."],
+    ["seed-swap.jsonl", 8, "user", "How should we organize the seed swap table?"],
+    ["seed-swap.jsonl", 8, "assistant", "Group packets by planting season. Leave a few blank labels and pencils beside the trays."],
+    ["tool-shed.jsonl", null, "user", "Please check the tool shed inventory before the work day."],
+  ].map(([relativePath, day, role, text], index) => ({
     id: "sample-" + index, sourceID: "sample", sourceName: "Community garden", relativePath, role, text,
+    timestamp: day === null ? null : 1780000000000 + day * 86400000 + index * 60000,
   }));
 
   function libraryRecords() {
@@ -194,8 +199,15 @@
   }
 
   function openBrief(data, project) {
-    briefView ??= ProjectBriefView(byId("brief-dialog"));
+    briefView ??= ProjectBriefView(byId("brief-dialog"), rememberBrief);
     briefView.open(data, project);
+  }
+
+  // Stage only extraction metadata. The next save (or encrypted session lock)
+  // picks it up without racing an edit, share, import, or close.
+  function rememberBrief(data, project, cache) {
+    if (!cache || session?.data !== data || busy) return;
+    session = { ...session, data: ProjectBrief.remember(data, project, cache), briefDirty: true };
   }
 
   function renderProjects() {
@@ -280,7 +292,7 @@
       const next = { ...data, projects: updated };
       const encrypted = await vaultCore.sealVault(next, key, salt, reader);
       if (active !== generation) return;
-      session = { ...session, data: next, encrypted };
+      session = { ...session, data: next, encrypted, briefDirty: false };
       resetProjectForm();
       status("Project saved. Save the encrypted vault to keep the changes.");
     } catch (error) {
@@ -419,7 +431,7 @@
       const next = localInference.withEvidenceDecision(data, project, record, action);
       const encrypted = await vaultCore.sealVault(next, key, salt, reader);
       if (active !== generation) return;
-      session = { ...session, data: next, encrypted };
+      session = { ...session, data: next, encrypted, briefDirty: false };
       const message = action === "include" ? "Conversation added to " + project.name + "." : "Project updated.";
       status(message + " Save the encrypted vault to keep the change.");
     } catch {
@@ -519,7 +531,7 @@
       };
       const encrypted = await vaultCore.sealVault(next, key, salt, reader);
       if (active !== generation || run.canceled) return;
-      session = { ...session, data: next, encrypted };
+      session = { ...session, data: next, encrypted, briefDirty: false };
       heldInferenceEvents = [];
       run.events = [];
       renderLibrary();
@@ -536,7 +548,7 @@
           const next = { ...data, inferenceEvents: [...savedInferenceEvents(data), ...heldInferenceEvents, ...run.events] };
           const encrypted = await vaultCore.sealVault(next, key, salt, reader);
           if (active === generation) {
-            session = { ...session, data: next, encrypted };
+            session = { ...session, data: next, encrypted, briefDirty: false };
             heldInferenceEvents = [];
             run.events = [];
           }
@@ -569,7 +581,7 @@
     try {
       const encrypted = await vaultCore.sealVault(next, key, salt, reader);
       if (active !== generation) return;
-      session = { ...session, data: next, encrypted };
+      session = { ...session, data: next, encrypted, briefDirty: false };
       status("Classification is off. Save the encrypted vault to keep this setting.");
     } catch (error) {
       if (active === generation) status(error.message, true);
@@ -1096,7 +1108,8 @@
     filtered = [];
     currentPage = 0;
     currentPosition = 0;
-    setBusy(pending.length > 0);
+    const sealDraft = pending.length > 0 || Boolean(retainDraft && previous?.briefDirty);
+    setBusy(sealDraft);
     clearGate();
     byId("transcripts").value = "";
     byId("search").value = "";
@@ -1119,12 +1132,13 @@
     byId("action").value = lockedDraft ? "resume" : "create";
     updateGate();
     status(message, false, true);
-    if (pending.length) {
-      const history = { ...previous.data, inferenceEvents: [...savedInferenceEvents(previous.data), ...pending] };
+    if (sealDraft) {
+      const history = pending.length ? { ...previous.data, inferenceEvents: [...savedInferenceEvents(previous.data), ...pending] }
+        : previous.data;
       vaultCore.sealVault(history, previous.key, previous.salt, reader).then(encrypted => {
         if (generation === lockGeneration) lockedDraft = encrypted;
       }).catch(() => {
-        if (generation === lockGeneration) status("Vault locked. The latest inference history could not be encrypted.", true, true);
+        if (generation === lockGeneration) status("Vault locked. The latest local analysis could not be encrypted.", true, true);
       }).finally(() => {
         if (generation === lockGeneration) setBusy(false);
       });
@@ -1324,7 +1338,7 @@
       let room;
       const fit = value => {
         if (!approvedSources.length) return true;
-        room ??= vaultCore.maxDocument * 2 / 3 - vaultCore.jsonSize(data) - 1024;
+        room ??= vaultCore.maxDocument * 2 / 3 - vaultCore.jsonSize({ ...data, projectBriefCache: undefined }) - 1024;
         const extra = vaultCore.jsonSize(value) + 1;
         if (room < extra) return false;
         room -= extra;
@@ -1412,7 +1426,7 @@
         if (fingerprintsChanged) next.historyFingerprints = Array.from(fingerprints).slice(-vaultCore.limits.records);
         const encrypted = await vaultCore.sealVault(next, session.key, session.salt, reader);
         if (active !== generation) return;
-        session = { ...session, data: next, encrypted };
+        session = { ...session, data: next, encrypted, briefDirty: false };
       }
       renderLibrary();
       const note = skipped ? " " + skipped + " unreadable lines or unsupported files skipped." : "";
@@ -1450,12 +1464,13 @@
     setBusy(true);
     status("Choose where to save your encrypted vault.");
     try {
-      if (heldInferenceEvents.length) {
+      if (heldInferenceEvents.length || session.briefDirty) {
         const { data, key, salt } = session;
-        const next = { ...data, inferenceEvents: [...savedInferenceEvents(data), ...heldInferenceEvents] };
+        const next = heldInferenceEvents.length ?
+          { ...data, inferenceEvents: [...savedInferenceEvents(data), ...heldInferenceEvents] } : data;
         const encrypted = await vaultCore.sealVault(next, key, salt, reader);
         if (active !== generation) return;
-        session = { ...session, data: next, encrypted };
+        session = { ...session, data: next, encrypted, briefDirty: false };
         heldInferenceEvents = [];
       }
       const blob = new Blob([session.encrypted], { type: "text/html;charset=utf-8" });
@@ -1515,7 +1530,7 @@
   });
   byId("sample-brief").addEventListener("click", () => {
     if (!browsingSample || session || busy) return;
-    const project = { id: "garden", name: "Community garden", description: "Watering schedule, volunteers and seed swap" };
+    const project = { id: "garden", name: "Community garden", description: "Watering schedule, volunteers, tool shed and seed swap" };
     const included = Object.fromEntries(sampleRecords.map(record => [localInference.conversationKey(record), true]));
     openBrief({ projects: [project], records: sampleRecords, projectEvidenceOverrides: { [project.id]: included } }, project);
   });

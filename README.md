@@ -81,11 +81,16 @@ Use **Pause**, **Resume**, or **Stop** to control a run. Use **Classify new reco
 
 Create a project in **Projects**. When you find a useful message in **Dataset**, choose **Add to project** to include the whole conversation. Open the project to review or remove its conversations. Save the encrypted vault to keep your changes in the portable and Ubuntu editions.
 
-Choose **Build Brief** to review up to 16 verbatim passages from the whole project. The app favors project terms, different conversations, and changes of direction. It sorts by message date, with undated passages last. English wording rules suggest labels such as instruction, proposal, reported outcome, or question. A reported outcome is what the speaker said. Check the original before relying on it.
+Choose **Build Brief** to open two local views of the included conversations.
 
-Choose **Source [1]** beside a passage to jump to its exact occurrence in the saved conversation. Read earlier or later messages for context. The app skips code blocks and long sentences it cannot show intact. It honors manual exclusions, even for conversations previously matched by the classifier.
+- **Highlights** selects up to 16 passages from across the project. Repeated wording appears once, with links to up to five occurrences.
+- **Decision timeline** shows up to 150 groups of user decisions, directions and changes of plan, oldest first. Adjacent restatements share an entry. A decision made again after a reversal gets a separate entry. Dated events take priority, and undated messages appear separately when there is room.
 
-Briefs run on demand in memory. There is no model download, service, or extra file. Closing the brief or locking the vault clears the result. Build it again after editing a project or refreshing its conversations. Newly saved HTML vaults include this feature in the offline reader. Older files gain it when saved again with this version.
+Select any numbered **Source** to highlight its exact passage and read the surrounding messages. Labels use English wording rules. Check the wording in context, especially before treating a direction as a final decision. Assistant suggestions and questions stay out of the timeline. The app skips fenced code and sentences over 400 UTF-16 units.
+
+Build again after importing or editing evidence. Each build reports new, changed, reused and removed messages. The app checks project membership and message fingerprints, reuses unchanged passage offsets and scores, and rebuilds the ordering and groups. Editing the project name or description triggers fresh scoring.
+
+The encrypted vault can retain an optional index of record IDs, fingerprints, roles, passage offsets, labels and scores. It contains no extra copy of the conversation text. The Mac app saves the index automatically. Choose **Save encrypted vault** in the portable or desktop app to keep it across sessions. The standalone HTML reader can reuse a saved index and update it in memory. It leaves the file unchanged. Locking clears the open brief. All processing runs on your device without network access, model downloads or extra files.
 
 ## Privacy
 

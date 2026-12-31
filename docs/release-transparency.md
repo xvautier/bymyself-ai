@@ -198,3 +198,32 @@ Copy the reviewed manifest to `site/releases.json` and publish the website. Open
 Release notes and AI prompts refer to public material only. Include any limitations in the release explanation so users can make their own decision. Never ask anyone to upload a vault, a passphrase, local transcripts, or work conversations for release verification.
 
 After publication, run `gh release verify "$release_tag" --repo "$release_repo"` and `gh release verify-asset "$release_tag" PATH_TO_DOWNLOADED_FILE --repo "$release_repo"` for each published file. Stop promotion if a digest or attestation fails. [GitHub immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
+
+## Assemble a review for the offline vault
+
+Use a clean checkout at the exact release commit, the previously published manifest, and the tested browser output. The tool verifies the file list against Git, rebuilds the HTML, checks each supplied archive and writes a new local review directory. It never publishes. Keep test vaults, signing credentials and weights outside the checkout.
+
+```bash
+set -euo pipefail
+: "${source_tree:?Use the clean checkout that built the artifacts}"
+: "${evidence:?Set the directory containing the private build outputs}"
+: "${previous_manifest:?Set the local path to the previous published manifest}"
+head=$(git -C "$source_tree" rev-parse HEAD)
+test -z "$(git -C "$source_tree" status --porcelain)"
+test ! -e "$evidence/review"
+python3 -I -B scripts/test_release_evidence.py
+python3 -I -B scripts/release-evidence \
+  --source-tree "$source_tree" --head "$head" --manifest "$previous_manifest" \
+  --out "$evidence/review" --portable-html "$evidence/bymyself.ai-portable.html" \
+  --portable-log "$evidence/browser-e2e.log" \
+  --macos "$evidence/macos/bymyself.ai-macOS.zip" --notary "$evidence/notary-result.json" \
+  --mac-model-log "$evidence/mac-model.log" \
+  --linux "$evidence/desktop/bymyself.ai-Linux-x64.zip" \
+  --linux-smoke "$evidence/linux-test/linux-smoke.json" \
+  --linux-runtime "$evidence/electron-v45.5.0-linux-x64.zip"
+(cd "$evidence/review/assets" && shasum -a 256 -c SHA256SUMS.txt)
+```
+
+Expect all tests to pass and each listed file to report OK. Stop on any failed check. Supply complete argument groups only for accepted platforms. For Windows, the corresponding three flags are `--windows`, `--windows-smoke` and `--windows-runtime`. Require the Windows 11 Sandbox receipt from the exact ZIP. The browser test log and a host rejection test alone cannot qualify a native Windows build.
+
+Review every generated file, add the actual operating systems, kernel, toolchain, build commands and remaining limitations to the record, then regenerate and recheck checksums for any updated files. Reconcile the tested downloads with the local website package before publishing. Publish separately tested additions under a new release tag. Preserve the immutable assets and tag of an existing release.

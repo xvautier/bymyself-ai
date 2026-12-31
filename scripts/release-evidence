@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""Stage a public beta from a clean checkout and already tested local inputs. Never publish."""
+
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import runpy
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from zipfile import BadZipFile, ZipFile, ZipInfo, ZIP_DEFLATED
+
+GITHUB = "https://github.com/xvautier/bymyself-ai"
+SCRIPTS = Path(__file__).resolve().parent
+REVIEW = runpy.run_path(str(SCRIPTS / "release-review"))
+INVENTORY = runpy.run_path(str(SCRIPTS / "release-inventory"))
+MAC_TEAM = "6P935BQ787"
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def load(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def save(path, obj):
+    path.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def run(*command):
+    return subprocess.check_output(command, text=True, stderr=subprocess.STDOUT).strip()
+
+
+def source_and_portable(repo, head, assets, html, browser_log, tools):
+    tracked = set(REVIEW["git"](repo, "ls-tree", "-r", "--name-only", "-z", head).stdout.split("\0")) - {""}
+    require(tracked == tools["PUBLIC_SOURCE"], f"Review the public source allowlist for {tracked ^ tools['PUBLIC_SOURCE']}")
+    source = assets / "bymyself.ai-source.zip"
+    tools["write_source"](source, repo)
+    with TemporaryDirectory() as folder:
+        with ZipFile(source) as archive:
+            archive.extractall(folder)  # source_archive validates the allowlist, paths and file types first.
+        rebuilt = Path(folder).resolve() / tools["SOURCE_ROOT"]
+        require(tools["source_archive"](rebuilt) == source.read_bytes(), "Source archive did not reproduce.")
+        document = runpy.run_path(str(rebuilt / "portable/build.py"))["build"]().encode("utf-8")
+    require(html.read_bytes() == document, "Tested portable HTML differs from the release source.")
+    passes = browser_log.read_text(encoding="utf-8").splitlines()
+    require("PASS portable and encrypted reader, offline. Real narrative model verified." in passes,
+            "Supply the successful portable/verify-projects.cjs result with real model weights.")
+    portable = assets / "bymyself.ai-portable.zip"
+    readme = (repo / "portable/README.md").read_text(encoding="utf-8")
+    readme = readme.replace("(../README.md#", f"({GITHUB}/blob/{head}/README.md#")
+    readme = readme.replace("Open the built `bymyself.ai.html`", "Open the included `BYMYSELF.ai.html`")
+    with ZipFile(portable, "x") as archive:
+        for name, data in [(tools["PORTABLE_HTML"], document), ("LICENSE", (repo / "LICENSE").read_bytes()),
+                           ("README.md", readme.encode("utf-8"))]:
+            info = ZipInfo(name)
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            archive.writestr(info, data, compress_type=ZIP_DEFLATED)
+    tools["verify_portable"](portable.read_bytes())
+    return source, portable
+
+
+def check_windows_browser(path, html):
+    log = path.read_text(encoding="utf-8")
+    require(re.search(rf"\b{digest(html)}\s+\*?portable\.html\b", log) and
+            "PASS portable and encrypted reader, offline. Real narrative model verified." in log,
+            "Windows browser log must match the tested HTML digest and a successful model run.")
+
+
+def verify_mac(repo, archive, notary, model_log, tools):
+    submission = load(notary)
+    require(submission.get("status") == "Accepted" and
+            re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", submission.get("id", "")),
+            "Apple notarization was not accepted or has no submission ID.")
+    model = model_log.read_text(encoding="utf-8")
+    require(all(model.count(f"PASS {n} —") >= 2 for n in range(1, 6)) and
+            model.count("PASS temporary vault removed.") >= 2 and "SKIP 4" not in model,
+            "Two successful five-phase runs with staged local weights are required on the separate Mac QA copy.")
+    metadata = plistlib.loads((repo / "packaging/Info.plist").read_bytes())
+    tools["verify_app"](archive.read_bytes(), metadata["CFBundleShortVersionString"], repo, archive.name)
+    with TemporaryDirectory() as folder:
+        run("ditto", "-x", "-k", archive, folder)
+        app = Path(folder) / "bymyself.ai.app"
+        contents = app / "Contents"
+        run(repo / "scripts/verify-app", app)
+        require(plistlib.loads((contents / "Info.plist").read_bytes()) == metadata,
+                "Mac Info.plist differs from the pinned source.")
+        identity = run("codesign", "-dvvv", app)
+        require(all(line in identity for line in (f"TeamIdentifier={MAC_TEAM}", "Authority=Developer ID Application:",
+                "(runtime)", "Timestamp=")), "Mac signing identity, runtime or timestamp mismatch.")
+        resources = contents / "Resources/BYMYSELF_BYMYSELFCore.bundle/Contents/Resources"
+        for path in (repo / "Sources/BYMYSELFCore/Resources").iterdir():
+            require((resources / path.name).read_bytes() == path.read_bytes(), f"Mac resource mismatch for {path.name}.")
+        require(not list(app.rglob("*.gguf")), "Do not distribute model weights.")
+        executable = contents / "MacOS/bymyself"
+        arches = sorted(run("lipo", "-archs", executable).split())
+        require(arches == ["arm64", "x86_64"], "Expected a universal Mac build.")
+        for arch in arches:
+            command = ["arch", "-" + arch, executable]
+            run(*command, "--verify-offline-boundary")
+            result = run(*command, "--verify-project-phases")
+            require(all(f"PASS {n} —" in result for n in [1, 2, 3, 5]) and "PASS temporary vault removed." in result,
+                    f"Offline project phases failed for {arch}.")
+    return {"buildNumber": metadata["CFBundleVersion"], "signedTeamID": MAC_TEAM,
+            "architectures": arches, "notarization": {"id": submission["id"], "status": submission["status"]},
+            "archiveSHA256": digest(archive), "gatekeeperAccepted": True, "stapleValidated": True,
+            "offlineBoundaryVerified": True, "archiveProjectPhases": [1, 2, 3, 5],
+            "separateModelQAPhases": [1, 2, 3, 4, 5]}
+
+
+def notes_for(repo, version, desktop, windows_browser):
+    obj = load(repo / f"docs/releases/{version}.json")
+    requirements = [
+        "This beta includes a portable ZIP. Extract it and open BYMYSELF.ai.html from disk in a browser "
+        "that supports Web Crypto on local files. The optional narrative needs WebAssembly SIMD in the browser "
+        "and separate local Qwen2.5 1.5B Instruct Q4_K_M GGUF weights. No model weights are bundled."
+    ]
+    verification = [
+        "The source ZIP reproduced byte for byte. It rebuilt the tested portable HTML. Offline Chromium "
+        "checks covered synthetic imports, updated briefs, exact citations, local model generation, "
+        "cross-project discovery and the encrypted reader. Other browsers and extensions have their own permissions."
+    ]
+    if windows_browser:
+        verification.append("The same portable HTML and encrypted reader passed offline browser tests on "
+                            "Windows x64 with local model weights. This check covers the browser edition only.")
+    if "macos" in desktop:
+        requirements.append("The Mac app requires macOS 14 or later. Extract the ZIP and move bymyself.ai to Applications.")
+        verification.append("The extracted Mac app passed signature, entitlement, stapled ticket and Gatekeeper checks. "
+                            "Both executable slices passed offline socket and project checks on Apple Silicon, "
+                            "with x86-64 under Rosetta. A separate QA copy ran all five phases with local weights. "
+                            "Physical Intel hardware remains untested.")
+    if "linux" in desktop:
+        requirements.append("On Ubuntu 24.04 x64, extract with permissions intact and run ./bymyself as a regular "
+                            "desktop user. The launcher requires Python 3, libseccomp2 and Chromium sandbox support.")
+        verification.append("The Linux x64 package passed direct-launch rejection, kernel socket filtering, "
+                            "classification, encrypted export and all five project phases.")
+    if "windows" in desktop:
+        requirements.append("Windows 11 x64 needs Windows Sandbox. Follow the included README to launch "
+                            "windows-sandbox.ps1 with a dedicated read-only input directory and an empty output directory.")
+        verification.append("The Windows x64 package passed host rejection, Windows Sandbox checks, "
+                            "classification, encrypted export and all five project phases.")
+    absent = [label for name, (label, _) in REVIEW["PLATFORMS"].items() if name not in desktop]
+    if absent:
+        names = ", ".join(absent[:-1]) + " and " + absent[-1] if len(absent) > 1 else absent[0]
+        requirements.append(f"This beta has no native download for {names}.")
+    obj["installation"]["requirements"] = "\n\n".join(requirements)
+    obj["installation"]["rollback"] = ("Back up your encrypted vault and keep the previous app. "
+        "Test the update on a copy. To roll back, reopen the untouched backup with the previous version. "
+        "Older writers may drop new analysis fields.")
+    obj["effects"]["dependencies"] = ("The CPU kernel runs natively on Mac and as WebAssembly in the browser. "
+        "Linux and Windows desktop packages use pinned Electron runtimes. Model weights are optional and separate.")
+    obj["verification"] = verification
+    return obj
+
+
+def prepare(args, output):
+    repo = args.source_tree.resolve()
+    base_manifest = load(args.manifest or repo / "site/releases.json")
+    base = base_manifest["review"]["toRevision"].rsplit("/", 1)[-1]
+    paths = REVIEW["source_paths"](repo, base, args.head)
+    version = plistlib.loads((repo / "packaging/Info.plist").read_bytes())["CFBundleShortVersionString"]
+    require(load(repo / "desktop/package.json")["version"] == version, "Desktop and Mac versions disagree.")
+    url = f"{GITHUB}/releases/download/v{version}/"
+    tools = runpy.run_path(str(repo / "infra/firebase/artifacts.py"))
+    assets = output / "assets"
+    assets.mkdir()
+    record = {"version": version, "sourceCommit": args.head, "sourceURL": f"{GITHUB}/tree/{args.head}",
+              "baselineCommit": base, "scope": "Desktop Vault beta", "independentAudit": False}
+    source, portable = source_and_portable(repo, args.head, assets, args.portable_html, args.portable_log, tools)
+    record["portable"] = {"htmlSHA256": digest(args.portable_html), "projectPhasesVerified": [1, 2, 3, 4, 5],
+                          "host": "Chromium", "offlineReaderVerified": True, "modelWeightsIncluded": False}
+    if args.windows_browser_log:
+        check_windows_browser(args.windows_browser_log, args.portable_html)
+        record["portable"]["windowsX64BrowserVerified"] = True
+    record["sourceArchive"] = {"reproducedByteForByte": True, "portableHTMLMatchesPinnedCheckout": True}
+    offers, inputs = [], {}
+    for key, label in (("macos", "macOS"), ("linux", "Linux"), ("windows", "Windows")):
+        origin = getattr(args, key)
+        first, second = ((args.notary, args.mac_model_log) if key == "macos" else
+                         (getattr(args, key + "_smoke"), getattr(args, key + "_runtime")))
+        if not any((origin, first, second)):
+            continue
+        require(all((origin, first, second)), f"Supply the {label} ZIP and both evidence inputs together.")
+        expected = f"bymyself.ai-{label}" + ("" if key == "macos" else "-x64") + ".zip"
+        require(origin.name == expected and origin.is_file() and not origin.is_symlink(), f"Expected {expected}.")
+        dest = assets / expected
+        shutil.copyfile(origin, dest)
+        if key == "macos":
+            record[label] = verify_mac(repo, dest, first, second, tools)
+        else:
+            require(first.is_file() and not first.is_symlink(), "Supply a regular smoke receipt.")
+            receipt = assets / f"{key}-smoke.json"
+            shutil.copyfile(first, receipt)
+            inputs[key + "_smoke"] = receipt
+            inputs[key + "_runtime"] = second
+        offers.append((key, dest, url + dest.name))
+    desktops = {key for key, _, _ in offers}
+    downloads = REVIEW["downloads_from"](offers, set(), desktops - {"macos"}, repo, version, GITHUB, **inputs)
+    notes = output / "release-input.json"
+    save(notes, notes_for(repo, version, desktops, args.windows_browser_log))
+    summary, effects, install, verified, changes, questions = REVIEW["notes_from"](notes, paths)
+    manifest, review = REVIEW["updated_manifest"](base_manifest, version, base, args.head, GITHUB,
+                                                summary, downloads, questions)
+    markdown = REVIEW["markdown"](version, review, downloads, summary, effects, install, verified, changes)
+    markdown = markdown.replace(f"# bymyself.ai {version}\n", f"# bymyself.ai {version} beta\n", 1)
+    if not downloads:
+        markdown = markdown.replace("This draft is for source review. Download links require verified release builds.\n", "")
+    for key, path, label in (("portable", portable, "Portable browser edition"), ("source", source, "Source ZIP")):
+        manifest[key] = {"status": "available", "version": version, "url": url + path.name, "sha256": digest(path)}
+        markdown += f"- [{label}]({url}{path.name}) with SHA-256 `{digest(path)}`\n"
+    manifest["portable"]["distribution"] = "browser"
+    save(assets / "release-manifest.json", manifest)
+    (output / "release-notes.md").write_text(markdown, encoding="utf-8")
+    privacy = f"# bymyself.ai {version} beta privacy review\n\n" + "\n\n".join(effects.values())
+    privacy += (f"\n\nModel outputs may be wrong. Check each cited passage. The portable edition uses your browser's "
+                "permissions. Disconnect the device to keep the entire browser offline.\n\n"
+                f"[Build record]({url}build-record.json) · [Threat model]({GITHUB}/blob/{args.head}/docs/threat-model.md)\n")
+    (assets / "PRIVACY-REVIEW.md").write_text(privacy, encoding="utf-8")
+    for key, path, _ in offers + [("portable", portable, url + portable.name)]:
+        smoke = inputs.get(key + "_smoke")
+        inventory = INVENTORY["inventory"](path, args.head, smoke if key == "linux" else None,
+                                           smoke if key == "windows" else None, source_tree=repo)
+        require(inventory["metadata"]["component"]["version"] == version, "Unexpected inventory version.")
+        save(assets / (path.stem.removesuffix("-x64") + ".cdx.json"), inventory)
+        if smoke:
+            report = load(smoke)
+            require(not re.search(r"(/Users/|/home/|/private/|/var/folders/|[A-Z]:\\)", json.dumps(report)),
+                    "Review local paths in native receipts before publication.")
+            record[key] = {"report": report}
+    record["verificationCompletedUTC"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    record["subjects"] = {path.name: digest(path) for path in sorted(assets.glob("*.zip"))}
+    save(assets / "build-record.json", record)
+    sums = "".join(f"{digest(path)}  {path.name}\n" for path in sorted(assets.iterdir()))
+    (assets / "SHA256SUMS.txt").write_text(sums, encoding="ascii")
+    REVIEW["source_paths"](repo, base, args.head)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-tree", type=Path, default=Path.cwd())
+    parser.add_argument("--head", required=True, help="Full reviewed Git commit")
+    parser.add_argument("--out", type=Path, required=True, help="New directory outside the checkout")
+    parser.add_argument("--manifest", type=Path, help="Previous reviewed release index, defaults to site/releases.json")
+    parser.add_argument("--portable-html", type=Path, required=True, help="Exact HTML tested by verify-projects.cjs")
+    parser.add_argument("--portable-log", type=Path, required=True, help="Successful offline browser run with local model")
+    parser.add_argument("--windows-browser-log", type=Path, help="Optional Windows browser run with portable.html digest")
+    parser.add_argument("--macos", type=Path)
+    parser.add_argument("--notary", type=Path, help="Accepted notarytool JSON")
+    parser.add_argument("--mac-model-log", type=Path, help="Two-architecture log for separate, model-enabled QA copy")
+    for target in ("linux", "windows"):
+        for suffix in ("", "-smoke", "-runtime"):
+            parser.add_argument("--" + target + suffix, type=Path)
+    args = parser.parse_args()
+    require(not args.out.exists() and not args.out.is_symlink() and
+            not args.out.resolve().is_relative_to(args.source_tree.resolve()), "Use a fresh directory outside the checkout.")
+    with TemporaryDirectory(dir=args.out.parent) as stage:
+        output = Path(stage) / "review"
+        output.mkdir(mode=0o700)
+        prepare(args, output)
+        os.rename(output, args.out)
+    print(f"Review {args.out}/release-notes.md and {args.out}/assets before publication.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except subprocess.CalledProcessError as exc:
+        sys.exit(exc.output or exc.stderr or f"Verification failed for {exc.cmd[0]}.")
+    except (OSError, BadZipFile, ValueError, KeyError, TypeError) as exc:
+        sys.exit(f"Release evidence stopped. {exc}")

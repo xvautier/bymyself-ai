@@ -18,7 +18,8 @@ def hashes(value):
     return [{"alg": "SHA-256", "content": value}]
 
 
-def inventory(archive_path, revision, linux_smoke, windows_smoke=None):
+def inventory(archive_path, revision, linux_smoke, windows_smoke=None, *, source_tree=None):
+    tree = source_tree or Path(__file__).resolve().parents[1]
     with archive_path.open("rb") as stream:
         digest = checksum(stream)
     components = []
@@ -28,6 +29,15 @@ def inventory(archive_path, revision, linux_smoke, windows_smoke=None):
             version = metadata["CFBundleShortVersionString"]
             if linux_smoke or windows_smoke:
                 raise ValueError("Unexpected desktop receipt with the Mac ZIP.")
+        elif archive_path.name == "bymyself.ai-portable.zip":
+            if linux_smoke or windows_smoke:
+                raise ValueError("Unexpected desktop receipt with the portable ZIP.")
+            validators = runpy.run_path(str(tree / "infra/firebase/artifacts.py"))
+            validators["verify_portable"](archive_path.read_bytes())
+            version = plistlib.loads((tree / "packaging/Info.plist").read_bytes())["CFBundleShortVersionString"]
+            expected = runpy.run_path(str(tree / "portable/build.py"))["build"]().encode("utf-8")
+            if archive.read(validators["PORTABLE_HTML"]) != expected:
+                raise ValueError("Portable HTML differs from the checked-out release.")
         elif archive_path.name in {"bymyself.ai-Linux-x64.zip", "bymyself.ai-Windows-x64.zip"}:
             is_linux = "Linux" in archive_path.name
             platform = "linux" if is_linux else "windows"
@@ -35,7 +45,7 @@ def inventory(archive_path, revision, linux_smoke, windows_smoke=None):
                 raise ValueError("Unexpected receipt for a different platform.")
             prefix = "" if is_linux else "runtime/"
             version = json.loads(archive.read(f"bymyself.ai/{prefix}resources/app/package.json"))["version"]
-            packaging = runpy.run_path(str(Path(__file__).resolve().parents[1] / "desktop/package.py"))
+            packaging = runpy.run_path(str(tree / "desktop/package.py"))
             report = packaging["validate_receipt"](platform, version, archive_path,
                                                   linux_smoke if is_linux else windows_smoke)
             for name, value in sorted(report["runtimeVersions"].items()):

@@ -3,607 +3,220 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Bymyself One is a personal AI appliance for the household. Explore the family vision, the isolated device preview, standalone air-gapped use, and purchase and rental prices.">
-  <meta name="theme-color" content="#faf8f3">
-  <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>Bymyself One — Own your intelligence</title>
-  <link rel="canonical" href="https://bymyself.ai/">
-  <link rel="icon" type="image/png" href="icon.png">
-  <link rel="stylesheet" href="styles.css">
-  <script src="app.js" defer></script>
+  <meta name="theme-color" content="#faf9f2">
+  <link rel="icon" href="/icon.png">
+  <link rel="stylesheet" href="/styles.css">
+  <title>bymyself.ai — A private home for your AI chats</title>
+  <meta name="description" content="Keep your AI conversations and notes in an encrypted vault on your computer. Search across tools, trace decisions and build project briefs with clickable sources, offline.">
+  <script defer src="/app.js"></script>
 </head>
-<body id="top">
-  <a class="skip-link" href="#main">Skip to content</a>
-  <header class="launch-header">
-    <div class="header-inner shell">
-      <a class="wordmark" href="#top" aria-label="Bymyself home">
-        <span class="spark" aria-hidden="true">✳</span>
-        <span>bymyself<span class="wordmark-domain">.ai</span></span>
-      </a>
-      <nav class="site-nav" aria-label="Main navigation">
-        <a href="#for-home">For home</a>
-        <a href="#for-work">Work from home</a>
-        <a href="#os">Bymyself OS</a>
-        <a href="#download">Desktop Vault</a>
-        <a href="/specs">Specifications</a>
-        <a href="#privacy">Privacy</a>
-      </nav>
-      <a class="button nav-cta" href="#contact">Pricing</a>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<svg aria-hidden="true" width="0" height="0" class="symbols" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+  <symbol id="up" viewBox="0 0 24 24"><path d="M5 19 19 5H6m13 0v13"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12L7 10m5 5 5-5M4 15v5h16v-5"/></symbol>
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM2 10h20"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="11" rx="2.5"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H3v13h2"/></symbol>
+</svg>
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="/" aria-label="bymyself.ai home"><img src="/icon.png" width="34" height="34" alt="">bymyself.ai</a>
+    <nav aria-label="Main">
+      <a href="/#project-briefs">How it works</a>
+      <a href="/trust">Privacy</a>
+      <a class="gh" href="https://github.com/xvautier/bymyself-ai/tree/v0.8.1">GitHub <svg class="ico"><use href="#up"/></svg></a>
+    </nav>
+    <a class="button small" href="/#downloads">Download <svg class="ico"><use href="#down"/></svg></a>
+  </div>
+</header>
+<main id="main">
+  <section class="wrap hero">
+    <div class="intro">
+      <div class="eyebrow"><span class="dot"></span> Offline by design</div>
+      <h1>A private home<br>for your <em>AI chats.</em></h1>
+      <p>Search chats and notes from different tools in one encrypted vault. Trace a decision back to the exact message, even when you’re offline.</p>
+      <div class="actions">
+        <a class="button" href="#downloads" id="primary"><svg class="ico"><use href="#down"/></svg><span>Get bymyself.ai</span></a>
+        <a class="more" href="#project-briefs">Try the demo <svg class="ico"><use href="#arrow"/></svg></a>
+      </div>
+      <p class="fine">Free and open source <span>·</span> No account required</p>
     </div>
-  </header>
+    <svg class="art" viewBox="0 0 600 500" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <pattern id="dot-grid" width="5" height="5" patternUnits="userSpaceOnUse">
+          <circle cx="2" cy="2" r=".75" fill="#274633" opacity=".5" stroke="none"/>
+        </pattern>
+        <pattern id="shade" patternUnits="userSpaceOnUse" width="4" height="4" patternTransform="rotate(25)">
+          <path d="M1 0v4" stroke-width="1.2" stroke="#142d21" opacity=".55"/>
+        </pattern>
+        <g id="spark" fill="currentColor" stroke="none">
+          <path d="M0-21Q2-2 16 0Q2 1 0 21Q-2 1-16 0Q-2-2 0-21"/>
+        </g>
+        <g id="paper">
+          <rect width="273" height="161" rx="8" fill="#fffef6"/>
+          <path d="M22 24h43m-43 12h90M22 58h220m-220 12h154M22 91h180m-180 12h223" fill="none" stroke-width="2"/>
+        </g>
+        <g id="rivet"><circle r="4" fill="#faf9f2"/><path d="m-1 1 2-2" stroke-width="1"/></g>
+      </defs>
+      <g stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+        <path d="M85 366 258 270 567 349 397 476Q382 488 358 482Z" fill="url(#dot-grid)" stroke="none"/>
+        <path d="M89 354 362 451 506 374 396 456 372 465Z" fill="currentColor"/>
+        <path d="M54 212c-97 145 434 239 500 14 11-39 3-73-24-101" fill="none" stroke-dasharray="5 7" stroke-width="1.6"/>
+        <path d="M80 231 256 135 535 212 360 317Z" fill="#375743"/>
+        <path d="m80 231 176-96v141L80 369Z" fill="#95ac6e"/>
+        <path d="m80 231 176-96v141L80 369Z" fill="url(#shade)"/>
+        <g transform="matrix(1 .294 -.17 1 264 39)">
+          <path d="M0 189V25q0-7 7-7h135l12-15q3-4 10-4h81q8 0 8 8v182Z" fill="#e48b64"/>
+          <path d="M170 9h58" stroke-width="2"/>
+          <use href="#paper" transform="translate(-9 28) scale(.965)"/>
+        </g>
+        <g transform="matrix(1 .294 -.063 1 204 66)">
+          <path d="M0 208V9Q0 0 9 0h64q7 0 10 5l10 15h168q9 0 9 8v180Z" fill="#b8b1f2"/>
+          <path d="M17 11h35"/>
+          <use href="#paper" transform="translate(-7 34)"/>
+        </g>
+        <g transform="matrix(1 .294 .025 1 155 98)">
+          <path d="M0 189V29q0-9 9-9h80l11-16q3-4 10-4h73q9 0 9 9v11h68q8 0 8 8v161Z" fill="#ffc96b"/>
+          <path d="M116 11h50"/>
+          <use href="#paper" transform="translate(-9 38)"/>
+        </g>
+        <g transform="matrix(1 .294 .11 1 103 139)">
+          <rect width="268" height="183" y="9" x="8" rx="9" fill="#e6ecd8"/>
+          <rect width="270" height="180" rx="9" y="15" fill="#fffef6"/>
+          <path d="M25 41h16m11 0h40m-67 13h118m-118 35h120m-120 12h180" fill="none" stroke-width="2.6"/>
+          <path d="M24 73h165" stroke="#fbd67e" stroke-width="11" stroke-linecap="square"/>
+          <path d="M25 73h163m7 0h44"/>
+          <path d="M201 40q54-4 50 6t-50-6m-9 0 8-1" stroke-width="1.6" fill="none"/>
+        </g>
+        <path d="M80 231 360 317 535 212v118q0 10-8 15L367 451q-7 4-17 1L90 371q-10-4-10-13Z" fill="#d7ef9d"/>
+        <path d="M360 317 535 212v118q0 10-8 15L367 451l-7 2Z" fill="#8cb470"/>
+        <path d="M360 317 535 212v118q0 10-8 15L367 451l-7 2Z" fill="url(#shade)"/>
+        <path d="m80 244 280 88 175-107v-12L360 319 80 235Z" fill="#243c2d" stroke="none"/>
+        <path d="M74 227 121 202l1 11-32 17 270 83 165-100-13-4 2-10 28 10-182 112Z" fill="#ebf7c5"/>
+        <path d="m74 227 286 94 182-112v14L360 337 74 243Z" fill="#c9e899"/>
+        <path d="m360 321 182-112v14L360 337Z" fill="#8eb270"/>
+        <path d="M92 353q0 6 7 8l82 26m154 48 13 4v-29" fill="none" stroke="#7a995a" stroke-width="1.5"/>
+        <g transform="matrix(1 .31 0 1 147 282)">
+          <rect x="2" y="4" width="149" height="60" rx="5" fill="#203d2c"/>
+          <rect width="149" height="60" rx="5" fill="#f9f7e5"/>
+          <use href="#rivet" transform="translate(10 30)"/><use href="#rivet" transform="translate(139 30)"/>
+          <rect x="20" y="9" width="109" height="42" rx="2" fill="#fffef6"/>
+          <path fill="#223d2c" d="M75 27C96 10 94 19 79 30 94 47 92 48 75 34 57 48 56 45 71 30 57 13 58 13 75 27Z"/>
+        </g>
+        <path d="M414 333q0-6 6-10l56-36q8-5 8 3v9q0 6-6 10l-56 36q-8 5-8-3Z" fill="#203a2a"/>
+        <path d="M418 341 476 304q4-2 4-6" fill="none" stroke="#e1efa4"/>
+        <use href="#spark" transform="translate(96 102) scale(1.2)"/>
+        <use href="#spark" transform="translate(128 74) scale(.53)"/>
+        <use href="#spark" transform="translate(555 364) scale(1.05)"/>
+        <use href="#spark" transform="translate(503 403) scale(.5)"/>
+        <path d="m425 54 16-31m-1 43 33-18m-63 1 2-17" fill="none" stroke-width="2.8"/>
+        <path d="M18 273c-2 75 155 157 360 116q100-20 158-77" stroke-dasharray="5 7" stroke-width="1.6" fill="none"/>
+        <g transform="translate(539 310) rotate(-43)">
+          <path d="M-17-12 24 0-17 12l6-12Z" fill="#fffef6"/>
+          <path d="M-11 0h35l-41 12Z" fill="#f29869"/>
+        </g>
+      </g>
+    </svg>
+  </section>
+  <div class="wrap imports" aria-label="Supported imports">
+    <span class="eyebrow">Import from</span>
+    <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 8 4-4 8 0 4 4v8l-4 4H8l-4-4zM9 9l3 3-3 3m5 0h2"/></svg>Codex</span>
+    <span><svg viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="2.2" d="M12 2v20M2 12h20M5 5l14 14M5 19 19 5M8 3l8 18M3 8l18 8M3 16l18-8M8 21l8-18"/></svg>Claude Code</span>
+    <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1Q13 11 23 12Q13 13 12 23Q11 13 1 12Q11 11 12 1" fill="currentColor"/></svg>Gemini CLI</span>
+    <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11C2 0 11 3 12 6 13 3 22 0 21 11M4 9q6 5 8-3 2 8 8 3l1 7q-9 10-18 0ZM9 14v2m6-2v2M1 12v4m22-4v4"/></svg>Copilot CLI</span>
+    <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2h11l5 5v15H4zM14 2v6h6M8 12h8m-8 4h5"/></svg>Local files</span>
+  </div>
 
-  <main id="main" tabindex="-1">
-    <section class="launch-hero shell" aria-labelledby="hero-title">
-      <div class="hero-copy">
-        <p class="eyebrow">Bymyself One</p>
-        <h1 id="hero-title">Own your intelligence.</h1>
-        <p class="hero-summary">Local AI for your workday and your household, on one computer you own.</p>
-        <dl class="hero-pricing">
-          <div>
-            <dt>Purchase</dt>
-            <dd>US$10,400</dd>
-          </div>
-          <div>
-            <dt>Rental</dt>
-            <dd>US$420<span> / month</span></dd>
-          </div>
-        </dl>
-        <div class="actions">
-          <a class="button action-primary" href="#contact">See pricing</a>
-          <a class="button action-secondary" href="#os">Explore Bymyself OS</a>
-        </div>
-      </div>
-      <figure class="hero-figure">
-        <img src="concept-one.webp" alt="Compact ivory Bymyself One concept with a rounded ribbed enclosure and a black base" width="1536" height="1024" fetchpriority="high">
-        <figcaption>Product concept</figcaption>
-      </figure>
-    </section>
-
-    <section class="one-section page-section shell" id="one" aria-labelledby="one-title">
-      <div class="section-heading">
-        <p class="eyebrow">Bymyself One</p>
-        <h2 id="one-title">A companion for the whole household.</h2>
-        <p>Bymyself One puts a dedicated computer for local AI in your home. The reference design pairs an NVIDIA DGX Spark with a removable, 3D-printed enclosure.</p>
-        <p><a href="/specs">View the reference hardware specifications</a></p>
-      </div>
-      <figure class="one-figure">
-        <img src="concept-living.webp" alt="A rounded Bymyself One concept on a sunlit shelf alongside books and a plant" width="1200" height="800" loading="lazy">
-        <figcaption>Product concept · Bymyself One in a home workspace</figcaption>
-      </figure>
-      <section class="household-vision" id="for-home" aria-labelledby="home-title">
-        <p class="eyebrow">Household vision</p>
-        <h3 id="home-title">A day with Bymyself One</h3>
-        <p>One appliance for the family, with separate profiles and private conversation histories on the roadmap.</p>
-        <div class="audience-paths">
-          <article id="for-work" aria-labelledby="work-title">
-            <p class="eyebrow">8:45 a.m. · Work from home</p>
-            <h4 id="work-title">Your workday, on your own AI.</h4>
-            <p>At your home desk, ask why a test is failing, then review the suggested code change. Before a call, compare two document excerpts and use the differences to sharpen your report.</p>
-          </article>
-          <article aria-labelledby="teen-title">
-            <p class="eyebrow">4 p.m. · Teen study time</p>
-            <h4 id="teen-title">Build understanding with practice.</h4>
-            <p>A teenager gets a hint on an algebra problem, tries it, then asks for another problem to check their reasoning.</p>
-          </article>
-          <article aria-labelledby="child-title">
-            <p class="eyebrow">6:30 p.m. · Learn together</p>
-            <h4 id="child-title">Make reading time fun.</h4>
-            <p>A younger child and a parent ask for a short dinosaur story at the child’s reading level. They take turns reading it to each other.</p>
-          </article>
-        </div>
-      </section>
-    </section>
-
-    <section class="privacy-section" id="privacy" aria-labelledby="privacy-title">
-      <div class="shell page-section">
-        <div class="section-heading">
-          <h2 id="privacy-title">Choose how you connect.</h2>
-        </div>
-        <div class="device-modes">
-          <article id="shared-device" aria-labelledby="shared-device-title">
-            <h3 id="shared-device-title">Isolated device preview</h3>
-            <p>The device-sharing preview lets a paired client ask the appliance’s local model a question. Both use a dedicated, physically isolated home network with no internet uplink. Disconnect the client from other networks, including cellular, before use.</p>
-            <p>On Mac, <strong>Add a Device</strong> helps find the appliance on that network. The browser companion is designed for iPhone, Android, Mac, and Windows. Pair using the appliance’s secure local address and a code from the owner.</p>
-            <p><a href="#device-preview-download">Get the Mac pairing preview</a></p>
-          </article>
-          <article aria-labelledby="air-gap-title">
-            <h3 id="air-gap-title">Air-gapped mode</h3>
-            <p>Use the appliance directly with networking and discovery disabled. Models and files stay on the appliance, with no internet connectivity, telemetry, cloud fallback, or remote maintenance.</p>
-          </article>
-        </div>
-        <div class="privacy-details">
-          <div class="privacy-copy">
-            <h3>Updates you can hold.</h3>
-            <p>Purchase includes two years of software and model updates on sealed physical media. The update process calls for checking the signature on the appliance before installing. Keep the media with your own records.</p>
-            <p>Removable panels are designed to make service ports and replaceable parts accessible. The Privacy Passport records software versions, service history, and offline checks.</p>
-            <p><a href="/trust">Privacy and security of current releases</a></p>
-          </div>
-          <figure class="service-figure">
-            <img src="concept-service.webp" alt="Concept board showing a vented lid, detachable enclosure parts, and examples of access for servicing" width="1400" height="717" loading="lazy">
-            <figcaption>Product concept · enclosure, ventilation, and service access</figcaption>
-          </figure>
-        </div>
-      </div>
-    </section>
-
-    <section class="contact-section" id="contact" aria-labelledby="contact-title" data-commercial-contact="pending">
-      <div class="shell page-section pricing-inner">
-        <div class="section-heading">
-          <h2 id="contact-title">Own it or rent it.</h2>
-          <p>Quinze Softwares Inc. offers Bymyself One for outright purchase or monthly rental.</p>
-        </div>
-        <div class="ownership-options">
-          <article>
-            <h3>Purchase</h3>
-            <p class="plan-price">US$10,400 <span>one time</span></p>
-            <p>Keep using your appliance without recurring fees. Purchase includes two years of signed software and model updates on physical media.</p>
-          </article>
-          <article>
-            <h3>Rental subscription</h3>
-            <p class="plan-price">US$420 <span>/ month</span></p>
-            <p>Use Bymyself One for a monthly fee. Support, physical updates, and returns are handled under the rental terms.</p>
-          </article>
-        </div>
-        <p class="pricing-note">Prices are in US dollars before applicable taxes.</p>
-        <p class="contact-address">Commercial inquiries open soon.</p>
-      </div>
-    </section>
-
-    <section class="os-section page-section shell" id="os" aria-labelledby="os-title">
-      <div class="section-heading">
-        <p class="eyebrow">Bymyself OS</p>
-        <h2 id="os-title">Ask Bymyself directly.</h2>
-        <p>Bymyself OS is the local AI environment for Bymyself One. Start with a question, work through a draft, or ask for help understanding code. In the isolated device preview, a local model answers from your appliance. <a href="#principles">See how it works</a>.</p>
-        <p>The free <a href="#download">Desktop Vault beta</a> saves and searches your AI conversations on your own computer. <a href="#project-briefs">Preview the new project briefs</a> to see how you can trace a decision back to the original chat.</p>
-      </div>
-      <div class="site-tabs" id="site-tabs" role="tablist" aria-label="Bymyself software">
-        <a id="tab-download" role="tab" aria-selected="true" aria-controls="panel-download" href="#download">Desktop Vault</a>
-        <a id="tab-principles" role="tab" aria-selected="false" aria-controls="panel-principles" href="#principles">How it works</a>
-        <a id="tab-review" role="tab" aria-selected="false" aria-controls="panel-review" href="#review">Release review</a>
-        <a id="tab-updates" role="tab" aria-selected="false" aria-controls="panel-updates" href="#updates">Updates</a>
-        <a id="tab-why" role="tab" aria-selected="false" aria-controls="panel-why" href="#why">About</a>
-        <a id="tab-server" role="tab" aria-selected="false" aria-controls="panel-server" href="#server">Server <small>Coming soon</small></a>
-      </div>
-
-      <div class="site-content" id="site-content" tabindex="-1">
-        <section class="site-panel download-panel" id="panel-download" role="tabpanel" aria-labelledby="tab-download" tabindex="0">
-          <div class="download-controls" id="download">
-            <h3 class="vault-release-heading">Desktop Vault <span>0.7.1 beta</span></h3>
-            <div class="hero-actions">
-              <a class="button sample-link" href="#sample">Try the sample</a>
-              <a class="button brief-link" href="#project-briefs">Preview project briefs</a>
-              <a class="button download-button" id="primary-download" aria-describedby="download-note" hidden>Review download</a>
-            </div>
-            <p class="download-note" id="download-note">Available for Apple Silicon Macs and Ubuntu 24.04 x64.</p>
-            <div class="download-options">
-              <details class="platform-chooser" id="os-choices" open>
-                <summary id="os-choice-label">Choose your operating system</summary>
-                <ul class="platform-list" id="platform-list" aria-label="Desktop platforms" hidden>
-                  <li data-platform="macos" hidden>
-                    <button class="platform-action" data-platform-action type="button">macOS</button>
-                    <span data-platform-status></span>
-                  </li>
-                  <li data-platform="windows" hidden>
-                    <span class="platform-label">Windows</span>
-                    <span data-platform-status></span>
-                  </li>
-                  <li data-platform="linux" hidden>
-                    <button class="platform-action" data-platform-action type="button">Linux</button>
-                    <span data-platform-status></span>
-                  </li>
-                </ul>
-                <p id="platform-fallback"><a href="https://github.com/xvautier/bymyself-ai/releases" target="_blank" rel="noopener noreferrer">Browse releases on GitHub</a></p>
-              </details>
-              <details class="source-build" id="build-from-source">
-                <summary>Build from source</summary>
-                <div class="source-body">
-                  <a class="source-link" id="source-link" href="/source/BYMYSELF.ai-source.zip">Get the source code</a>
-                  <p>On macOS, open the source folder in Terminal and run <code>./install.sh</code>. Requires macOS 14 or later, Xcode 16 or later, and Python 3.</p>
-                  <a href="https://github.com/xvautier/bymyself-ai/blob/84698495f2a4115c5f4797b2d2dfc997796d3612/desktop/README.md" target="_blank" rel="noopener noreferrer">Linux build instructions</a>
-                </div>
-              </details>
-            </div>
-          </div>
-          <section class="device-preview-download" id="device-preview-download" aria-labelledby="device-preview-download-title">
-            <h3 id="device-preview-download-title">Add a Device for Mac</h3>
-            <p class="device-preview-meta">Apple-notarized preview · Version 0.8.0 · macOS 14 or later · Apple silicon and Intel</p>
-            <p>Try pairing with an appliance running the isolated device preview.</p>
-            <ol>
-              <li>Unzip the download and open Bymyself on your Mac.</li>
-              <li>Connect to the appliance’s dedicated, physically isolated network. Choose <strong>Add a Device</strong> and select the appliance, or enter its trusted local HTTPS address.</li>
-              <li>Confirm the address and enter a one-time pairing code from the appliance owner in your browser.</li>
-            </ol>
-            <div class="device-preview-links">
-              <a class="button download-button" href="https://github.com/xvautier/bymyself-ai/releases/download/v0.8.0-preview.1/bymyself.ai-macOS.zip">Download Mac preview</a>
-              <a href="https://github.com/xvautier/bymyself-ai/releases/tag/v0.8.0-preview.1">Release notes</a>
-              <a href="https://github.com/xvautier/bymyself-ai/releases/download/v0.8.0-preview.1/bymyself.ai-macOS.zip.sha256">SHA-256 checksum</a>
-              <a href="https://github.com/xvautier/bymyself-ai/blob/1dab250a251179aaf3b7df4c37202f4d551c98ad/device/README.md">Appliance setup</a>
-            </div>
-          </section>
-          <p class="sample-notice">This sample uses fictional conversations. Your own files stay in the desktop app.</p>
-          <section class="sample-board" id="sample" aria-labelledby="sample-title">
-            <h3 id="sample-title" tabindex="-1">Community garden</h3>
-            <p class="sample-intro">Search this sample library, then open a conversation to read the saved reply.</p>
-            <div class="sample-toolbar" id="sample-search-controls" hidden>
-              <label for="sample-search">Search conversations</label>
-              <input id="sample-search" type="search" placeholder="Try “watering” or “tools”" autocomplete="off" spellcheck="false" aria-controls="sample-records">
-              <button class="button" id="sample-reset" type="button" hidden>Clear search</button>
-            </div>
-            <h4>Saved conversations</h4>
-            <p class="sample-status" id="sample-status" role="status">3 conversations</p>
-            <div class="sample-records" id="sample-records">
-              <details name="sample-record" open>
-                <summary>
-                  <span class="record-title">Watering plan</span><small>Claude Code</small>
-                  <span class="record-question">What watering schedule did we agree on?</span>
-                </summary>
-                <div class="sample-answer"><strong>Assistant</strong><p>Monday and Thursday mornings. After rain, check the soil first and skip the visit if it’s still damp.</p></div>
-              </details>
-              <details name="sample-record">
-                <summary>
-                  <span class="record-title">Seed swap signup</span><small>Codex</small>
-                  <span class="record-question">What should we put on the seed swap signup sheet?</span>
-                </summary>
-                <div class="sample-answer"><strong>Assistant</strong><p>Leave space for the plant variety, how many packets someone can bring, and which seeds they’d like to take home.</p></div>
-              </details>
-              <details name="sample-record">
-                <summary>
-                  <span class="record-title">Tool shed inventory</span><small>Text transcript</small>
-                  <span class="record-question">Which tools should we bring to the next workday?</span>
-                </summary>
-                <div class="sample-answer"><strong>Assistant</strong><p>We have three spades in the shed. Bring extra gloves and a wheelbarrow for the compost.</p></div>
-              </details>
-            </div>
-          </section>
-          <section class="vault-preview" id="project-briefs" aria-labelledby="brief-title">
-            <p class="eyebrow">Desktop Vault 0.8.1 · Release candidate</p>
-            <h3 id="brief-title">Why did the watering days change?</h3>
-            <p class="brief-lead">A project brief brings decisions from different chats together. Select a source in this fictional example to see the exact words behind the change.</p>
-            <div class="brief-example">
-              <div class="brief-timeline">
-                <h4>Community garden</h4>
-                <ol>
-                  <li>
-                    <span class="brief-date">May 29 · First plan</span>
-                    <p>Water on Tuesday and Friday mornings.</p>
-                    <button type="button" aria-controls="brief-original" aria-pressed="false" hidden>Source [1]</button>
-                  </li>
-                  <li>
-                    <span class="brief-date">June 4 · Change of plan</span>
-                    <p>Move the shifts to Monday and Thursday.</p>
-                    <button type="button" aria-controls="brief-change" aria-pressed="true" hidden>Source [2]</button>
-                  </li>
-                </ol>
-              </div>
-              <div class="brief-reader" aria-label="Saved messages" role="region" aria-live="polite" aria-atomic="true">
-                <article id="brief-original">
-                  <h4>Source [1] · May 29</h4>
-                  <p>We have two volunteers for the early shift. <mark>We decided to water the garden on Tuesday and Friday mornings.</mark> I’ll put the dates on the shared calendar.</p>
-                </article>
-                <article id="brief-change">
-                  <h4>Source [2] · June 4</h4>
-                  <p>The caretaker sent the new opening hours. <mark>We switched the watering schedule to Monday and Thursday mornings because the gate is locked on Tuesdays.</mark> The volunteers can still come before work.</p>
-                </article>
-              </div>
-            </div>
-            <div class="brief-features">
-              <div>
-                <h4>Update the brief</h4>
-                <p>The timeline groups repeated decisions and keeps reversals visible. When you add a conversation, the vault reuses its analysis of unchanged messages.</p>
-              </div>
-              <div>
-                <h4>Draft a summary offline</h4>
-                <p>Choose a local model file to turn selected passages into a short draft. Each paragraph links back to the messages it used.</p>
-              </div>
-              <div>
-                <h4>Compare projects</h4>
-                <p>Find topics that recur across projects. A separate view shows where you described doing the work yourself, like installing drip irrigation in two gardens.</p>
-              </div>
-            </div>
-            <p class="brief-status">Version 0.8.1 is in testing. The <a href="#download">current downloads</a> do not include these features. <a href="/trust#project-privacy">How project data stays local</a></p>
-          </section>
-          <section class="vault-guide" aria-labelledby="guide-title">
-            <div class="guide-heading">
-              <h3 id="guide-title">Start your own vault</h3>
-              <a href="#security">Vault privacy</a>
-            </div>
-            <ol class="guide-steps" role="list">
-              <li><h4>Create a vault</h4><p>Choose a passphrase to protect your local library. Keep it somewhere you can recover it.</p></li>
-              <li><h4>Choose your sources</h4><p>Select the <a href="#sources">AI histories or transcript files</a> you have permission to keep.</p></li>
-              <li><h4>Find a conversation</h4><p>Search for a phrase you remember. Gather related conversations into a project.</p></li>
-            </ol>
-            <p class="guide-links">The desktop beta is free to use. <a href="https://github.com/xvautier/bymyself-ai" target="_blank" rel="noopener noreferrer">Inspect the public source</a>. <a href="/trust#editions">Read about privacy on your platform</a>.</p>
-          </section>
-        </section>
-
-        <section class="site-panel" id="panel-server" role="tabpanel" aria-labelledby="tab-server" tabindex="0">
-          <article class="content-panel" id="server" aria-labelledby="server-title">
-            <h3 id="server-title">BYMYSELF Server</h3>
-            <p><strong>Coming soon.</strong> This separate self-hosted product will use webhooks and connectors to collect context. Its owner controls who can read or contribute. <a href="/trust#server">Read about Server connectivity and privacy.</a></p>
-          </article>
-        </section>
-
-        <section class="site-panel" id="panel-review" role="tabpanel" aria-labelledby="tab-review" tabindex="0">
-          <section class="review-card" id="review" aria-labelledby="review-title">
-            <h3 id="review-title" tabindex="-1">Review the desktop app</h3>
-            <div class="review-body">
-              <p class="review-archive" id="review-archive" hidden><span id="review-availability"></span> <a id="archived-notes">Read the release notes.</a></p>
-              <p class="review-intro" id="review-intro">Inspect the published release notes and source before choosing a download.</p>
-              <div id="review-evidence"></div>
-              <details class="download-details" id="download-details" hidden>
-                <summary>Installation and file checksum</summary>
-                <div class="file-details">
-                  <p id="selected-install" hidden></p>
-                  <p id="selected-install-guide" hidden><a>Desktop installation guide</a></p>
-                  <p><strong>Download SHA-256</strong> <code id="selected-checksum"></code></p>
-                  <p><strong>Local classification is built in.</strong> Choose Start classification to see topic tags appear while the app checks your records offline.</p>
-                </div>
-              </details>
-              <div class="download-consent" id="download-consent" hidden>
-                <div class="download-selection">
-                  <p id="selected-download"></p>
-                  <a class="change-platform" href="#os-choices">Choose another OS</a>
-                </div>
-                <div class="consent-actions">
-                  <a class="button copy-button" id="approved-download">Download</a>
-                  <button class="button consent-decline" id="decline-download" type="button">Skip download</button>
-                </div>
-                <p class="download-status" id="download-status" role="status"></p>
-              </div>
-              <h4 class="review-assistant-title">Ask your AI about this release</h4>
-              <p class="review-intro">Copy a prompt with the public release links, or open it in an assistant below.</p>
-              <div class="review-actions">
-                <button class="button copy-button" id="copy-prompt" type="button" hidden>Copy release review prompt</button>
-                <p class="copy-status" id="copy-status" role="status"></p>
-                <details class="prompt-preview" id="prompt-preview">
-                  <summary>Read the full prompt</summary>
-                  <pre id="prompt-text" tabindex="-1">Explain bymyself.ai like I’m five, then give me a short source-based review of the latest published release. Name the version and exact source revision you reviewed.
-
-  Project repository https://github.com/xvautier/bymyself-ai
-  Public releases https://github.com/xvautier/bymyself-ai/releases
-
-  Use the release notes, pinned source, and revision comparison where available. Explain what changed and what it means for my existing vault. Check file access, storage and encryption, local inference, network access, and updates. Check how the installed app enforces offline use and what a recipient can read from a sharing package.
-
-  Explain how to check the published downloads and whether build or signing evidence ties them to the reviewed source. Cite source paths and lines where you can. Separate verified findings from release claims and identify missing evidence. Keep my vault, messages, passphrase, and private files out of the review.</pre>
-                </details>
-                <noscript>
-                  <p class="manual-copy">Open the full prompt and copy its text to your AI assistant.</p>
-                </noscript>
-              </div>
-              <!--
-              Assistant artwork from @lobehub/icons-static-svg 1.106.0 (https://github.com/lobehub/lobe-icons).
-              Personal AI mark from the official press kit (https://www.humanailabs.co/press).
-
-              MIT License
-
-              Copyright (c) 2023 LobeHub
-
-              Permission is hereby granted, free of charge, to any person obtaining a copy
-              of this software and associated documentation files (the "Software"), to deal
-              in the Software without restriction, including without limitation the rights
-              to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-              copies of the Software, and to permit persons to whom the Software is
-              furnished to do so, subject to the following conditions:
-
-              The above copyright notice and this permission notice shall be included in all
-              copies or substantial portions of the Software.
-
-              THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-              IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-              FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-              AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-              LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-              OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-              SOFTWARE.
-              -->
-              <nav class="assistant-links" aria-label="Open an AI assistant">
-                <a href="https://chatgpt.com/" data-prompt-url="https://chatgpt.com/?prompt=" target="_blank" rel="noopener noreferrer" aria-label="Copy the review prompt and open ChatGPT" title="Copy prompt and open ChatGPT">
-                  <svg fill="currentColor" fill-rule="evenodd" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z" />
-                  </svg>
-                </a>
-                <a href="https://claude.ai/new" data-prompt-url="https://claude.ai/new?q=" target="_blank" rel="noopener noreferrer" aria-label="Copy the review prompt and open Claude" title="Copy prompt and open Claude">
-                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z" fill="#D97757" fill-rule="nonzero" />
-                  </svg>
-                </a>
-                <a href="https://gemini.google.com/app" target="_blank" rel="noopener noreferrer" aria-label="Copy the review prompt and open Gemini" title="Copy prompt and open Gemini">
-                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="#3186FF" />
-                    <path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="url(#lobe-icons-gemini-0-_R_0_)" />
-                    <path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="url(#lobe-icons-gemini-1-_R_0_)" />
-                    <path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="url(#lobe-icons-gemini-2-_R_0_)" />
-                    <defs>
-                      <linearGradient gradientUnits="userSpaceOnUse" id="lobe-icons-gemini-0-_R_0_" x1="7" x2="11" y1="15.5" y2="12">
-                        <stop stop-color="#08B962" />
-                        <stop offset="1" stop-color="#08B962" stop-opacity="0" />
-                      </linearGradient>
-                      <linearGradient gradientUnits="userSpaceOnUse" id="lobe-icons-gemini-1-_R_0_" x1="8" x2="11.5" y1="5.5" y2="11">
-                        <stop stop-color="#F94543" />
-                        <stop offset="1" stop-color="#F94543" stop-opacity="0" />
-                      </linearGradient>
-                      <linearGradient gradientUnits="userSpaceOnUse" id="lobe-icons-gemini-2-_R_0_" x1="3.5" x2="17.5" y1="13.5" y2="12">
-                        <stop stop-color="#FABC12" />
-                        <stop offset=".46" stop-color="#FABC12" stop-opacity="0" />
-                      </linearGradient>
-                    </defs>
-                  </svg>
-                </a>
-                <a href="https://copilot.microsoft.com/" target="_blank" rel="noopener noreferrer" aria-label="Copy the review prompt and open Microsoft Copilot" title="Copy prompt and open Microsoft Copilot">
-                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="M16.295 5.29l-0.242 0.986h-2.32c-1.721 0-3.22 1.197-3.638 2.902l-2.101 8.593H3.798c-2.44 0-4.229-2.342-3.637-4.761l2.106-8.612c0.557-2.274 2.556-3.87 4.85-3.87h5.54c2.44 0 4.23 2.343 3.638 4.761" fill="url(#lobe-icons-copilot-0-_R_0_)" />
-                    <path d="M16.295 5.29l-0.242 0.986h-2.32c-1.721 0-3.22 1.197-3.638 2.902l-2.101 8.593H3.798c-2.44 0-4.229-2.342-3.637-4.761l2.106-8.612c0.557-2.274 2.556-3.87 4.85-3.87h5.54c2.44 0 4.23 2.343 3.638 4.761" fill="url(#lobe-icons-copilot-1-_R_0_)" />
-                    <path d="M7.752 18.758l0.242-0.986h2.321c1.72 0 3.22-1.197 3.637-2.903l2.102-8.593h4.196c2.439 0 4.228 2.343 3.637 4.762l-2.107 8.611c-0.556 2.274-2.555 3.87-4.85 3.87h-5.54c-2.44 0-4.229-2.342-3.638-4.761" fill="url(#lobe-icons-copilot-2-_R_0_)" />
-                    <path d="M7.752 18.758l0.242-0.986h2.321c1.72 0 3.22-1.197 3.637-2.903l2.102-8.593h4.196c2.439 0 4.228 2.343 3.637 4.762l-2.107 8.611c-0.556 2.274-2.555 3.87-4.85 3.87h-5.54c-2.44 0-4.229-2.342-3.638-4.761" fill="url(#lobe-icons-copilot-3-_R_0_)" />
-                    <defs>
-                      <radialGradient cx="0" cy="0" gradientTransform="matrix(-9.77133 19.8405 38.9403 15.7727 12.674 0.587)" gradientUnits="userSpaceOnUse" id="lobe-icons-copilot-0-_R_0_" r="1">
-                        <stop offset=".25" stop-color="#109df2" />
-                        <stop offset=".72" stop-color="#aad445" />
-                        <stop offset=".97" stop-color="#ffd400" />
-                      </radialGradient>
-                      <radialGradient cx="0" cy="0" gradientTransform="matrix(-9.94414 20.7959 24.6537 12.5336 21.948 4.756)" gradientUnits="userSpaceOnUse" id="lobe-icons-copilot-2-_R_0_" r="1">
-                        <stop offset=".07" stop-color="#8c48ff" />
-                        <stop offset=".5" stop-color="#f2598a" />
-                        <stop offset=".9" stop-color="#ffb152" />
-                      </radialGradient>
-                      <linearGradient gradientUnits="userSpaceOnUse" id="lobe-icons-copilot-1-_R_0_" x1="8.275" x2="8.177" y1="0.534" y2="17.776">
-                        <stop stop-color="#3dcbff" />
-                        <stop offset=".25" stop-color="#0588f7" stop-opacity="0" />
-                      </linearGradient>
-                      <linearGradient gradientUnits="userSpaceOnUse" id="lobe-icons-copilot-3-_R_0_" x1="15.839" x2="15.829" y1="5.211" y2="9.907">
-                        <stop offset=".06" stop-color="#f8adfa" />
-                        <stop offset=".71" stop-color="#a86edd" stop-opacity="0" />
-                      </linearGradient>
-                    </defs>
-                  </svg>
-                </a>
-                <a href="https://www.perplexity.ai/" target="_blank" rel="noopener noreferrer" aria-label="Copy the review prompt and open Perplexity" title="Copy prompt and open Perplexity">
-                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="M19.785 0v7.272H22.5V17.62h-2.935V24l-7.037-6.194v6.145h-1.091v-6.152L4.392 24v-6.465H1.5V7.188h2.884V0l7.053 6.494V.19h1.09v6.49L19.786 0zm-7.257 9.044v7.319l5.946 5.234V14.44l-5.946-5.397zm-1.099-.08l-5.946 5.398v7.235l5.946-5.234V8.965zm8.136 7.58h1.844V8.349H13.46l6.105 5.54v2.655zm-8.982-8.28H2.59v8.195h1.8v-2.576l6.192-5.62zM5.475 2.476v4.71h5.115l-5.115-4.71zm13.219 0l-5.115 4.71h5.115v-4.71z" fill="#22B8CD" fill-rule="nonzero" />
-                  </svg>
-                </a>
-                <a href="https://grok.com/" data-prompt-url="https://grok.com/?q=" target="_blank" rel="noopener noreferrer" aria-label="Copy the review prompt and open Grok" title="Copy prompt and open Grok">
-                  <svg fill="currentColor" fill-rule="evenodd" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815" />
-                  </svg>
-                </a>
-                <a href="https://app.personal.ai/" target="_blank" rel="noopener noreferrer" aria-label="Copy the review prompt and open Personal AI" title="Copy prompt and open Personal AI">
-                  <svg viewBox="0 0 23 23" aria-hidden="true" focusable="false">
-                    <path d="M21.1681 0.116202L19.9887 1.28943C19.8306 1.44671 19.8299 1.70239 19.9872 1.86051L21.1604 3.03989C21.3177 3.198 21.5734 3.19867 21.7315 3.04139L22.9109 1.86816C23.069 1.71087 23.0697 1.45519 22.9124 1.29708L21.7391 0.117697C21.5819 -0.0404157 21.3262 -0.0410846 21.1681 0.116202Z" fill="#6656FF" />
-                    <path d="M17.1666 9.5973C17.1929 9.5973 17.2182 9.5973 17.2445 9.5973C18.2716 9.57755 19.2296 9.15837 19.9406 8.41768C20.6517 7.67698 21.0336 6.70365 21.0127 5.67655C20.9721 3.59821 19.2471 1.90723 17.1699 1.90723C17.1446 1.90723 17.1183 1.90723 17.092 1.90723C14.9719 1.94893 13.281 3.70794 13.3227 5.82798C13.3633 7.90632 15.0883 9.5973 17.1655 9.5973H17.1666ZM15.4635 5.78518C15.4548 5.32979 15.6238 4.89854 15.9387 4.57044C16.2536 4.24234 16.6783 4.05689 17.1315 4.04811H17.1688C18.0894 4.04811 18.8521 4.79759 18.8707 5.71825C18.8795 6.17364 18.7105 6.60489 18.3956 6.93299C18.0807 7.26109 17.656 7.44654 17.2028 7.45532H17.1655C16.2448 7.45532 15.4811 6.70584 15.4635 5.78518Z" fill="#6656FF" />
-                    <path d="M5.81916 9.365C7.9392 9.365 9.6653 7.64 9.6653 5.51996C9.6653 3.39993 7.9392 1.67383 5.81916 1.67383C3.69912 1.67383 1.97412 3.39883 1.97412 5.51996C1.97412 7.6411 3.69912 9.365 5.81916 9.365ZM4.11501 5.51996C4.11501 4.58065 4.87985 3.81581 5.81916 3.81581C6.75847 3.81581 7.52331 4.58065 7.52331 5.51996C7.52331 6.45928 6.75847 7.22411 5.81916 7.22411C4.87985 7.22411 4.11501 6.45928 4.11501 5.51996Z" fill="#2E2E30" />
-                    <path d="M11.8984 11.6292C11.6965 11.2166 11.2861 10.9609 10.8263 10.9609H1.19394C0.824138 10.9609 0.481771 11.1277 0.254625 11.4185C0.0263803 11.7093 -0.0526274 12.0813 0.0362562 12.4401L2.36259 21.8355C2.49427 22.3699 2.97271 22.7419 3.52576 22.7419C3.89336 22.7419 4.23463 22.574 4.46288 22.281L11.77 12.8857C12.052 12.5235 12.1014 12.0418 11.8995 11.6292H11.8984ZM8.97948 13.0568L3.95043 19.5234L2.34942 13.0568H8.97948Z" fill="#2E2E30" />
-                    <path d="M18.1554 11.837C18.0193 11.2928 17.531 10.9131 16.9681 10.9131C16.595 10.9131 16.2471 11.0832 16.0145 11.3795L8.43853 21.0283C8.14774 21.3981 8.09506 21.8908 8.30136 22.3143C8.50656 22.7379 8.92684 23.0002 9.39759 23.0002H19.3866C19.7641 23.0002 20.1152 22.829 20.3467 22.5316C20.5794 22.2342 20.6606 21.8524 20.5684 21.4858L18.1565 11.837H18.1554ZM18.2037 20.8593H11.2938L16.5346 14.1842L18.2037 20.8593Z" fill="#6656FF" />
-                  </svg>
-                </a>
-                <a href="https://claude.ai/code" data-prompt-url="https://claude.ai/code/new?q=" target="_blank" rel="noopener noreferrer" aria-label="Copy the review prompt and open Claude Code" title="Copy prompt and open Claude Code">
-                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path clip-rule="evenodd" d="M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z" fill="#D97757" fill-rule="evenodd" />
-                  </svg>
-                </a>
-                <a href="https://chatgpt.com/codex/cloud" data-prompt-url="https://chatgpt.com/codex/open-app?mode=codex&amp;fallback=work&amp;q=" target="_blank" rel="noopener noreferrer" aria-label="Copy the review prompt and open Codex" title="Copy prompt and open Codex">
-                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="M19.503 0H4.496A4.496 4.496 0 000 4.496v15.007A4.496 4.496 0 004.496 24h15.007A4.496 4.496 0 0024 19.503V4.496A4.496 4.496 0 0019.503 0z" fill="#fff" />
-                    <path d="M9.064 3.344a4.578 4.578 0 012.285-.312c1 .115 1.891.54 2.673 1.275.01.01.024.017.037.021a.09.09 0 00.043 0 4.55 4.55 0 013.046.275l.047.022.116.057a4.581 4.581 0 012.188 2.399c.209.51.313 1.041.315 1.595a4.24 4.24 0 01-.134 1.223.123.123 0 00.03.115c.594.607.988 1.33 1.183 2.17.289 1.425-.007 2.71-.887 3.854l-.136.166a4.548 4.548 0 01-2.201 1.388.123.123 0 00-.081.076c-.191.551-.383 1.023-.74 1.494-.9 1.187-2.222 1.846-3.711 1.838-1.187-.006-2.239-.44-3.157-1.302a.107.107 0 00-.105-.024c-.388.125-.78.143-1.204.138a4.441 4.441 0 01-1.945-.466 4.544 4.544 0 01-1.61-1.335c-.152-.202-.303-.392-.414-.617a5.81 5.81 0 01-.37-.961 4.582 4.582 0 01-.014-2.298.124.124 0 00.006-.056.085.085 0 00-.027-.048 4.467 4.467 0 01-1.034-1.651 3.896 3.896 0 01-.251-1.192 5.189 5.189 0 01.141-1.6c.337-1.112.982-1.985 1.933-2.618.212-.141.413-.251.601-.33.215-.089.43-.164.646-.227a.098.098 0 00.065-.066 4.51 4.51 0 01.829-1.615 4.535 4.535 0 011.837-1.388zm3.482 10.565a.637.637 0 000 1.272h3.636a.637.637 0 100-1.272h-3.636zM8.462 9.23a.637.637 0 00-1.106.631l1.272 2.224-1.266 2.136a.636.636 0 101.095.649l1.454-2.455a.636.636 0 00.005-.64L8.462 9.23z" fill="url(#lobe-icons-codex-_R_0_)" />
-                    <defs>
-                      <linearGradient gradientUnits="userSpaceOnUse" id="lobe-icons-codex-_R_0_" x1="12" x2="12" y1="3" y2="21">
-                        <stop stop-color="#B1A7FF" />
-                        <stop offset=".5" stop-color="#7A9DFF" />
-                        <stop offset="1" stop-color="#3941FF" />
-                      </linearGradient>
-                    </defs>
-                  </svg>
-                </a>
-                <a href="https://antigravity.google.com/" target="_blank" rel="noopener noreferrer" aria-label="Copy the review prompt and open Google Antigravity" title="Copy prompt and open Google Antigravity">
-                  <svg fill="currentColor" fill-rule="evenodd" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z" />
-                  </svg>
-                </a>
-                <a href="https://github.com/copilot" data-prompt-url="ghapp://session/new?prompt=" data-app-launcher="https://github.com/copilot/app/launch?open=" target="_blank" rel="noopener noreferrer" aria-label="Copy the review prompt and open GitHub Copilot" title="Copy prompt and open GitHub Copilot">
-                  <svg fill="currentColor" fill-rule="evenodd" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="M19.245 5.364c1.322 1.36 1.877 3.216 2.11 5.817.622 0 1.2.135 1.592.654l.73.964c.21.278.323.61.323.955v2.62c0 .339-.173.669-.453.868C20.239 19.602 16.157 21.5 12 21.5c-4.6 0-9.205-2.583-11.547-4.258-.28-.2-.452-.53-.453-.868v-2.62c0-.345.113-.679.321-.956l.73-.963c.392-.517.974-.654 1.593-.654l.029-.297c.25-2.446.81-4.213 2.082-5.52 2.461-2.54 5.71-2.851 7.146-2.864h.198c1.436.013 4.685.323 7.146 2.864zm-7.244 4.328c-.284 0-.613.016-.962.05-.123.447-.305.85-.57 1.108-1.05 1.023-2.316 1.18-2.994 1.18-.638 0-1.306-.13-1.851-.464-.516.165-1.012.403-1.044.996a65.882 65.882 0 00-.063 2.884l-.002.48c-.002.563-.005 1.126-.013 1.69.002.326.204.63.51.765 2.482 1.102 4.83 1.657 6.99 1.657 2.156 0 4.504-.555 6.985-1.657a.854.854 0 00.51-.766c.03-1.682.006-3.372-.076-5.053-.031-.596-.528-.83-1.046-.996-.546.333-1.212.464-1.85.464-.677 0-1.942-.157-2.993-1.18-.266-.258-.447-.661-.57-1.108-.32-.032-.64-.049-.96-.05zm-2.525 4.013c.539 0 .976.426.976.95v1.753c0 .525-.437.95-.976.95a.964.964 0 01-.976-.95v-1.752c0-.525.437-.951.976-.951zm5 0c.539 0 .976.426.976.95v1.753c0 .525-.437.95-.976.95a.964.964 0 01-.976-.95v-1.752c0-.525.437-.951.976-.951zM7.635 5.087c-1.05.102-1.935.438-2.385.906-.975 1.037-.765 3.668-.21 4.224.405.394 1.17.657 1.995.657h.09c.649-.013 1.785-.176 2.73-1.11.435-.41.705-1.433.675-2.47-.03-.834-.27-1.52-.63-1.813-.39-.336-1.275-.482-2.265-.394zm6.465.394c-.36.292-.6.98-.63 1.813-.03 1.037.24 2.06.675 2.47.968.957 2.136 1.104 2.776 1.11h.044c.825 0 1.59-.263 1.995-.657.555-.556.765-3.187-.21-4.224-.45-.468-1.335-.804-2.385-.906-.99-.088-1.875.058-2.265.394zM12 7.615c-.24 0-.525.015-.84.044.03.16.045.336.06.526l-.001.159a2.94 2.94 0 01-.014.25c.225-.022.425-.027.612-.028h.366c.187 0 .387.006.612.028-.015-.146-.015-.277-.015-.409.015-.19.03-.365.06-.526a9.29 9.29 0 00-.84-.044z" />
-                  </svg>
-                </a>
-                <a href="https://cursor.com/agents" data-prompt-url="https://cursor.com/link/prompt?text=" target="_blank" rel="noopener noreferrer" aria-label="Copy the review prompt and open Cursor" title="Copy prompt and open Cursor">
-                  <svg fill="currentColor" fill-rule="evenodd" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="M22.106 5.68L12.5.135a.998.998 0 00-.998 0L1.893 5.68a.84.84 0 00-.419.726v11.186c0 .3.16.577.42.727l9.607 5.547a.999.999 0 00.998 0l9.608-5.547a.84.84 0 00.42-.727V6.407a.84.84 0 00-.42-.726zm-.603 1.176L12.228 22.92c-.063.108-.228.064-.228-.061V12.34a.59.59 0 00-.295-.51l-9.11-5.26c-.107-.062-.063-.228.062-.228h18.55c.264 0 .428.286.296.514z" />
-                  </svg>
-                </a>
-              </nav>
-            </div>
-          </section>
-        </section>
-
-        <section class="site-panel" id="panel-principles" role="tabpanel" aria-labelledby="tab-principles" tabindex="0">
-          <div class="content-panel" id="principles">
-            <h3 id="principles-title">Start a conversation.</h3>
-            <div id="intro-how-it-works" class="device-guide">
-              <p>Open the companion in the isolated device preview and ask Bymyself a question in your own words. Your first question is all you need to get started.</p>
-              <ol class="guide-steps" role="list">
-                <li><h4>Ask</h4><p>Plan meals from what’s on hand, draft a message, or ask what a code snippet does.</p></li>
-                <li><h4>Follow up</h4><p>Add a detail, explore a different approach, or ask for a suggested code change.</p></li>
-                <li><h4>Review the answer</h4><p>A local model on Bymyself One generates a reply. You decide what to use and what to revise.</p></li>
-              </ol>
-              <p><a href="#shared-device">See how to connect to an appliance</a>.</p>
-            </div>
-            <h4 class="device-vault-title">Desktop Vault</h4>
-            <p>Save conversations you’ve already had in the separate Desktop Vault. Search, organize with Projects and Classification, and prepare an excerpt for someone else when you choose.</p>
-            <div class="principle-list">
-              <details id="sources">
-                <summary>Which conversations can I import?</summary>
-                <p><strong>From a local AI tool.</strong> The desktop app can find histories from Codex, Claude Code, Gemini CLI, GitHub Copilot CLI, and Antigravity. Review the suggested sources and select the ones to import.</p>
-                <p><strong>From a file.</strong> Full Import reads plain text, Markdown, and supported JSON or JSONL transcripts. For a chat that lives in a web account, save the conversation as text or Markdown first.</p>
-              </details>
-              <details id="security">
-                <summary>Security</summary>
-                <p>The vault is encrypted and protected by a passphrase. The macOS app uses App Sandbox with read access to supported AI history folders and folders you select. <a href="/trust">See what each edition can access.</a></p>
-              </details>
-              <details id="offline">
-                <summary>Offline</summary>
-                <p>Import, browse, and classify records on your device. For the 0.7.1 macOS and Ubuntu beta, check this website for new releases or to donate. <a href="/trust">Read the network behavior for each edition.</a></p>
-              </details>
-              <details id="personal">
-                <summary>Personal</summary>
-                <p>You choose what to import. Before sharing, review the listing and records, confirm you have permission, and save an encrypted recipient package. An optional private table in your own vault keeps track of aliases.</p>
-              </details>
-              <details id="independence">
-                <summary>Independence</summary>
-                <p>The current Desktop Vault is free to use and keeps the files you import on your computer. It prepares a local copy when you choose to share work you have permission to disclose. Bymyself OS is planned as a source-available environment with interchangeable local models, free personal use, and paid licensing for commercial redistribution and appliance integration. Existing releases keep their published license terms.</p>
-              </details>
-            </div>
-          </div>
-        </section>
-
-        <section class="site-panel" id="panel-why" role="tabpanel" aria-labelledby="tab-why" tabindex="0">
-          <article class="content-panel" id="why" aria-labelledby="why-title">
-            <h3 id="why-title">Your judgment is worth keeping.</h3>
-            <p>AI is making it cheaper to build things. I think what matters more now is the context you bring. You know which problem is worth solving, what the constraints are, and when to stand behind the result.</p>
-            <p>I built bymyself.ai so you can keep that context in a personal dataset. Your questions, the answers you challenged, and the decisions you made reflect your experience. Workers deserve credit for that judgment. When a transcript includes a client’s material or a colleague’s personal details, keep only what you have permission to retain. A summary in your own words can preserve the lesson while leaving confidential details behind.</p>
-            <details class="content-details">
-              <summary>What a personal dataset makes possible</summary>
-              <p>Today, it starts with the AI conversations you choose to keep. They stay in an encrypted vault on your computer.</p>
-              <p>You can share a small, reviewed part of that record. A prospective client could see how you reached a decision, or someone helping you solve a problem could start with the context you already have. Review what a recipient would learn and get the permissions needed to share it.</p>
-            </details>
-          </article>
-        </section>
-
-        <section class="site-panel" id="panel-updates" role="tabpanel" aria-labelledby="tab-updates" tabindex="0">
-          <div class="content-panel updates" id="updates">
-            <h3 id="updates-title">Each update is your choice.</h3>
-            <p>The current Desktop Vault beta is 0.7.1. <a href="#project-briefs">See what’s in testing for 0.8.1</a>, including cited briefs, decision timelines and discovery across projects. Each published release review explains how that version handles network access.</p>
-            <section class="release-history" aria-labelledby="release-history-title">
-              <h4 id="release-history-title">Release history</h4>
-              <ul id="update-history" role="list" hidden></ul>
-              <p id="update-history-fallback"><a href="https://github.com/xvautier/bymyself-ai/releases" target="_blank" rel="noopener noreferrer">Browse all releases on GitHub</a></p>
-            </section>
-            <details class="content-details">
-              <summary>Release and maintenance policy</summary>
-              <p>For each release, I explain what changed, why I changed it, and what it means for your vault. I link to the exact source and code changes. Use the AI review prompt to help decide whether to install it.</p>
-              <p>The license published with each desktop release governs that release.</p>
-            </details>
-          </div>
-        </section>
-      </div>
-    </section>
-  </main>
-  <footer class="site-footer">
-    <div class="shell footer-inner">
-      <div class="footer-brand">
-        <a class="wordmark" href="#top" aria-label="Bymyself home">
-          <span class="spark" aria-hidden="true">✳</span>
-          <span>bymyself<span class="wordmark-domain">.ai</span></span>
-        </a>
-        <p>Bymyself One is offered by Quinze Softwares Inc.</p>
-      </div>
-      <nav aria-label="Footer">
-        <a href="#os">Explore Bymyself OS</a>
-        <a href="/specs">Specifications</a>
-        <a href="/trust">Privacy and security</a>
-        <a href="https://github.com/xvautier/bymyself-ai" target="_blank" rel="noopener noreferrer">Source on GitHub</a>
-        <a href="https://ko-fi.com/xavierv" target="_blank" rel="noopener noreferrer">Donate</a>
-      </nav>
+  <section class="wrap demo" id="project-briefs">
+    <div class="narration">
+      <div class="eyebrow"><span class="dot"></span> How it works</div>
+      <h2>What did we<br> <em>decide?</em></h2>
+      <p>Pick the conversations that belong to a project. Build a brief to see the highlights, what changed and why.</p>
+      <p>Try the numbered sources in this fictional brief to see the original passages.</p>
     </div>
-  </footer>
+    <div class="sample" aria-label="Interactive example">
+      <div class="sample-head"><svg class="ico"><use href="#folder"/></svg> Field Journal <span>Sample project</span></div>
+      <div class="brief">
+        <h3>Issue 03 · Print plan</h3>
+        <div class="switch" role="group" aria-label="Project views">
+          <button type="button" aria-pressed="true" data-view="highlights">Highlights</button>
+          <button type="button" aria-pressed="false" data-view="timeline">Decision timeline</button>
+          <button type="button" aria-pressed="false" data-view="related">Across projects</button>
+        </div>
+        <div class="view" id="highlights">
+          <p>The first print run was set at 500 copies <button class="cite" aria-label="Source 1" data-source="1">[1]</button>. After preorders closed, the team cut it to 300 to leave room in the budget for recycled paper <button class="cite" aria-label="Source 2" data-source="2">[2]</button>.</p>
+        </div>
+        <div class="view" id="timeline" hidden>
+          <p><time>May 06</time> Start with 500 copies <button class="cite" aria-label="Source 1" data-source="1">[1]</button></p>
+          <p><time>May 24</time> Reduce the run to 300 <button class="cite" aria-label="Source 2" data-source="2">[2]</button></p>
+        </div>
+        <div class="view" id="related" hidden>
+          <p>Both Field Journal <button class="cite" aria-label="Source 2" data-source="2">[2]</button> and the Trail Guide <button class="cite" aria-label="Source 3" data-source="3">[3]</button> cover recycled paper. The guide also records hands-on experience testing paper stock.</p>
+        </div>
+        <div class="quote" id="evidence" aria-live="polite" aria-atomic="true">
+          <article data-passage="1" hidden>
+            <h4>[1] <span>Launch notes</span> · May 06</h4>
+            <p>The printer has a slot in June. <mark>We decided to print 500 copies of the journal.</mark> Check the proof on Friday.</p>
+          </article>
+          <article data-passage="2">
+            <h4>[2] <span>Preorders.md</span> · May 24</h4>
+            <p>Preorders closed yesterday. <mark>We changed the run to 300 copies so we can afford recycled paper.</mark> I’ll email the printer.</p>
+          </article>
+          <article data-passage="3" hidden>
+            <h4>[3] <span>Trail Guide · Proofs</span> · June 02</h4>
+            <p>The map needs more contrast. <mark>I tested three kinds of recycled paper for the trail guide.</mark> The lightest sheet shows ink through the back.</p>
+          </article>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="process" aria-label="Using your vault">
+    <div class="wrap steps">
+      <div><span class="eyebrow">01 / Collect</span><h3>Choose what goes in.</h3><p>Import local AI histories, Markdown, text or JSON files. Search by phrase, tool or project and open the whole conversation.</p></div>
+      <div><span class="eyebrow">02 / Revisit</span><h3>Keep the turning points.</h3><p>Repeated passages stay together. A change of plan gets its own place in the timeline. Rebuild the brief and the vault reuses unchanged messages.</p></div>
+      <div><span class="eyebrow">03 / Connect</span><h3>See what overlaps.</h3><p>Compare selected projects to find recurring topics and examples of work you’ve done. Open the sources to judge how relevant each match is.</p></div>
+    </div>
+  </section>
+
+  <section class="wrap downloads" id="downloads">
+    <div class="download-intro">
+      <div class="eyebrow"><span class="dot"></span> <span id="release">Downloads</span></div>
+      <h2>Start your <em>vault.</em></h2>
+      <p>Choose macOS, Linux or the portable browser edition for Windows. Open the app and select <strong>Explore sample dataset</strong> to try it with fictional conversations. When you’re ready, create a vault with a passphrase you can keep safe.</p>
+      <p class="minor">Updating? Back up your encrypted vault and test the new version on a copy first.</p>
+      <a class="more" id="notes" href="https://github.com/xvautier/bymyself-ai/releases">Release notes and checksums <svg class="ico"><use href="#up"/></svg></a>
+    </div>
+    <div id="packages">
+      <p>Find the <a href="https://github.com/xvautier/bymyself-ai/releases">published releases on GitHub</a> or <a href="/source/BYMYSELF.ai-source.zip">download the source</a>.</p>
+    </div>
+  </section>
+  <section class="wrap faq" id="privacy">
+    <div>
+      <div class="eyebrow"><svg class="ico"><use href="#lock"/></svg> Your data</div>
+      <h2>Local by <em>design.</em></h2>
+      <a class="more" href="/trust">Read the privacy guide <svg class="ico"><use href="#arrow"/></svg></a>
+    </div>
+    <div class="questions">
+      <details open><summary>Where are my conversations stored?</summary><p>Your computer holds the encrypted vault. Keep it in a private folder outside cloud sync. You control which files to import and whether to export anything.</p></details>
+      <details><summary>Can I use it without an internet connection?</summary><p>Yes. Once you have the app, import, search and project analysis work offline. The portable edition runs in your browser, where extensions and browser permissions still apply.</p></details>
+      <details><summary>Do I need a language model?</summary><p>Search, highlights, decisions and cross-project discovery work without model weights. To draft a short narrative, select a trusted local Qwen2.5 1.5B Instruct Q4_K_M GGUF file. The app doesn’t download it. Check each generated paragraph against its sources.</p></details>
+      <details><summary>Can I recover a forgotten passphrase?</summary><p>There’s no account recovery service. Store your passphrase separately and keep a backup of your encrypted vault. Treat any plaintext exports as private files.</p></details>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="wrap foot">
+    <a class="brand" href="/"><img src="/icon.png" width="29" height="29" alt="">bymyself.ai</a>
+    <nav aria-label="Footer">
+      <a href="/trust">Privacy</a>
+      <a href="https://github.com/xvautier/bymyself-ai/releases">Releases</a>
+      <a href="https://github.com/xvautier/bymyself-ai/issues">Report an issue <svg class="ico"><use href="#up"/></svg></a>
+    </nav>
+    <span>Free and open source · MIT</span>
+  </div>
+</footer>
 </body>
 </html>

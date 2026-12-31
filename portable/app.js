@@ -37,6 +37,7 @@
   let activeConversation = null;
   let inferenceLogPage = 0;
   let heldInferenceEvents = [];
+  const installer = typeof ModelInstaller === "undefined" ? null : ModelInstaller;
   const activity = typeof ModelActivity === "undefined" ? null : ModelActivity;
   const usingQwen = () => byId("classification-engine").value === "qwen";
   const classificationData = () => browsingSample ? sampleClassification : session?.data;
@@ -89,7 +90,9 @@
     const records = data?.records ?? [];
     const pending = records.reduce((count, record) => count + Number(needsClassification(data, record, qwen)), 0);
     const running = Boolean(inferenceRun);
-    const file = byId("classification-model").files[0];
+    const selectedFile = byId("classification-model").files[0];
+    const file = selectedFile || installer?.file;
+    byId("classification-installer").disabled = busy;
     byId("inference-state").textContent = running ? "Running on this device." :
       !records.length ? "Import a transcript in Dataset to start." :
       qwen ? pending.toLocaleString() + " of " + records.length.toLocaleString() + " messages remaining for Qwen." :
@@ -99,7 +102,7 @@
     byId("classification-weights").hidden = !qwen;
     byId("tagger-help").hidden = qwen;
     byId("classification-model").disabled = busy;
-    byId("forget-classification-model").hidden = !file || running;
+    byId("forget-classification-model").hidden = !selectedFile || running;
     byId("forget-classification-model").disabled = busy;
     if (!running) {
       byId("classification-model-state").textContent = !qwen ? "" : classificationError ||
@@ -548,8 +551,8 @@
     const active = generation;
     const vault = session;
     const qwen = usingQwen();
-    const file = qwen ? byId("classification-model").files[0] : null;
-    if (qwen && !file) return;
+    const override = qwen ? byId("classification-model").files[0] : null;
+    if (qwen && !override && !installer?.file) return;
     let pending = scope === "all" ? data.records : data.records.filter(record => needsClassification(data, record, qwen));
     if (scope === "one") pending = (pending.length ? pending : data.records).slice(0, 1);
     if (!pending.length) return;
@@ -586,6 +589,8 @@
         modelState.textContent = "Loading Qwen…";
         activity.loading("Loading Qwen for classification…");
         byId("model-activity").setAttribute("data-live", "");
+        const file = override || await installer.resolve();
+        if (!current()) return;
         model = await ProjectNarrative.classifier(file, localInference.topicLabels(), run.controller.signal, update);
         if (!current()) return;
         activity.idle();
@@ -737,6 +742,7 @@
     if (session || busy || byId("share-reader").open) return;
     clearGate();
     setSampleMode(true);
+    installer?.unlock();
     byId("gate").hidden = true;
     byId("workspace").hidden = false;
     renderLibrary();
@@ -1215,6 +1221,7 @@
     for (const input of sourceInputs) input.checked = false;
     byId("ai-history-status").textContent = "";
     cancelLocalInference();
+    installer?.lock();
     activity?.clear();
     byId("model-activity").removeAttribute("data-live");
     byId("classification-engine").value = "statistical";
@@ -1300,6 +1307,7 @@
       const encrypted = await vaultCore.sealVault(opened.data, opened.key, opened.salt, reader);
       if (attempt !== generation) return;
       session = { ...opened, encrypted };
+      installer?.unlock();
       lockedDraft = null;
       byId("gate").hidden = true;
       byId("workspace").hidden = false;
@@ -1726,13 +1734,21 @@
     if (!usingQwen()) byId("classification-model").value = "";
     refreshInferenceControls();
   }
+  installer?.mount(byId("classification-installer"), installed => {
+    if (installed) {
+      byId("classification-model").value = "";
+      classificationError = "";
+    }
+    refreshInferenceControls();
+  });
   byId("model-activity").addEventListener("click", () => activity.open());
   activity?.configure(() => {
     if (!classificationData() || busy) return;
     byId("classification-engine").value = "qwen";
     resetClassificationChoice();
     showWorkspaceTab("classification");
-    byId("classification-model").focus();
+    const target = installer?.file ? byId("classify-one") : installer && byId("classification-installer").querySelector(".install-model");
+    (target || byId("classification-model")).focus();
   });
   byId("classification-engine").addEventListener("change", resetClassificationChoice);
   byId("classification-model").addEventListener("change", resetClassificationChoice);

@@ -77,14 +77,18 @@ The built-in statistical classifier is available without a model file. **Start c
 
 ### Classify with the local language model
 
-Choose a trusted, fully downloaded **Qwen2.5 1.5B Instruct Q4_K_M** GGUF file (about 940 MiB). The app loads it on demand, runs inference on the CPU, reuses the weights across the batch and unloads them at the end. A large vault can take a long time. Start with one interaction and review its result before classifying the rest.
+Use **Install model** for Qwen2.5 1.5B Instruct Q4_K_M (about 940 MiB). One model serves classification and narrative drafts. Installation is offline and never starts a classification run. The app loads it on demand, runs inference on the CPU, reuses the weights across the batch and unloads them at the end. A large vault can take a long time. Start with one interaction and review its result before classifying the rest.
 
-- **Mac** — Open **Classification → Classify with Qwen…** or **Model Activity → Local LLM**. Choose **Choose local model…**, select the GGUF and use **Try one**. The numbered **Classify** button runs the remaining messages. In the read-only sample, open **Model Activity → Use Qwen**.
-- **Portable, Linux and Windows** — Open **Classification**, switch the classifier to **Local LLM**, choose the file and select **Classify one** or **Classify remaining**. Use **Model Activity** to inspect the live calls. Save the encrypted vault before closing the app.
+- **Mac** — Open **Classification → Install model** or **Model Activity → Local LLM → Install model**. Builds with the model included install directly. Smaller builds ask for the verified local GGUF file. After verification, use **Try one**. The numbered **Classify** button runs the remaining messages. In the read-only sample, open **Model Activity → Use Qwen**.
+- **Portable, Linux and Windows** — Open **Classification**, switch the classifier to **Local LLM**, use **Install model** to select the local file and then select **Classify one** or **Classify remaining**. Use **Model Activity** to inspect the live calls. Save the encrypted vault before closing the app.
 - **Newly saved HTML readers** — After unlocking, expand **Classify with local LLM**. Check the selected message or all filtered results. These results are held only for this reader session.
 - **Server** — Download the blank portable app from **Classify offline** and import an authorized JSONL export locally. The server never receives the weights or generated labels. The readable export is sensitive.
 
-Every Qwen call uses one message. The model receives a fitted prefix when a message exceeds the context limit. It chooses one topic from the built-in vocabulary or **Unclassified**. An invalid response leaves prior tags intact. A valid result replaces the current tags for that record. Earlier evaluations remain in encrypted history. The model can make mistakes. Review the result before relying on a topic.
+On Mac, the verified model lives in a private Application Support folder outside the vault. It remains installed across locks and restarts. Choose **Manage → Remove model…** to remove only the installed copy. **Use a file…** accommodates a different compatible local file without installing it. No uninstaller modifies the original file, vault or saved tags.
+
+The browser can remember a read-only model file handle where supported. **Reconnect** renews permission when needed. When the UI says **Installed for this session**, lock or exit clears the selection. **Remove model** forgets the link. The original GGUF remains on disk.
+
+Every Qwen classification call uses one message. The model receives a fitted prefix when a message exceeds the context limit. It chooses one topic from the built-in vocabulary or **Unclassified**. An invalid response leaves prior tags intact. A valid result replaces the current tags for that record. Earlier evaluations remain in encrypted history. The model can make mistakes. Review the result before relying on a topic.
 
 A statistical evaluation does not mark a message as processed by Qwen. **Pause**, **Resume**, and **Stop** are available for longer runs. A stop keeps completed Qwen evaluations and discards unfinished output. Successfully applied Qwen tags count toward progress in subsequent runs. Reclassifying with the statistical engine replaces those tags. Project membership is always a manual choice.
 
@@ -130,11 +134,11 @@ Try **Explore sample dataset → Discover across projects** to compare three fic
 
 ### Optional offline narrative
 
-Open **Projects → Build Brief → Narrative**. Choose an existing **Qwen2.5 1.5B Instruct Q4_K_M** model in GGUF v3 format, then choose **Generate**. The file may be extensionless. Use a fully downloaded, trusted file on local storage. Allow about 940 MiB for the file and additional working memory during generation. The CPU inference code ships with the app. The app never downloads weights or connects to an inference service. Highlights and the decision timeline work without a model.
+Open **Projects → Build Brief → Narrative**. Choose **Install model** if needed, then **Generate draft** on Mac or **Generate narrative** in the browser. The file may be extensionless. Use a fully downloaded, trusted file on local storage. Allow about 940 MiB for the file and additional working memory during generation. The CPU inference code ships with the app. The app never downloads weights or connects to an inference service. Highlights and the decision timeline work without a model.
 
 The draft covers selected passages, up to three short paragraphs. The app prepares each paragraph from a separate set of evidence and binds the original citations to that set. Follow the numbered sources to see the exact supporting passages and their speakers. The model can still omit facts, misinterpret a reversal or introduce unsupported wording. Verify important claims against those passages.
 
-Generation is optional and runs on demand. Cancel it or switch back to the other views at any time. The app releases the model after generation. Closing the brief or locking clears the draft and the file selection. The vault, shared exports and brief index contain neither generated text nor model paths. Save the vault with this version to use Narrative in the standalone HTML reader. In the browser, choose a local file each time and use a browser with WebAssembly SIMD support.
+Generation is optional and runs on demand. Cancel it or switch back to the other views at any time. The app releases the model after generation. Closing the brief or locking clears the draft and the file selection. The vault, shared exports and brief index contain neither generated text nor model paths. Save the vault with this version to use Narrative in the standalone HTML reader. Browser inference requires WebAssembly SIMD support. Use the installed link or choose a local file.
 
 ## Privacy
 

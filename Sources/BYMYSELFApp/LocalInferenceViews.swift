@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ClassificationView: View {
     @ObservedObject var model: DatasetModel
+    @EnvironmentObject private var installation: ModelInstallation
     let contents: VaultContents
 
     @Binding var selectedEventID: UUID?
@@ -74,8 +75,18 @@ struct ClassificationView: View {
                     Text("Built-in tagging uses a statistical classifier.")
                         .font(.callout)
                     Spacer()
-                    Button("Classify with Qwen…", action: showQwen)
+                    if case .available = installation.phase, model.activity.qwen.file == nil {
+                        Button("Install model", systemImage: "arrow.down.to.line") {
+                            showQwen()
+                            installation.install()
+                        }
                         .buttonStyle(WorkbenchButtonStyle(prominent: true))
+                        .help("Install Qwen2.5 1.5B for offline classification and narratives")
+                        .disabled(model.busy)
+                    } else {
+                        Button("Classify with Qwen…", action: showQwen)
+                            .buttonStyle(WorkbenchButtonStyle(prominent: true))
+                    }
                 }
                 .foregroundStyle(WorkbenchTheme.muted)
             }

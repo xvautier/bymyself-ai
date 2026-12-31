@@ -242,8 +242,10 @@
         </div>
         <p class="hint" id="tagger-help">The built-in statistical tagger runs without a language model. Choose Local LLM to classify with Qwen and inspect its prompts.</p>
         <div id="classification-weights" hidden>
-          <label for="classification-model">Local Qwen2.5 1.5B Instruct Q4_K_M file</label>
-          <p class="hint" id="classification-model-help">Choose a fully downloaded GGUF file (about 940 MiB). Qwen reads one message at a time. Try one first, then classify the rest. See live prompts and responses in Model Activity.</p>
+          <strong>Qwen2.5 1.5B Instruct · Q4_K_M GGUF · 940 MiB</strong>
+          <fieldset id="classification-installer" class="model-installer" aria-label="Install local model"></fieldset>
+          <p class="hint" id="classification-model-help">One installation works for classification and narratives. Inspect prompts and replies in Model Activity.</p>
+          <label for="classification-model">Or choose another file temporarily</label>
           <div class="inference-actions">
             <input id="classification-model" type="file" aria-describedby="classification-model-help">
             <button id="forget-classification-model" type="button" hidden>Remove file</button>

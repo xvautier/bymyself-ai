@@ -112,7 +112,8 @@
       <details class="panel reader-llm" id="reader-classification">
         <summary>Classify with local LLM</summary>
         <p class="note">Choose a local Qwen2.5 1.5B Instruct Q4_K_M GGUF file. This read-only viewer keeps new tags in memory until lock. Use the app to save changes.</p>
-        <label for="reader-model">Local model file</label>
+        <fieldset id="reader-installer" class="model-installer" aria-label="Install local model"></fieldset>
+        <label for="reader-model">Or choose another file temporarily</label>
         <input id="reader-model" type="file">
         <div class="reader-llm-actions">
           <button id="reader-one" type="button" disabled>Classify selected</button>
@@ -215,9 +216,10 @@
       let batch;
       function readerButtons() {
         const busy = Boolean(batch);
-        localFile.disabled = busy;
-        byId('reader-one').disabled = busy || !selection || !localFile.files[0];
-        byId('reader-batch').disabled = busy || !results.length || !localFile.files[0];
+        const hasFile = Boolean(localFile.files[0] || ModelInstaller.file);
+        localFile.disabled = byId('reader-installer').disabled = busy;
+        byId('reader-one').disabled = busy || !selection || !hasFile;
+        byId('reader-batch').disabled = busy || !results.length || !hasFile;
         byId('reader-stop').hidden = !busy;
         byId('reader-pause').hidden = !busy;
         byId('reader-pause').textContent = batch?.paused ? 'Resume' : 'Pause';
@@ -240,13 +242,14 @@
         batch = null;
         localFile.value = '';
         transient.clear();
+        ModelInstaller.lock();
         ModelActivity.clear();
         readerState.textContent = 'Idle · choose a local model to start.';
         byId('reader-classification').open = false;
         readerButtons();
       }
       async function classifyReader(records) {
-        if (!contents || batch || !records.length || !localFile.files[0]) return;
+        if (!contents || batch || !records.length || !(localFile.files[0] || ModelInstaller.file)) return;
         const run = batch = new AbortController();
         const check = () => { if (run.signal.aborted || run !== batch) throw new DOMException('Stopped', 'AbortError'); };
         const wait = () => run.paused && !run.signal.aborted ? new Promise(resolve => { run.resume = resolve; }) : undefined;
@@ -255,7 +258,9 @@
         readerState.textContent = 'Loading Qwen from disk…';
         ModelActivity.loading(readerState.textContent);
         try {
-          model = await ProjectNarrative.classifier(localFile.files[0], ProjectNarrative.topicLabels(), run.signal);
+          const weights = localFile.files[0] || await ModelInstaller.resolve();
+          check();
+          model = await ProjectNarrative.classifier(weights, ProjectNarrative.topicLabels(), run.signal);
           check();
           ModelActivity.idle();
           for (const record of records) {
@@ -288,7 +293,10 @@
           if (batch === run) { batch = null; readerButtons(); }
         }
       }
-      ModelActivity.configure(() => { byId('reader-classification').open = true; localFile.focus(); });
+      ModelActivity.configure(() => {
+        byId('reader-classification').open = true;
+        (ModelInstaller.file ? byId('reader-one') : byId('reader-installer').querySelector('.install-model')).focus();
+      });
       byId('model-activity').addEventListener('click', ModelActivity.open);
       byId('reader-one').addEventListener('click', () => { if (selection) classifyReader([selection]); });
       byId('reader-batch').addEventListener('click', () => classifyReader(results.slice()));
@@ -300,9 +308,16 @@
         readerState.textContent = batch.paused ? 'Paused' : 'Running…';
         readerButtons();
       });
-      localFile.addEventListener('change', () => {
-        readerState.textContent = localFile.files[0] ? 'Ready · inference starts when you choose Classify.' : 'Idle · choose a local model to start.';
+      function refreshModel() {
+        if (batch) return;
+        readerState.textContent = localFile.files[0] || ModelInstaller.file
+          ? 'Ready · inference starts when you choose Classify.' : 'Idle · choose a local model to start.';
         readerButtons();
+      }
+      localFile.addEventListener('change', refreshModel);
+      ModelInstaller.mount(byId('reader-installer'), installed => {
+        if (installed) localFile.value = '';
+        refreshModel();
       });
 
       function count(noun, number) {
@@ -425,6 +440,7 @@
 
       function showDataset(dataset) {
         contents = dataset;
+        ModelInstaller.unlock();
         const projectSelector = byId('brief-project');
         for (const project of ProjectMembership.projectList(dataset)) {
           projectSelector.add(new Option(project.name, project.id));

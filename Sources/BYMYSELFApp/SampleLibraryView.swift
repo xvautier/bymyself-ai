@@ -91,9 +91,9 @@ struct SampleLibraryView: View {
         }
     }
 
-    private func startQwen(_ scope: QwenSession.Scope) {
+    private func startQwen(_ scope: QwenSession.Scope, file: URL) {
         selectedEvent = nil
-        activity.qwen.start(scope, data: sampleData, log: activity) { data, _ in
+        activity.qwen.start(scope, file: file, data: sampleData, log: activity) { data, _ in
             sampleData = data
             sampleEvents = data.inferenceEvents ?? []
         } ended: {}

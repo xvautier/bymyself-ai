@@ -11,6 +11,7 @@ const { pathToFileURL } = require("node:url");
 const { chromium } = require("playwright");
 
 const model = process.env.BYMYSELF_TEST_NARRATIVE_MODEL;
+const invalidModel = { name: "broken.gguf", mimeType: "application/octet-stream", buffer: Buffer.from("GGUF") };
 const first = "We decided to water the garden on Tuesday and Friday mornings.";
 const repeat = first.slice(0, -1) + "!";
 const revised = "We switched the watering schedule to Monday and Thursday mornings because the gate is locked on Tuesdays.";
@@ -114,8 +115,96 @@ async function verifyBrief(page, reader) {
   assert.equal(await page.textContent("#brief-dialog"), "");
 }
 
+async function chooseInstallation(page, panel, file) {
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.locator(panel + " .install-model").click(),
+  ]);
+  await chooser.setFiles(file);
+}
+
+async function assertInstalled(page, panel) {
+  await page.locator(panel + " .remove-model").waitFor();
+  assert.match(await page.textContent(panel + " .install-state"), /^Installed/i);
+}
+
+// The native picker cannot be driven in headless Chromium. Exercise real IndexedDB
+// handle serialization with an empty private marker. Supply the existing GGUF by
+// reference at the file API boundary, without copying the weights into storage.
+async function verifyModelLink(context, url, errors) {
+  const page = await context.newPage();
+  page.on("pageerror", error => errors.push(error.message));
+  page.setDefaultTimeout(10000);
+  try {
+    await page.goto(url);
+    const supported = await page.evaluate(async () => {
+      try {
+        return Boolean(window.indexedDB && window.FileSystemFileHandle && await navigator.storage?.getDirectory?.());
+      } catch { return false; }
+    });
+    if (!supported) {
+      console.log("SKIP browser handle persistence unavailable for local files");
+      return;
+    }
+    const panel = "#classification-installer";
+    async function enter(permission) {
+      await page.setInputFiles("#classification-model", model);
+      await page.evaluate(async access => {
+        const picker = document.getElementById("classification-model");
+        const weights = picker.files[0];
+        picker.value = "";
+        const root = await navigator.storage.getDirectory();
+        const marker = await root.getFileHandle("fixture.gguf", { create: true });
+        window.showOpenFilePicker = async () => [marker];
+        const proto = FileSystemFileHandle.prototype;
+        proto.queryPermission = async () => access;
+        proto.requestPermission = async () => { access = "granted"; return access; };
+        proto.getFile = async function () {
+          if (this.name !== marker.name || access !== "granted") throw new Error("Missing read permission");
+          return weights;
+        };
+      }, permission);
+      await page.click("#explore-sample");
+      await page.click("#classification-tab");
+      await page.selectOption("#classification-engine", "qwen");
+    }
+    await enter("granted");
+    await page.click(panel + " .install-model");
+    const linked = page.locator(panel + " .install-state").filter({ hasText: /Installed.*linked/i });
+    await linked.waitFor();
+    await page.reload();
+    await enter("granted");
+    await linked.waitFor();
+    assert.ok(await page.isEnabled("#classify-one"));
+    await page.reload();
+    await enter("prompt");
+    const reconnect = page.locator(panel + " .install-model").filter({ hasText: "Reconnect" });
+    await reconnect.waitFor();
+    assert.ok(await page.isDisabled("#classify-one"));
+    await reconnect.click();
+    await linked.waitFor();
+    await page.click(panel + " .remove-model");
+    await page.locator(panel + " .install-state").filter({ hasText: /Model removed/i }).waitFor();
+    await page.reload();
+    await enter("granted");
+    await page.locator(panel + " .install-model:enabled").filter({ hasText: "Install model" }).waitFor();
+    assert.ok(await page.isDisabled("#classify-one"));
+    console.log("PASS offline model link restore, permission reconnect and removal with simulated picker");
+  } finally {
+    await page.close();
+  }
+}
+
 async function verifyNarrative(page, sources) {
   await page.click(".brief-narrative");
+  if (model) {
+    // Use the classification installation without choosing the file a second time.
+    await assertInstalled(page, "#brief-installer");
+    assert.equal(await page.locator(".brief-model").evaluate(input => input.files.length), 0);
+    await generateInstalledNarrative(page, sources);
+    await page.click("#brief-installer .remove-model");
+    await page.locator("#brief-installer .install-state").filter({ hasText: /Model removed/i }).waitFor();
+  }
   assert.ok(await page.isDisabled(".brief-generate"));
   const invalid = { name: "extensionless", mimeType: "application/octet-stream", buffer: Buffer.from("GGUF") };
   await page.setInputFiles(".brief-model", invalid);
@@ -129,8 +218,14 @@ async function verifyNarrative(page, sources) {
     document.querySelector(".brief-cancel").click();
   });
   assert.match(await page.textContent(".brief-model-status"), /canceled/i);
-  if (!model) return;
-  await page.setInputFiles(".brief-model", model);
+  if (model) {
+    await chooseInstallation(page, "#brief-installer", model);
+    await assertInstalled(page, "#brief-installer");
+    assert.ok(await page.isEnabled(".brief-generate"));
+  }
+}
+
+async function generateInstalledNarrative(page, sources) {
   await page.click(".brief-generate");
   await page.locator(".brief-paragraph, .brief-model-status[data-error]").first().waitFor({ timeout: 600000 });
   const paragraphs = await page.locator(".brief-paragraph").count();
@@ -183,10 +278,11 @@ async function lock(page) {
   assert.equal(await page.textContent("#brief-dialog"), "");
   assert.equal(await page.locator("#brief-dialog mark, .brief-source, .brief-paragraph").count(), 0);
   assert.ok(await page.isHidden("#lock"));
+  assert.equal(await page.locator("#model-activity-dialog").count(), 0);
+  assert.ok(await page.locator("input[type=file]").evaluateAll(inputs => inputs.every(input => !input.files.length)));
 }
 
 async function inspectClassification(page, reader) {
-  if (!model) return;
   await page.click("#model-activity");
   const dialog = page.locator("#model-activity-dialog");
   await dialog.getByText("No Qwen calls yet", {exact:true}).waitFor();
@@ -195,8 +291,19 @@ async function inspectClassification(page, reader) {
   if (!reader) {
     assert.equal(await page.inputValue("#classification-engine"), "qwen");
   }
-  await page.setInputFiles(picker, model);
-  await page.click(reader ? "#reader-one" : "#classify-one");
+  const panel = reader ? "#reader-installer" : "#classification-installer";
+  const classify = reader ? "#reader-one" : "#classify-one";
+  await chooseInstallation(page, panel, invalidModel);
+  await page.locator(panel + " .install-state").filter({ hasText: /Choose a complete/i }).waitFor();
+  assert.ok(await page.isDisabled(classify));
+  if (!model) {
+    if (!reader) await page.click("#projects-tab");
+    return;
+  }
+  await chooseInstallation(page, panel, model);
+  await assertInstalled(page, panel);
+  assert.equal(await page.locator(picker).evaluate(input => input.files.length), 0);
+  await page.click(classify);
   await page.click("#model-activity");
   await dialog.locator(".ma-prompt").waitFor({timeout:90000});
   const prompt = await dialog.locator(".ma-prompt").textContent();
@@ -226,8 +333,11 @@ async function verify(browser, filename, edition, folder) {
   const page = await context.newPage();
   page.on("pageerror", error => errors.push(error.message));
   page.setDefaultTimeout(10000);
-  // Exercise the app's download path without a native save dialog.
-  await page.addInitScript(() => Object.defineProperty(window, "showSaveFilePicker", { value: undefined }));
+  // Exercise the install fallback and download path without native dialogs.
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "showSaveFilePicker", { value: undefined });
+    Object.defineProperty(window, "showOpenFilePicker", { value: undefined });
+  });
   const password = randomUUID();
   const saved = path.join(folder, edition + ".html");
   try {
@@ -241,9 +351,16 @@ async function verify(browser, filename, edition, folder) {
     await (await download).saveAs(saved);
     const html = await fs.readFile(saved, "utf8");
     assert.match(html, /<template id="vault-payload">\{[^<]+"box":/);
+    if (model) assert.ok(!html.includes(model), "A model path was embedded in the saved HTML.");
     for (const secret of [password, practice, revised, outside, "Community beds"]) assert.ok(!html.includes(secret));
     await verifyDiscovery(page);
     await lock(page);
+    // A transient installation cannot follow the user into the next session.
+    await page.click("#explore-sample");
+    await page.click("#classification-tab");
+    await page.selectOption("#classification-engine", "qwen");
+    assert.ok(await page.isDisabled("#classify-one"));
+    await page.click("#exit-sample");
 
     await page.setViewportSize({ width: 375, height: 740 });
     await page.goto(pathToFileURL(saved).href);
@@ -256,7 +373,14 @@ async function verify(browser, filename, edition, folder) {
     await verifyBrief(page, true);
     await verifyDiscovery(page);
     await lock(page);
-    assert.equal(await page.locator("#model-activity-dialog").count(), 0);
+    await page.fill("#passphrase", password);
+    await page.click("#unlock-button");
+    await page.locator("#unlocked").waitFor();
+    assert.ok(await page.isDisabled("#reader-one"));
+    await lock(page);
+    if (model && edition === "portable") {
+      await verifyModelLink(context, pathToFileURL(path.resolve(filename)).href, errors);
+    }
     assert.deepEqual(errors, []);
     console.log("PASS", edition, "and encrypted reader, offline. Real narrative model", model ? "verified." : "skipped.");
   } finally {

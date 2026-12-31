@@ -6,7 +6,7 @@ import Foundation
 @MainActor
 enum OfflineProjectCheck {
     private enum Failure: Error {
-        case membership, citations, timeline, encryptedIndex, updates, narrative, discovery, activity
+        case membership, citations, timeline, encryptedIndex, updates, narrative, discovery, activity, installation
     }
 
     static func run(_ arguments: ArraySlice<String>) -> Int32 {
@@ -21,11 +21,28 @@ enum OfflineProjectCheck {
             try files.createDirectory(at: folder, withIntermediateDirectories: false,
                                       attributes: [.posixPermissions: 0o700])
             // Wait until the temporary vault has closed, and check cleanup on success and failure.
-            let outcome = Result { try verify(in: folder, model: model) }
+            let outcome = Result {
+                if model == nil, let pack = ModelInstallation.includedModel {
+                    // Exercise installation without touching the owner's app support directory.
+                    let base = folder.appending(path: "test-models", directoryHint: .isDirectory)
+                    let store = OfflineModelStore(baseDirectory: base)
+                    let installed = try store.install(from: pack)
+                    let reopened = OfflineModelStore(baseDirectory: base)
+                    guard try reopened.installedURL() == installed else { throw Failure.installation }
+                    try verify(in: folder, model: installed)
+                    try reopened.remove()
+                    guard try store.installedURL() == nil else { throw Failure.installation }
+                    print("PASS offline model install, reopen, classification, narrative and removal.")
+                } else {
+                    try verify(in: folder, model: model)
+                }
+            }
             try files.removeItem(at: folder)
             try outcome.get()
             print("PASS temporary vault removed.")
             return EXIT_SUCCESS
+        } catch let failure as OfflineModelStore.Failure {
+            print("FAIL offline model installation — \(failure.localizedDescription)")
         } catch let failure as Failure {
             print("FAIL project check — \(failure).")
         } catch let failure as ProjectNarrative.Failure {

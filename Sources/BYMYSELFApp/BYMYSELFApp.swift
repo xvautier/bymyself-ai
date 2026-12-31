@@ -6,10 +6,12 @@ import SwiftUI
 struct BYMYSELFApp: App {
     @NSApplicationDelegateAdaptor private var delegate: BYMYSELFDelegate
     @StateObject private var dataset = DatasetModel()
+    @StateObject private var installation = ModelInstallation()
 
     var body: some Scene {
         Window("bymyself.ai", id: "dataset") {
             DatasetWindow(model: dataset)
+                .environmentObject(installation)
                 .frame(minWidth: 760, minHeight: 500)
                 .onAppear { delegate.dataset = dataset }
         }

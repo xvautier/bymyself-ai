@@ -157,6 +157,7 @@ struct ModelActivityView<Classifier: View>: View {
 
 private struct LanguageModelHistory: View {
     @ObservedObject var log: ModelActivityLog
+    @EnvironmentObject private var installation: ModelInstallation
     let sample: Bool
     let controls: QwenControls
     @State private var selection: UUID?
@@ -183,9 +184,12 @@ private struct LanguageModelHistory: View {
             controls
             Divider()
             if log.calls.isEmpty {
-                WorkbenchEmpty(title: "No Qwen calls yet",
-                               message: "The built-in classifier runs without Qwen. Choose a local model above and try one message. Each prompt and response will appear here live. Classification text stays in memory until you clear it or lock.",
-                               symbol: "text.bubble")
+                let ready = installation.url != nil || log.qwen.file != nil
+                WorkbenchEmpty(title: ready ? "No calls to show" : "One model for both tasks",
+                               message: ready
+                                   ? "Choose Try one to classify a message. Each prompt and response appears here as Qwen runs."
+                                   : "Install Qwen once for classification and narrative drafts. Processing begins only when you start it.",
+                               symbol: ready ? "text.bubble" : "internaldrive")
                     .frame(maxWidth: 510)
                     .frame(maxWidth: .infinity)
             } else {

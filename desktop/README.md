@@ -13,7 +13,9 @@ The Linux ZIP includes Electron and the local classifier. Choose **Explore sampl
 
 ### Optional local language model
 
-Choose **Classification → Local LLM** and select a fully downloaded Qwen2.5 1.5B Instruct Q4_K_M GGUF file. **Classify one** tries the first remaining message. **Classify remaining** processes records that still need a Qwen label, including ones previously checked only with the built-in tagger. **Reclassify all** replaces applied labels on valid responses. Invalid responses preserve existing tags.
+One model selection works across classification and narrative generation. Where supported, the browser remembers a read-only file handle and may request **Reconnect**. Session-only installations, including the isolated desktop renderer, clear on lock or exit. **Remove model** forgets the local link without deleting the original model.
+
+Choose **Classification → Local LLM → Install model** and select a fully downloaded Qwen2.5 1.5B Instruct Q4_K_M GGUF file. **Classify one** tries the first remaining message. **Classify remaining** processes records that still need a Qwen label, including ones previously checked only with the built-in tagger. **Reclassify all** replaces applied labels on valid responses. Invalid responses preserve existing tags.
 
 Open **Model Activity** to see every fitted prompt and raw reply in real time, including in **Narrative**. Input may be shortened to fit the context. The model is loaded once per batch. Pause, resume or stop at any time. Keep the app open and save the encrypted vault to retain completed tags. New HTML readers can classify selected or filtered messages temporarily after unlock. The prompt log is memory-only and clears on lock.
 
@@ -23,7 +25,7 @@ Choose **Build brief** in **Projects** to see grouped **Highlights** and a **Dec
 
 Use **Projects → Discover across projects** to compare at least two projects on this device. Review the selection and choose **Analyze**. Expand a topic in **Shared knowledge** or **Expertise signals** and choose a numbered **Source** to check the exact passage. Discovery uses saved messages and requires no model. Newly saved HTML vaults also offer discovery after unlock. [How evidence is selected](../README.md#discover-across-projects)
 
-For an optional **Narrative**, select a trusted local **Qwen2.5 1.5B Instruct Q4_K_M** GGUF file (about 940 MiB) and choose **Generate narrative**. The app runs the embedded CPU model on selected evidence and attaches clickable sources to each paragraph. Review the original wording before relying on the draft. No account, service or model download is involved. Close the brief to clear the draft. [Model requirements and privacy](../README.md#optional-offline-narrative)
+For an optional **Narrative**, use the same installed model or choose **Install model** for a local Qwen2.5 1.5B Instruct Q4_K_M GGUF file (about 940 MiB). Choose **Generate narrative**. The app runs the embedded CPU model on selected evidence and attaches clickable sources to each paragraph. Review the original wording before relying on the draft. No account, service or model download is involved. Close the brief to clear the draft. [Model requirements and privacy](../README.md#optional-offline-narrative)
 
 Use **Save encrypted vault** to write changes to an encrypted `index.html` in a private folder. Reopen that file with your passphrase to continue later. Keep a backup before moving between editions. Use [the portable browser guide](../portable/README.md) for the shared import, search, project, evidence, and local export workflows.
 

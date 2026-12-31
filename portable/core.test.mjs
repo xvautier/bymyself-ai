@@ -1058,3 +1058,142 @@ test("builds a reproducible, closed single-file app with verified CSP hashes", (
     rmSync(folder, { recursive: true, force: true });
   }
 });
+
+// The real GGUF and browser permission workflow also run in verify-projects.cjs.
+// These fixtures can interrupt the picker, storage and header read independently.
+function installerFixture({ persist = true, picker, checkHeader } = {}) {
+  const weights = { size: 42, lastModified: 1,
+    slice: (start, end) => ({ arrayBuffer: async () => new Uint8Array([start, end]).buffer }) };
+  const storage = new Map();
+  const handle = {
+    kind: "file", access: "granted", reads: 0,
+    queryPermission: async ({mode}) => { assert.equal(mode, "read"); return handle.access; },
+    requestPermission: async ({mode}) => { assert.equal(mode, "read"); return handle.access = "granted"; },
+    getFile: async () => { handle.reads++; return weights; },
+  };
+  const indexedDB = {
+    open() {
+      const request = { result: {
+        close() {},
+        transaction() {
+          const tx = {
+            objectStore() {
+              return {
+                get(key) { return {result: storage.get(key)}; },
+                put(value, key) { storage.set(key, value); return {}; },
+                delete(key) { storage.delete(key); return {}; },
+              };
+            },
+          };
+          queueMicrotask(() => tx.oncomplete());
+          return tx;
+        }
+      }};
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    },
+  };
+  const context = {
+    indexedDB, DOMException, Uint8Array,
+    showOpenFilePicker: !persist ? undefined : picker || (async () => [handle]),
+    NarrativeModel: { formatError: "Invalid GGUF", supportsSize: n => n === weights.size, headerBytes: 2 },
+    ProjectNarrative: { topicLabels: () => ["Finance"], classificationPlan: checkHeader || ((header, size, labels) => {
+      assert.deepEqual([...header], [0,2]);
+      assert.equal(size, weights.size);
+      assert.deepEqual(labels, ["Finance"]);
+    }) },
+    document: { createElement: () => ({
+      handlers: {}, classList: { toggle() {} },
+      setAttribute() {}, click() { return this.handlers.click?.(); },
+      addEventListener(event, handler) { this.handlers[event] = handler; },
+    }) },
+  };
+  const installer = vm.runInNewContext(
+    readFileSync(file("../Sources/BYMYSELFCore/Resources/ModelActivity.js"), "utf8") + "\nModelInstaller;", context);
+  const controls = {};
+  const host = { append(...items) { for (const item of items) controls[item.className] = item; } };
+  const unmount = installer.mount(host);
+  const input = controls["install-file"];
+  const choose = async selection => {
+    await controls["install-model"].click();
+    input.files = [selection];
+    await input.handlers.change();
+  };
+  return { installer, storage, weights, handle, choose, unmount, install: controls["install-model"],
+    remove: controls["remove-model"], state: controls["install-state"] };
+}
+
+test("a model installation persists only an authorized handle and rechecks permission before use", async () => {
+  const {installer, handle, weights, storage, state, install, remove} = installerFixture();
+  await installer.unlock();
+  await install.click();
+  assert.equal(installer.file, weights);
+  assert.deepEqual([...storage.values()], [handle]);
+  assert.match(state.textContent, /Installed.*linked/);
+  installer.lock();
+  assert.equal(installer.file, null);
+  handle.access = "prompt";
+  await installer.unlock();
+  assert.equal(install.textContent, "Reconnect");
+  assert.equal(handle.reads, 1);
+  await install.click();
+  assert.equal(await installer.resolve(), weights);
+  handle.access = "denied";
+  await assert.rejects(installer.resolve(), /Reconnect/);
+  assert.equal(installer.file, null);
+  assert.equal(handle.reads, 3);
+  await remove.click();
+  assert.equal(storage.size, 0);
+  assert.equal(install.textContent, "Install model");
+});
+
+test("session installs reject invalid headers, share a local file, and clear on lock or removal", async () => {
+  const {installer, weights, storage, choose, remove, state} = installerFixture({persist:false});
+  await installer.unlock();
+  await choose({size:1});
+  assert.match(state.textContent, /Invalid GGUF/);
+  assert.equal(installer.file, null);
+  await choose(weights);
+  assert.match(state.textContent, /this session/);
+  assert.equal(await installer.resolve(), weights);
+  assert.equal(storage.size, 0);
+  await remove.click();
+  assert.equal(installer.file, null);
+  await choose(weights);
+  installer.lock();
+  await installer.unlock();
+  assert.equal(installer.file, null);
+  const bad = installerFixture({persist:false, checkHeader: () => { throw new Error("Wrong model"); }});
+  await bad.installer.unlock();
+  await bad.choose(bad.weights);
+  assert.equal(bad.installer.file, null);
+  assert.match(bad.state.textContent, /Invalid GGUF/);
+});
+
+test("closing the installer or locking rejects delayed model selection without storing a link", async () => {
+  for (const close of ["unmount","lock"]) {
+    let finish;
+    const {installer, handle, storage, install, unmount} = installerFixture({
+      picker: () => new Promise(resolve => { finish = resolve; }),
+    });
+    await installer.unlock();
+    const opening = install.click();
+    if (close === "unmount") unmount();
+    else installer.lock();
+    finish([handle]);
+    await opening;
+    assert.equal(handle.reads, 0);
+    assert.equal(installer.file, null);
+    assert.equal(storage.size, 0);
+  }
+});
+
+test("blocked native picker falls back to explicit session installation", async () => {
+  const result = installerFixture({picker: async () => { throw new DOMException("Denied", "SecurityError"); }});
+  await result.installer.unlock();
+  await result.install.click();
+  assert.match(result.state.textContent, /blocked/);
+  await result.choose(result.weights);
+  assert.equal(result.installer.file, result.weights);
+  assert.equal(result.storage.size, 0);
+});

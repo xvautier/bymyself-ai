@@ -123,20 +123,24 @@ function ProjectBriefView(dialog, onBuilt) {
       return { panel, leave() {} };
     }
 
+    const installer = typeof ModelInstaller === "undefined" ? null : ModelInstaller;
+    const install = node("fieldset", "model-installer");
+    install.id = "brief-installer";
+    install.setAttribute("aria-label", "Install local model");
     const file = node("input", "brief-model");
     file.id = "brief-model";
     file.type = "file"; // Model stores may use an extensionless filename.
-    const label = node("label", "brief-model-label", "Local model file");
+    const label = node("label", "brief-model-label", "Or choose another file for this draft");
     label.htmlFor = file.id;
     const help = node("p", "brief-meta",
-      "Choose a fully downloaded Qwen2.5 1.5B Instruct Q4_K_M GGUF file (about 940 MiB). Files without an extension work too.");
+      "Qwen2.5 1.5B Instruct · Q4_K_M GGUF · about 940 MiB. Install once to use it for classification and narratives.");
     help.id = "brief-model-help";
     file.setAttribute("aria-describedby", help.id);
     const actions = node("div", "brief-model-actions");
     const generate = button("brief-generate", "Generate narrative", run);
     const cancel = button("brief-cancel", "Cancel", () => {
       reset();
-      state.textContent = "Generation canceled. Choose a model to try again.";
+      state.textContent = installer?.file ? "Generation canceled." : "Generation canceled. Choose a model to try again.";
       file.focus();
     });
     const clearDraft = button("brief-unload", "Clear draft", () => {
@@ -154,7 +158,7 @@ function ProjectBriefView(dialog, onBuilt) {
     if (activity) actions.append(button("brief-activity", "Model Activity", activity.open));
     panel.append(node("p", "brief-stats", "Draft a narrative from project passages"),
       node("p", "brief-meta", "Generation runs offline on this device. No account is needed. Closing the brief clears the draft."),
-      label, help, file, actions, progress, state, draft);
+      help, install, label, file, actions, progress, state, draft);
 
     // Only the finished draft survives a view change. The driver releases its
     // model on completion or abort. Drop the file selection in either case.
@@ -165,7 +169,8 @@ function ProjectBriefView(dialog, onBuilt) {
       job = null;
       running?.abort();
       if (!keepSelection) file.value = "";
-      generate.disabled = !keepSelection;
+      generate.disabled = !keepSelection && !installer?.file;
+      install.disabled = file.disabled = false;
       cancel.hidden = progress.hidden = true;
       clearDraft.hidden = !keepSelection;
       clearDraft.textContent = "Remove file";
@@ -175,14 +180,18 @@ function ProjectBriefView(dialog, onBuilt) {
     }
     reset();
     file.addEventListener("change", () => reset(Boolean(file.files[0])));
-    signal.addEventListener("abort", () => { reset(); activity?.closeBrief(); }, { once: true });
+    const unmount = installer?.mount(install, installed => {
+      if (installed && !job) reset();
+      generate.disabled = Boolean(job) || !(file.files[0] || installer.file);
+    });
+    signal.addEventListener("abort", () => { unmount?.(); reset(); activity?.closeBrief(); }, { once: true });
 
     async function run() {
-      if (signal.aborted || job || !file.files[0]) return;
+      if (signal.aborted || job || !(file.files[0] || installer?.file)) return;
       reset(true);
       const active = new AbortController();
       job = active;
-      generate.disabled = clearDraft.hidden = true;
+      install.disabled = file.disabled = generate.disabled = clearDraft.hidden = true;
       cancel.hidden = progress.hidden = false;
       function update(stage, completed, total) {
         if (active !== job) return;
@@ -200,7 +209,9 @@ function ProjectBriefView(dialog, onBuilt) {
       const trace = activity?.start("narrative", title);
       active.signal.addEventListener("abort", () => trace?.finish("Canceled"), { once: true });
       try {
-        paragraphs = await ProjectNarrative.generate(file.files[0], result, active.signal, update, trace?.receive);
+        const model = file.files[0] || await installer.resolve();
+        if (active !== job) return;
+        paragraphs = await ProjectNarrative.generate(model, result, active.signal, update, trace?.receive);
       } catch (error) {
         trace?.finish(error?.name === "AbortError" ? "Canceled" : "Failed", error?.message);
         if (active !== job) return;

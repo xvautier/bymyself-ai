@@ -257,3 +257,32 @@
   #model-activity-dialog .ma-detail { padding: .8rem; }
   #model-activity-dialog button { font-size: .78rem; padding-inline: .55rem; }
 }
+
+.model-installer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem .75rem;
+  align-items: center;
+  min-width: 0;
+  margin: .7rem 0;
+  padding: 0;
+  border: none;
+}
+.model-installer .install-model {
+  background: var(--navy, var(--accent));
+  color: var(--button, var(--paper));
+  font-weight: 700;
+  border-color: var(--accent);
+}
+.model-installer .install-model:enabled:hover {
+  background: var(--accent);
+  color: var(--button, var(--paper));
+}
+.model-installer .install-state {
+  color: var(--muted);
+  flex: 1 1 15rem;
+  font: .88rem/1.4 Tahoma, Verdana, sans-serif;
+  overflow-wrap: anywhere;
+}
+.model-installer .install-error { color: var(--negative); }
+.model-installer [hidden] { display: none !important; }

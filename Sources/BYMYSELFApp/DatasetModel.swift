@@ -430,11 +430,11 @@ final class DatasetModel: ObservableObject {
         }
     }
 
-    func startQwen(_ scope: QwenSession.Scope) {
+    func startQwen(_ scope: QwenSession.Scope, file: URL) {
         guard !busy, let contents else { return }
         let request = generation
         let store = storage
-        let job = activity.qwen.start(scope, data: contents, log: activity) { [weak self] updated, checkpoint in
+        let job = activity.qwen.start(scope, file: file, data: contents, log: activity) { [weak self] updated, checkpoint in
             // A final completed batch may be saved while locking. Never restore the old UI.
             if checkpoint { try await store.saveInferenceHistory(updated, generation: request) }
             guard let self, request == self.generation else { return }

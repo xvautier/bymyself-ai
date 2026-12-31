@@ -126,3 +126,22 @@ Run the acceptance checks above with the stapled build. Publish the tested ZIP a
 ## Verify the privacy claim
 
 Apple notarization checks for malicious components and signing issues. A third-party offline certification requires a separate assessor, agreed scope, and tests of the same signed artifact that is distributed. Until then, describe the verifiable controls. The vault process has no network entitlement. The current build omits the 0.4.0 release-check service and the external release and donation actions. [Apple notarization documentation](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) · [Apple App Sandbox documentation](https://developer.apple.com/documentation/xcode/configuring-the-macos-app-sandbox)
+
+## Local Mac preview with an included model
+
+Use a clean checkout and a local source directory containing the exact Qwen GGUF and license named in the build script. This is a separate offline preview path. The default release path produces a smaller app without weights. Keep the model files out of version control.
+
+```bash
+set -euo pipefail
+: "${BYMYSELF_OFFLINE_MODEL_DIR:?Absolute directory with the verified GGUF and license}"
+test ! -e dist/model-included
+export BYMYSELF_OFFLINE_MODEL_DIR BYMYSELF_UNIVERSAL=1
+export BYMYSELF_SIGNING_IDENTITY=-
+scripts/build-app
+app="$PWD/dist/model-included/bymyself.ai.app"
+scripts/verify-app "$app"
+"$app/Contents/MacOS/bymyself" --verify-offline-boundary
+"$app/Contents/MacOS/bymyself" --verify-project-phases
+```
+
+Expect both pack checksums to match before signing. The installer check uses an isolated temporary folder and runs both inference tasks from its verified installation. Stop on any error or if the installer check is missing. Never publish this local preview as a notarized release. Keep the prior signed app and a private backup of the encrypted vault for recovery.

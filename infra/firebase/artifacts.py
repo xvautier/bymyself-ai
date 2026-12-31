@@ -226,12 +226,17 @@ RELEASE_081_PUBLIC_SOURCE = PRE_081_PUBLIC_SOURCE | {
     "docs/releases/0.8.1.json",
     "portable/verify-projects.cjs",
 }
-PUBLIC_SOURCE = RELEASE_081_PUBLIC_SOURCE | {
+PRE_INSTALLER_PUBLIC_SOURCE = RELEASE_081_PUBLIC_SOURCE | {
     "Sources/BYMYSELFApp/ModelActivity.swift",
     "Sources/BYMYSELFApp/QwenSession.swift",
     "Sources/BYMYSELFCore/Resources/ModelActivity.js",
     "scripts/release-evidence",
     "scripts/test_release_evidence.py",
+}
+PUBLIC_SOURCE = PRE_INSTALLER_PUBLIC_SOURCE | {
+    "Sources/BYMYSELFApp/ModelInstallation.swift",
+    "Sources/BYMYSELFCore/OfflineModelStore.swift",
+    "Tests/BYMYSELFCoreTests/OfflineModelStoreTests.swift",
 }
 
 
@@ -272,7 +277,7 @@ def verify_source(blob, *, allow_legacy=False):
     if allow_legacy:
         for layout in (
             PRE_UPDATE_PUBLIC_SOURCE, RELEASE_040_PUBLIC_SOURCE, RELEASE_050_PUBLIC_SOURCE, RELEASE_060_PUBLIC_SOURCE,
-            RELEASE_070_PUBLIC_SOURCE, PRE_BRIEF_PUBLIC_SOURCE, PRE_NARRATIVE_PUBLIC_SOURCE, PRE_DISCOVERY_PUBLIC_SOURCE, PRE_081_PUBLIC_SOURCE, RELEASE_081_PUBLIC_SOURCE,
+            RELEASE_070_PUBLIC_SOURCE, PRE_BRIEF_PUBLIC_SOURCE, PRE_NARRATIVE_PUBLIC_SOURCE, PRE_DISCOVERY_PUBLIC_SOURCE, PRE_081_PUBLIC_SOURCE, RELEASE_081_PUBLIC_SOURCE, PRE_INSTALLER_PUBLIC_SOURCE,
             RELEASE_040_PUBLIC_SOURCE | {"site/trust.html", "SECURITY.md"},
         ):
             if files == {f"{SOURCE_ROOT}/{name}" for name in layout}:

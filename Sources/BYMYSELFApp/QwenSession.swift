@@ -23,7 +23,7 @@ private actor QwenWorker {
 final class QwenSession: ObservableObject {
     enum Scope { case one, pending, all }
     @Published private(set) var file: URL?
-    @Published private(set) var status = "Idle · choose a local model to begin."
+    @Published private(set) var status = ""
     @Published private(set) var progress: LocalInferenceProgress?
     @Published private(set) var failed = false
     private var picker: NSOpenPanel?
@@ -61,7 +61,7 @@ final class QwenSession: ObservableObject {
         file = nil
         progress = nil
         failed = false
-        status = "Idle · choose a local model to begin."
+        status = ""
     }
 
     func pause() { if progress?.phase == .tagging { progress?.phase = .pausing } }
@@ -76,10 +76,10 @@ final class QwenSession: ObservableObject {
     }
 
     @discardableResult
-    func start(_ scope: Scope, data: VaultContents, log: ModelActivityLog,
+    func start(_ scope: Scope, file: URL, data: VaultContents, log: ModelActivityLog,
                update: @escaping @MainActor (VaultContents, Bool) async throws -> Void,
                ended: @escaping @MainActor () -> Void) -> Task<Void, Never>? {
-        guard let file, task == nil, picker == nil, !log.running else { return nil }
+        guard task == nil, picker == nil, !log.running else { return nil }
         let pending = data.records.filter { data.needsQwen($0) }
         let records: [InteractionRecord]
         switch scope {
@@ -167,7 +167,7 @@ final class QwenSession: ObservableObject {
                 self.status = failure.localizedDescription
             } else {
                 self.status = (Task.isCancelled ? "Stopped" : "Finished") + " · \(completed.formatted()) checked"
-                    + (rejected > 0 ? " · \(rejected.formatted()) rejected" : "") + " · model unloaded"
+                    + (rejected > 0 ? " · \(rejected.formatted()) rejected" : "") + " · memory released"
             }
         }
         task = job
@@ -180,38 +180,45 @@ struct QwenControls: View {
     let count: Int
     let pending: Int
     let blocked: Bool
-    let start: (QwenSession.Scope) -> Void
+    let start: (QwenSession.Scope, URL) -> Void
+    @EnvironmentObject private var installation: ModelInstallation
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             if let progress = session.progress {
                 ClassificationProgressView(progress: progress, pause: session.pause, resume: session.resume, stop: session.stop)
             } else {
-                HStack(spacing: 9) {
-                    Button(session.file == nil ? "Choose local model…" : "Change model…", action: session.select)
-                        .buttonStyle(WorkbenchButtonStyle(prominent: session.file == nil))
-                    if let file = session.file {
-                        Button("Try one") { start(.one) }.disabled(count == 0)
+                if let custom = session.file {
+                    HStack {
+                        Text(custom.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Button(installation.url == nil ? "Remove selection" : "Use installed model", action: session.reset)
+                            .buttonStyle(WorkbenchButtonStyle())
+                    }
+                } else {
+                    InstallModelControls(chooseOnce: session.select)
+                        .disabled(blocked)
+                }
+                if let file = session.file ?? installation.url {
+                    HStack(spacing: 9) {
+                        Button("Try one") { start(.one, file) }.disabled(count == 0)
                         if pending > 0 {
-                            Button("Classify \(pending.formatted())") { start(.pending) }
+                            Button("Classify \(pending.formatted())") { start(.pending, file) }
                                 .buttonStyle(WorkbenchButtonStyle(prominent: true))
                         }
                         if pending < count {
-                            Button("Reclassify all") { start(.all) }
+                            Button("Reclassify all") { start(.all, file) }
                         }
-                        Spacer(minLength: 0)
-                        Button("Unload", action: session.reset).help(file.lastPathComponent)
-                    } else {
-                        Text("Qwen2.5 1.5B Instruct · Q4_K_M GGUF · about 940 MiB")
-                            .font(.callout).foregroundStyle(WorkbenchTheme.muted)
                     }
+                    .buttonStyle(WorkbenchButtonStyle())
+                    .disabled(blocked)
                 }
-                .buttonStyle(WorkbenchButtonStyle())
-                .disabled(blocked)
             }
-            Text(session.status)
-                .font(.callout).foregroundStyle(session.failed ? WorkbenchTheme.error : WorkbenchTheme.muted)
-                .accessibilityIdentifier("qwen-classification-status")
+            if !session.status.isEmpty && (session.file ?? installation.url) != nil {
+                Text(session.status)
+                    .font(.callout).foregroundStyle(session.failed ? WorkbenchTheme.error : WorkbenchTheme.muted)
+                    .accessibilityIdentifier("qwen-classification-status")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14).padding(.vertical, 10)

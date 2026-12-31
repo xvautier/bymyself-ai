@@ -15,6 +15,28 @@ if [[ "$identity" != "-" ]]; then
     fi
 fi
 
+# An explicit offline preview can include the model. Standard release ZIPs and
+# source archives stay weight-free. Never discover or download a model at build time.
+model_dir=${BYMYSELF_OFFLINE_MODEL_DIR:-}
+model_name=Qwen2.5-1.5B-Instruct-Q4_K_M.gguf
+license_name=Qwen2.5-LICENSE.txt
+if [[ -n "$model_dir" ]]; then
+    [[ "$model_dir" = /* && -d "$model_dir" && ! -L "$model_dir" ]] || {
+        echo "Use an absolute directory with the approved offline weights and license." >&2
+        exit 1
+    }
+    for file in "$model_name" "$license_name"; do
+        [[ -f "$model_dir/$file" && ! -L "$model_dir/$file" ]] || {
+            printf 'Missing local model pack input %s\n' "$file" >&2
+            exit 1
+        }
+    done
+    if [[ -e dist/model-included ]]; then
+        echo "Use a fresh build directory for the model-included preview." >&2
+        exit 1
+    fi
+fi
+
 mkdir -p .build/module-cache dist
 export CLANG_MODULE_CACHE_PATH="$PWD/.build/module-cache"
 export SWIFTPM_MODULECACHE_OVERRIDE="$CLANG_MODULE_CACHE_PATH"
@@ -36,14 +58,39 @@ install -m 644 packaging/Info.plist "$app/Contents/Info.plist"
 install -m 644 packaging/BYMYSELF.icns "$app/Contents/Resources/bymyself.icns"
 install -m 644 LICENSE "$app/Contents/Resources/LICENSE"
 ditto "$bin/BYMYSELF_BYMYSELFCore.bundle" "$app/Contents/Resources/BYMYSELF_BYMYSELFCore.bundle"
+if [[ -n "$model_dir" ]]; then
+    pack="$app/Contents/Resources/ModelPack"
+    mkdir -p "$pack"
+    # Prefer a copy-on-write clone. Copy normally when the volume cannot clone.
+    cp -c "$model_dir/$model_name" "$pack/$model_name" 2>/dev/null || cp "$model_dir/$model_name" "$pack/$model_name"
+    chmod 644 "$pack/$model_name"
+    install -m 644 "$model_dir/$license_name" "$pack/$license_name"
+    (
+        cd "$pack"
+        printf '%s  %s\n' \
+            '183715c435899236895da3869489cc30ac241476b4971a20285b1a462818a5b4' "$model_name" \
+            '832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e' "$license_name" |
+            shasum -a 256 -c -
+    )
+fi
 signing=(--force --sign "$identity")
 if [[ "$identity" == "-" ]]; then
     signing+=(--timestamp=none)
 else
-    signing+=(--options runtime --timestamp)
+    if [[ -n "$model_dir" ]]; then
+        signing+=(--options runtime --timestamp=none)
+    else
+        signing+=(--options runtime --timestamp)
+    fi
 fi
 codesign "${signing[@]}" --entitlements packaging/BYMYSELF.entitlements "$app"
 codesign --verify --strict --deep "$app"
+if [[ -n "$model_dir" ]]; then
+    mkdir dist/model-included
+    mv "$app" "dist/model-included/$bundle"
+    printf 'Built local preview %s/dist/model-included/%s with verified offline weights.\n' "$PWD" "$bundle"
+    exit 0
+fi
 ditto -c -k --sequesterRsrc --keepParent "$app" "$stage/$archive"
 
 if [[ -e "dist/$bundle" ]]; then

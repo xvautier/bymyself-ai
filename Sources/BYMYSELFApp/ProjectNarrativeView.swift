@@ -57,9 +57,9 @@ final class ProjectNarrativeSession: ObservableObject {
         }
     }
 
-    func generate(_ brief: ProjectBrief.Result, numbers: [String: Int],
+    func generate(_ brief: ProjectBrief.Result, file: URL, numbers: [String: Int],
                   activity: ModelActivityLog, projectName: String) {
-        guard let file, worker == nil, picker == nil else { return }
+        guard worker == nil, picker == nil else { return }
         guard activity.qwen.progress == nil else {
             failure = "Finish or stop classification in Model Activity before generating a draft."
             return
@@ -142,6 +142,7 @@ final class ProjectNarrativeSession: ObservableObject {
 struct ProjectNarrativeView<SourceLink: View>: View {
     let brief: ProjectBrief.Result
     @ObservedObject var session: ProjectNarrativeSession
+    @EnvironmentObject private var installation: ModelInstallation
     let numbers: [String: Int]
     let activity: ModelActivityLog
     let projectName: String
@@ -197,33 +198,39 @@ struct ProjectNarrativeView<SourceLink: View>: View {
                     .buttonStyle(WorkbenchButtonStyle())
                     .disabled(session.stopping)
             }
-        } else if let file = session.file {
-            Text(file.lastPathComponent)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .foregroundStyle(WorkbenchTheme.muted)
-            HStack {
-                Button(session.paragraphs.isEmpty ? "Generate draft" : "Regenerate") {
-                    session.generate(brief, numbers: numbers, activity: activity, projectName: projectName)
-                }
-                .buttonStyle(WorkbenchButtonStyle(prominent: true))
-                Button("Change file…") { session.chooseFile() }
-                    .buttonStyle(WorkbenchButtonStyle())
-                Button("Unload") {
-                    session.unload()
-                    activity.closeBrief()
-                }
-                    .buttonStyle(WorkbenchButtonStyle())
-                    .help("Clear the selected model and the draft")
-            }
         } else {
-            Text("Turn cited passages into a short draft on this Mac. Choose a local Qwen2.5 1.5B Instruct Q4_K_M file in GGUF format (about 940 MiB). Files without an extension also work.")
-                .fixedSize(horizontal: false, vertical: true)
-            Button("Choose local model…") { session.chooseFile() }
-                .buttonStyle(WorkbenchButtonStyle(prominent: true))
+            if let custom = session.file {
+                HStack {
+                    Text(custom.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button(installation.url == nil ? "Remove selection" : "Use installed model") {
+                        session.unload()
+                        activity.closeBrief()
+                    }
+                    .buttonStyle(WorkbenchButtonStyle())
+                }
+            } else {
+                InstallModelControls(chooseOnce: session.chooseFile)
+                    .disabled(activity.qwen.progress != nil)
+            }
+            HStack {
+                if let file = session.file ?? installation.url {
+                    Button(session.paragraphs.isEmpty ? "Generate draft" : "Regenerate") {
+                        session.generate(brief, file: file, numbers: numbers, activity: activity, projectName: projectName)
+                    }
+                    .buttonStyle(WorkbenchButtonStyle(prominent: true))
+                }
+                if !session.paragraphs.isEmpty {
+                    Button("Clear draft") {
+                        session.unload()
+                        activity.closeBrief()
+                    }
+                    .buttonStyle(WorkbenchButtonStyle())
+                }
+            }
         }
         if session.progress == nil && session.paragraphs.isEmpty {
-            Text("Open Model Activity → Local LLM to inspect prompts and responses. Closing the brief clears the draft, file selection and, by default, activity text.")
+            Text("One installation serves classification and narrative drafts. Inspect prompts and responses in Model Activity → Local LLM.")
                 .font(.callout)
                 .foregroundStyle(WorkbenchTheme.muted)
         }

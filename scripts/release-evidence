@@ -93,6 +93,8 @@ def verify_mac(repo, archive, notary, model_log, tools):
             "Two successful five-phase runs with staged local weights are required on the separate Mac QA copy.")
     require(model.count("PASS continuity") == 2 and model.count("PASS Qwen classification") == 2,
             "Both Mac architectures must exercise Home, reviewed handoffs and Qwen classification.")
+    require(model.count("PASS local project matching") == 2,
+            "Verify local project matching on both Mac architectures.")
     metadata = plistlib.loads((repo / "packaging/Info.plist").read_bytes())
     tools["verify_app"](archive.read_bytes(), metadata["CFBundleShortVersionString"], repo, archive.name)
     with TemporaryDirectory() as folder:
@@ -135,7 +137,8 @@ def notes_for(repo, version, desktop, windows_browser):
     verification = [
         "The source ZIP reproduced byte for byte. It rebuilt the tested portable HTML. Offline Chromium "
         "checks covered Home, reviewed handoffs, revised imports, updated briefs, exact citations, local model generation, "
-        "cross-project discovery and the encrypted reader. Other browsers and extensions have their own permissions."
+        "cross-project discovery, project matching, stopping a local Qwen scan and the encrypted reader. "
+        "Other browsers and extensions have their own permissions."
     ]
     if windows_browser:
         verification.append("The same portable HTML and encrypted reader passed offline browser tests on "
@@ -144,7 +147,7 @@ def notes_for(repo, version, desktop, windows_browser):
         requirements.append("The Mac app requires macOS 14 or later. Extract the ZIP and move bymyself.ai to Applications.")
         verification.append("The extracted Mac app passed signature, entitlement, stapled ticket and Gatekeeper checks. "
                             "Both executable slices passed offline socket and project checks on Apple Silicon, "
-                            "with x86-64 under Rosetta. A separate QA copy ran all five phases with local weights. "
+                            "with x86-64 under Rosetta. A separate QA copy ran all five phases and project matching with local weights. "
                             "Physical Intel hardware remains untested.")
     if "linux" in desktop:
         requirements.append("On Ubuntu 24.04 x64, extract with permissions intact and run ./bymyself as a regular "
@@ -181,6 +184,18 @@ def check_continuity(log, html):
                     f"Incomplete Home verification for {edition} and {step}.")
 
 
+def check_project_matching(log, html, repo):
+    lines = set(log.read_text(encoding="utf-8").splitlines())
+    desktop = runpy.run_path(str(repo / "portable/build.py"))["build"](desktop=True).encode()
+    require(f"{digest(html)}  portable.html" in lines and
+            f"{hashlib.sha256(desktop).hexdigest()}  desktop.html" in lines,
+            "Project matching evidence must cover the exact portable and desktop HTML.")
+    for edition in ("portable", "desktop"):
+        require(f"PASS {edition} project matching, encrypted reopen and session-only reader." in lines and
+                f"PASS {edition} local Qwen project prompts, decisions and stop." in lines,
+                f"Missing {edition} project matching or local Qwen verification.")
+
+
 def prepare(args, output):
     repo = args.source_tree.resolve()
     base_manifest = load(args.manifest or repo / "site/releases.json")
@@ -196,6 +211,9 @@ def prepare(args, output):
               "baselineCommit": base, "scope": "Desktop Vault beta", "independentAudit": False}
     source, portable = source_and_portable(repo, args.head, assets, args.portable_html, args.portable_log, tools)
     check_continuity(args.continuity_log,args.portable_html)
+    check_project_matching(args.project_match_log, args.portable_html, repo)
+    record["projectMatching"] = {"offlineBrowser": True, "encryptedReopen": True, "sessionOnlyReader": True,
+                                 "localQwen": True, "stopVerified": True}
     record["continuity"] = {"scopedCitations": True, "reviewedHandoff": True, "encryptedCheckpoints": True,
                             "revisionReview": True, "offlineBrowser": True}
     record["portable"] = {"htmlSHA256": digest(args.portable_html), "projectPhasesVerified": [1, 2, 3, 4, 5],
@@ -275,6 +293,7 @@ def main():
     parser.add_argument("--portable-html", type=Path, required=True, help="Exact HTML tested by verify-projects.cjs")
     parser.add_argument("--continuity-log", type=Path, required=True, help="Digest and offline Home checks for both renderers")
     parser.add_argument("--portable-log", type=Path, required=True, help="Successful offline browser run with local model")
+    parser.add_argument("--project-match-log", type=Path, required=True, help="Both tested HTML digests and local project matching results")
     parser.add_argument("--windows-browser-log", type=Path, help="Optional Windows browser run with portable.html digest")
     parser.add_argument("--macos", type=Path)
     parser.add_argument("--notary", type=Path, help="Accepted notarytool JSON")

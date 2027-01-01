@@ -13,7 +13,7 @@ prepare = runpy.run_path(str(Path(__file__).with_name("prepare-continuity-site")
 gate = prepare["gate"]
 verify = gate["verify"]
 repo = gate["REPOSITORY"]
-base = gate["VAULT_COMMIT"]
+base = gate["CONTINUITY_COMMIT"]
 version = gate["CURRENT"]
 head = "a" * 40
 prefix = f"{repo}/releases/download/v{version}/"
@@ -111,16 +111,16 @@ class DownloadTests(unittest.TestCase):
         for description, changed in {
             "swapped URL": html.replace(portable["url"], self.manifest["source"]["url"]),
             "wrong hash": html.replace(portable["sha256"], "f" * 64),
-            "wrong deep link": html.replace("download-source-0.9.0", "download-source-0.8.1"),
-            "stale release notes": html.replace("/tag/v0.9.0", "/tag/v0.7.1"),
+            "wrong deep link": html.replace(f"download-source-{version}", "download-source-0.9.0"),
+            "stale release notes": html.replace(f"/tag/v{version}", "/tag/v0.9.0"),
             "missing card": html[:html.rindex("<article")],
             "duplicate card": html + html[html.rindex("<article"):],
             "unavailable download": html.replace('data-platform="portable"', 'data-platform="windows"'),
             "extra link": html + '<a href="https://example.com/extra.zip">ZIP</a>',
             "extra Server": html + '<a href="https://example.com/extra.pyz">PYZ</a>',
             "wrong Server commit": html.replace(head,"b" * 40),
-            "old Server": html.replace("server-v0.2.0","server-v0.1.0"),
-            "old hero": html.replace("Download 0.9.0 beta","Download 0.8.1 beta"),
+            "old Server": html.replace(gate["SERVER_TAG"],"server-v0.2.0"),
+            "old hero": html.replace(f"Download {version} beta","Download 0.9.0 beta"),
         }.items():
             with self.subTest(description=description), self.assertRaises(ValueError):
                 path.write_text(changed)
@@ -154,7 +154,7 @@ class DownloadTests(unittest.TestCase):
             verify(self.site)
 
     def test_refuse_unreviewed_transition(self):
-        for revision in ("0.8.1","0.9.0"):
+        for revision in ("0.8.1", "0.9.0", version):
             manifest = copy.deepcopy(self.manifest)
             manifest["reviews"][revision]["fromRevision"] = repo + "/tree/" + "b" * 40
             if revision == version:
@@ -167,6 +167,18 @@ class DownloadTests(unittest.TestCase):
         (self.site / "releases.json").write_text(json.dumps(manifest))
         with self.assertRaisesRegex(ValueError, "exact published 0.8.1"):
             verify(self.site)
+
+    def test_older_release_cannot_use_candidate_assets(self):
+        manifest = copy.deepcopy(self.manifest)
+        manifest["review"] = manifest["reviews"]["0.9.0"]
+        (self.site / "releases.json").write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, "exact published 0.9.0"):
+            verify(self.site)
+        wrong = copy.deepcopy(self.server)
+        wrong["tag_name"] = "server-v0.2.0"
+        (self.site / "releases.json").write_text(json.dumps(self.manifest))
+        with self.assertRaisesRegex(ValueError, "release"):
+            verify(self.site, self.app, wrong)
 
     def test_reject_wrong_model_or_preload(self):
         setup = self.site / "trust.html"

@@ -162,6 +162,8 @@ final class ModelActivityLog: ObservableObject {
         let number: Int
         let project: String
         let classification: Bool
+        let projectRun: UUID?
+        var narrative: Bool { !classification && projectRun == nil }
         let started = Date()
         var ended: Date?
         var state = "Loading model"
@@ -173,7 +175,7 @@ final class ModelActivityLog: ObservableObject {
         // A raw reply can still fail validation. Only the accepted result is a label.
         var label: String? { classification && state == "Completed" ? detail : nil }
         var excerpt: String? {
-            guard classification, !textCleared, let preview = passes.first?.preview, !preview.isEmpty else { return nil }
+            guard classification || projectRun != nil, !textCleared, let preview = passes.first?.preview, !preview.isEmpty else { return nil }
             return preview
         }
 
@@ -220,15 +222,17 @@ final class ModelActivityLog: ObservableObject {
     @Published var keepUntilLock = false {
         didSet {
             if !keepUntilLock {
-                for i in calls.indices where !calls[i].classification && calls[i].ended != nil { calls[i].redact() }
+                for i in calls.indices where calls[i].narrative && calls[i].ended != nil { calls[i].redact() }
             }
         }
     }
 
-    var running: Bool { !calls.isEmpty && calls.last?.ended == nil }
+    @Published var projectRun: UUID?
+    var running: Bool { projectRun != nil || (!calls.isEmpty && calls.last?.ended == nil) }
 
-    func start(project: String, classification: Bool = false) -> UUID {
-        var call = Call(number: calls.count + 1, project: project, classification: classification)
+    func start(project: String, classification: Bool = false, projectRun: UUID? = nil) -> UUID {
+        var call = Call(number: (calls.last?.number ?? 0) + 1, project: project,
+                        classification: classification, projectRun: projectRun)
         if classification { call.state = "Preparing input" }
         objectWillChange.send()
         calls.append(call)
@@ -272,10 +276,10 @@ final class ModelActivityLog: ObservableObject {
     }
 
     func closeBrief() {
-        if let last = calls.last, !last.classification, last.ended == nil { finish(last.id, state: "Canceled") }
+        if let last = calls.last, last.narrative, last.ended == nil { finish(last.id, state: "Canceled") }
         if !keepUntilLock {
             objectWillChange.send()
-            for i in calls.indices where !calls[i].classification && !calls[i].textCleared { calls[i].redact() }
+            for i in calls.indices where calls[i].narrative && !calls[i].textCleared { calls[i].redact() }
         }
     }
 
@@ -283,12 +287,16 @@ final class ModelActivityLog: ObservableObject {
         qwen.reset()
         evaluations.synchronize([])
         preferredDetail = nil
+        projectRun = nil
         clear()
     }
 
-    func clear() {
+    // An evidence change invalidates earlier sources. A completed project
+    // review may keep only its own calls for inspection in the same unlock.
+    func clear(keepingProjectRun run: UUID? = nil) {
         display(ActivityPage())
-        calls.removeAll()
+        if let run { calls.removeAll { $0.projectRun != run } }
+        else { calls.removeAll() }
         labelCounts.removeAll()
         lastClassification = nil
         keepUntilLock = false
@@ -384,7 +392,7 @@ struct ModelActivityView<Classifier: View>: View {
                             Text("A message can be checked several times. History includes retries, rejected labels and skipped messages.")
                             Divider()
                             Text("\(ActivityCount.label(log.calls.count, "Qwen call")) in this log").font(.headline)
-                            Text("Local LLM shows prompts and replies for classification and narrative calls this session. Clearing or locking empties the log. Built-in tagging makes no Qwen calls.")
+                            Text("Local LLM shows topic, project and narrative calls this session. Clearing or locking empties the log. Built-in tagging makes no Qwen calls.")
                             Button("Done") { explain = false }.buttonStyle(WorkbenchButtonStyle())
                         }
                         .fixedSize(horizontal:false,vertical:true).padding(16).frame(width:370)
@@ -437,12 +445,12 @@ private struct EmptyQwenHistory: View {
     }
 }
 
-private struct LanguageModelHistory: View {
+struct LanguageModelHistory: View {
     @ObservedObject var log: ModelActivityLog
     @ObservedObject var tokens: ModelActivityLog.LiveUpdates
     @EnvironmentObject private var installation: ModelInstallation
     let sample: Bool
-    let controls: QwenControls
+    let controls: QwenControls?
 
     private var labelSummary: String {
         let labels = log.labelCounts.sorted {
@@ -456,16 +464,24 @@ private struct LanguageModelHistory: View {
             HStack {
                 Text("Qwen2.5 1.5B Instruct").font(WorkbenchTheme.mono(15, bold: true))
                 Spacer()
-                Toggle(sample ? "Keep narrative text until exit" : "Keep narrative text until lock", isOn: $log.keepUntilLock)
-                    .toggleStyle(.checkbox)
-                    .help("Retain narrative prompts and responses in memory after closing a brief. Classification text always clears on lock.")
+                if controls != nil {
+                    Toggle(sample ? "Keep narrative text until exit" : "Keep narrative text until lock", isOn: $log.keepUntilLock)
+                        .toggleStyle(.checkbox)
+                        .help("Retain narrative prompts and responses in memory after closing a brief. Topic and project prompts clear on lock.")
+                }
                 ClearActivityButton(session: log.qwen, log: log)
             }
             .padding(.horizontal, 14).padding(.vertical, 9)
             Divider()
-            controls
-            Divider()
-            if log.calls.isEmpty {
+            if let controls, log.projectRun == nil {
+                controls
+                Divider()
+            }
+            if log.calls.isEmpty && (controls == nil || log.projectRun != nil) {
+                WorkbenchEmpty(title: log.projectRun != nil ? "Preparing project checks" : "No model calls in this log",
+                               message: "When you scan with Qwen, each proposed conversation sent to the model appears here. Keyword checks do not call Qwen.",
+                               symbol: "text.bubble")
+            } else if log.calls.isEmpty, let controls {
                 EmptyQwenHistory(session: log.qwen, installed: installation.url != nil,
                                  available: controls.count - controls.corrected, total: controls.count, sample: sample)
                     .frame(maxWidth: 510)
@@ -523,7 +539,7 @@ private struct LanguageModelHistory: View {
     private func row(_ call: ModelActivityLog.Call) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(verbatim: call.label ?? call.state)
+                Text(verbatim: call.label ?? (call.projectRun != nil ? call.detail : nil) ?? call.state)
                     .font(WorkbenchTheme.mono(13, bold: true))
                     .lineLimit(1)
                 Spacer(minLength: 6)
@@ -567,7 +583,9 @@ private struct LanguageModelHistory: View {
                 if call.textCleared {
                     Text("The prompt and response text was cleared. Only activity details remain.")
                 } else if !call.passes.isEmpty {
-                    Text(call.classification ? "Output is restricted to one known topic or Unclassified. Cleared on lock or Clear." : "Raw model output before draft and citation checks. Text stays in memory only.")
+                    Text(call.projectRun != nil ? "Project check · A Qwen reply is a suggestion. Inspect the exact evidence before including a chat. Prompts and replies clear on lock or Clear." :
+                           call.classification ? "Output is restricted to one known topic or Unclassified. Cleared on lock or Clear." :
+                            "Raw model output before draft and citation checks. Text stays in memory only.")
                         .font(.callout).foregroundStyle(WorkbenchTheme.muted)
                 }
                 ForEach(call.passes.reversed(), id: \.index) { pass in

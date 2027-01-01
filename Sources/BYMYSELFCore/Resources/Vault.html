@@ -144,13 +144,16 @@
           <h2 id="brief-title">Project briefs</h2>
           <button type="button" id="discover-projects" aria-haspopup="dialog">Discover across projects</button>
         </div>
-        <p class="note">Review key passages from the conversations included in a saved project.</p>
+        <p class="note">Find related chats or read a brief from a saved project. Changes in this reader last until lock.</p>
         <div class="filters">
           <div>
             <label for="brief-project">Project</label>
             <select id="brief-project"></select>
           </div>
-          <button id="build-brief" type="button">Build brief</button>
+          <div class="reader-llm-actions">
+            <button id="reader-project-match" class="project-match-open" aria-haspopup="dialog" type="button">Find related chats</button>
+            <button id="build-brief" type="button">Build brief</button>
+          </div>
         </div>
       </section>
       <dialog id="brief-dialog" aria-labelledby="brief-heading"></dialog>
@@ -332,6 +335,7 @@
         byId('reader-stop').disabled = byId('reader-pause').disabled = !!batch?.canceled;
         byId('reader-pause').textContent = batch?.paused ? 'Resume' : 'Pause';
         byId('build-brief').disabled = busy;
+        byId('reader-project-match').disabled = busy || !contents?.records.length;
         byId('reader-batch').textContent = 'Classify filtered (' + eligible.length.toLocaleString() + ')';
         ModelActivity.refresh();
       }
@@ -667,6 +671,7 @@
 
       function lockDataset(message = '') {
         unlockAttempt += 1;
+        ProjectMatchView.clear();
         continuity.clear();
         clearReader();
         briefView.clear();
@@ -758,6 +763,22 @@
       byId('lock').addEventListener('click', () => {
         lockDataset();
         byId('passphrase').focus();
+      });
+      byId('reader-project-match').addEventListener('click', () => {
+        if (batch || !contents) return;
+        const id=byId("brief-project").value;
+        const project=ProjectMembership.projectList(contents).find(item=>item.id===id);
+        if (!project) return;
+        ProjectMatchView.open({
+          project, data:contents, get:()=>contents, temporary:true,
+          file:()=>localFile.files[0], lock:()=>byId("lock").click(),
+          commit:async(before,after)=>{
+            if (contents!==before || batch) throw new Error("The reader has changed.");
+            contents=Continuity.prune(after);
+            continuity.clear();
+            filterRecords(true);
+          }
+        });
       });
       byId('build-brief').addEventListener('click', () => {
         const id = byId('brief-project').value;

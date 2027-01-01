@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="styles.css">
   <script defer src="app.js"></script>
   <title>bymyself.ai — Pick up where you left off</title>
-  <meta name="description" content="Find decisions across your AI chats and notes in an encrypted, offline vault. Trace each one to its source. Try project continuity with fictional conversations.">
+  <meta name="description" content="Find related conversations across your AI chats and notes. Review project matches, decisions and exact sources in an encrypted offline vault. Optional AI runs locally.">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -40,13 +40,13 @@
     <div class="intro">
       <div class="eyebrow"><span class="dot"></span> Your offline project memory</div>
       <h1 id="hero-title">Pick up where<br>you <em>left off.</em></h1>
-      <p>Bring your AI chats and notes together in one encrypted vault. See what you decided, why it changed and the exact words behind it. All on your computer.</p>
+      <p>Find the chats that belong to a project. See what changed and open the exact words behind each decision. Keep your chats in an encrypted vault and run AI on your computer.</p>
       <div class="actions">
         <a class="button" href="#downloads" id="primary"><svg aria-hidden="true" class="ico"><use href="#down"/></svg>Download 0.9.0 beta</a>
         <a class="more" href="#project-briefs" aria-label="Try the interactive project demo">Try the demo <svg aria-hidden="true" class="ico"><use href="#arrow"/></svg></a>
       </div>
       <p class="fine">Free and open source <span>·</span> No account required</p>
-      <a class="returning" href="#first-project">Already imported chats? Make a project <svg aria-hidden="true" class="ico"><use href="#arrow"/></svg></a>
+      <a class="returning" href="#find-related">Already have a project? Find related chats <svg aria-hidden="true" class="ico"><use href="#arrow"/></svg></a>
     </div>
     <a class="hero-demo" href="#project-briefs" aria-label="See why Friday changed to Monday in the demo">
     <svg class="art" viewBox="0 0 600 500" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -281,7 +281,7 @@
             <div class="circle-label">Try a search · Fictional dataset</div>
             <p>A Codex review can quote old messages under the user role. The May 09 review repeats the Friday plan. The May 08 change to Monday still stands.</p>
             <div id="trace-tools" hidden>
-              <p>Try the filters from local builds 23 and 24. Choose <strong>User</strong>, then <strong>Hide review histories</strong> to find your original words.</p>
+              <p>In Dataset, choose <strong>User</strong>, then <strong>Hide review histories</strong> to find your original words.</p>
               <div class="trace-filters">
                 <label>Role
                   <select id="trace-role">
@@ -344,11 +344,8 @@
               <option value="portable">Portable HTML · public beta</option>
               <option value="linux">Linux app · public beta</option>
             </optgroup>
-            <optgroup label="Local builds only · 23 and 24">
+            <optgroup label="Separate local copy">
               <option value="read-only">Read-only review · Mac</option>
-              <option value="mac-local">Mac app · local build</option>
-              <option value="portable-local">Portable HTML · local build</option>
-              <option value="linux-local">Linux app · local build</option>
             </optgroup>
           </select>
         </label>
@@ -356,15 +353,16 @@
       <nav class="journey-nav" aria-label="Choose a task">
         <a href="#new-vault">Import chats</a>
         <a href="#first-project">Make a project</a>
+        <a href="#find-related">Find related chats</a>
         <a href="#resume-work">Resume work</a>
         <a href="#prepare-handoff">Prepare a handoff</a>
         <a href="#model-activity">Model Activity</a>
       </nav>
-      <noscript><p class="static-intro">The five tasks below cover the public portable app. Enable JavaScript to choose another copy or save the guide. On Mac, <a href="#read-only">read the local review steps</a>.</p></noscript>
+      <noscript><p class="static-intro">The six tasks below cover the public portable app. Enable JavaScript to choose another copy or save the guide. On Mac, <a href="#read-only">read the local review steps</a>.</p></noscript>
       <p id="guide-status" class="sr" role="status"></p>
       <section class="journey" id="read-only" aria-labelledby="review-title">
         <h3 id="review-title">Check your vault without changing it.</h3>
-        <p class="snapshot-intro">Open <strong>Read-only review.app</strong> on your Mac. Enter your passphrase in the app and choose <strong>Unlock read-only</strong>. Build 24 also lets you choose <strong>Try a fictional review</strong> without unlocking. Neither path calls a model.</p>
+        <p class="snapshot-intro">For the separate Mac review app, open <strong>Read-only review.app</strong>. Choose <strong>Try a fictional review</strong> or enter your passphrase in the app and choose <strong>Unlock read-only</strong>.</p>
         <ol class="steps">
           <li>
             <h4>Find the original</h4>
@@ -375,11 +373,11 @@
             <p>In <strong>Ask &amp; verify</strong>, ask “What did we decide?” Open a numbered source. Check the speaker, date and highlighted words. A <strong>Review history</strong> can quote an older decision. Its timestamp belongs to the review.</p>
           </li>
           <li>
-            <h4>Inspect a topic</h4>
-            <p>In <strong>Overview → Current topics</strong>, choose a topic to see the matching messages. Each message counts once per current label. Repeated evaluations stay in the history.</p>
+            <h4>Test a project match</h4>
+            <p>Open <strong>Project matches</strong> and select a project. Choose Assisted for suggestions. You can opt into local Qwen and inspect the prompt in Model Activity. Nothing is saved, even in Automatic mode.</p>
           </li>
         </ol>
-        <p class="journey-tip" id="build-changes">In <strong>Build 24</strong>, Ask &amp; verify opens in <strong>All conversations</strong>. Narrow it to one project if needed. Dataset keeps your filters when you switch views.</p>
+        <p class="journey-tip" id="build-changes">In <strong>Build 25</strong>, project matching is separate from topic labels. To inspect saved labels, open <strong>Overview → Current topics</strong>. Model calls require an explicit scan.</p>
         <p class="lock-tip">Choose <strong>Lock Vault</strong> to clear the snapshot and your questions. Use the regular Mac app to make changes.</p>
         <noscript><p><a href="#new-vault">Return to public portable instructions</a></p></noscript>
         <a class="how-in-app" href="#trace-plan">Practice finding the original in Orchard →</a>
@@ -403,40 +401,78 @@
         <p class="journey-tip">Already have a vault? <a href="#resume-work">Open your existing work</a> to avoid starting a second copy.</p>
       </section>
       <section class="journey" id="first-project" aria-labelledby="first-title">
-        <h3 id="first-title">Thousands of messages. Start with one phrase.</h3>
+        <h3 id="first-title">Give the work a name.</h3>
         <ol class="steps">
           <li>
             <h4>Find the right chat</h4>
             <p>On <strong>Home</strong>, select <strong>All conversations</strong>. Ask about an exact phrase in quotes, like “offline sync”. Open a numbered source and check who said it and when.</p>
           </li>
           <li>
-            <h4 data-copy="public">Give the work a name</h4>
-            <h4 data-copy="local">Start from the source</h4>
-            <p data-copy="local">Choose <strong>Start project from results…</strong> for unfiled chats. Or select a message in <strong>Dataset</strong> and choose <strong>New project from chat…</strong> to include one chat.</p>
-            <p data-copy="public">Use a suggestion or open <strong>Projects</strong>. <span data-for="mac">Choose <strong>New Project</strong>. Enter a name and short description, then <strong>Save Project</strong>.</span><span data-for="linux portable">Enter a name and short description, then choose <strong>Create Project</strong>.</span></p>
+            <h4>Start from the source</h4>
+            <p>Choose <strong>Start project from results…</strong> for unfiled chats. Or select a message in <strong>Dataset</strong> and choose <strong>New project from chat…</strong> to include one chat.</p>
           </li>
           <li>
-            <h4 data-copy="public">Include a conversation</h4>
-            <h4 data-copy="local">Review what’s included</h4>
-            <p data-copy="local">Check the whole conversation before including it. Give the project a name. The description is optional. <span data-for="mac">The Mac app saves your choices.</span><span data-for="linux portable">Choose <strong>Save encrypted vault</strong>, then <strong>Check saved copy…</strong> if prompted.</span></p>
-            <p data-copy="public">In <strong>Dataset</strong>, search for the same phrase without quotes. Choose a message, then <strong>Add to project</strong>. The whole conversation goes with it. <span data-for="linux portable">Choose <strong>Save encrypted vault</strong>.</span></p>
+            <h4>Review what’s included</h4>
+            <p>Check the whole conversation before including it. Give the project a name. The description is optional. <span data-for="mac">The Mac app saves your choices.</span><span data-for="linux portable">Choose <strong>Save encrypted vault</strong>, then <strong>Check saved copy…</strong> if prompted.</span></p>
           </li>
         </ol>
-        <p class="journey-tip">On <strong>Home</strong>, select your project by name to <a href="#resume-work">save your place</a>. That option only appears inside a project. <a href="#trace-plan">Try finding the original message</a> or <a href="#suggestion">practice reviewing a suggested note</a>.</p>
+        <p class="journey-tip">Already created a project? <a href="#find-related">Find related chats</a> or use <strong>Add to project</strong> on a message in Dataset. <a href="#trace-plan">Try finding the original message</a> or <a href="#suggestion">practice reviewing a suggested note</a>.</p>
         <details id="search-tips">
           <summary>Why did a search for “user” find an assistant reply?</summary>
           <p>A word can match message text, a file name, a source, a role or a topic. Open the conversation to check the speaker. A single review can quote several people.</p>
-          <p data-copy="public">For the public beta, search for a distinctive phrase. Check the original message before including the chat. The advanced role and history filters in the demo are available in local builds only.</p>
-          <dl class="search-examples" data-copy="local">
+          <dl class="search-examples">
             <div><dt><code>role:user</code></dt><dd>Only messages marked as user. This does not authenticate the author of a quotation.</dd></div>
             <div><dt><code>topic:Unclassified</code></dt><dd>Messages with no assigned topic after evaluation or a manual choice. Use <strong>Not evaluated</strong> to find messages without a result.</dd></div>
             <div><dt><code>role:user “offline sync”</code></dt><dd>Search message text for this phrase, ignoring matching file names. Use the next and previous controls to move between highlighted occurrences.</dd></div>
           </dl>
-          <p id="record-guide" data-copy="local">Under <strong>Record type</strong>, choose <strong>Hide review histories</strong> to skip recognized Codex reviews, or <strong>Review histories only</strong> to inspect them. <strong>All records</strong> restores both. Your stored messages stay intact.</p>
-          <p id="record-examples" data-copy="local">Try <code>role:user history:hide “ship the mobile app on Friday”</code> for the original plan in Orchard. Use <code>history:only</code> to find reviews in your own dataset.</p>
-          <p data-copy="local">If two filters disagree, keep one value for each field or choose <strong>Reset</strong> on Mac or <strong>Clear filters</strong> in the browser. A role, a record type and a topic can be combined.</p>
+          <p id="record-guide">Under <strong>Record type</strong>, choose <strong>Hide review histories</strong> to skip recognized Codex reviews, or <strong>Review histories only</strong> to inspect them. <strong>All records</strong> restores both. Your stored messages stay intact.</p>
+          <p id="record-examples">Try <code>role:user history:hide “ship the mobile app on Friday”</code> for the original plan in Orchard. Use <code>history:only</code> to find reviews in your own dataset.</p>
+          <p>If two filters disagree, keep one value for each field or choose <strong>Reset</strong> on Mac or <strong>Clear filters</strong> in the browser. A role, a record type and a topic can be combined.</p>
           <p>Review each conversation once. Adding it to a project includes all its messages, even those outside the filter. <a href="#read-only" data-for="mac">Using the separate read-only Mac app?</a></p>
         </details>
+      </section>
+      <section class="journey" id="find-related" aria-labelledby="match-title">
+        <h3 id="match-title">Which chats belong to this project?</h3>
+        <ol class="steps">
+          <li>
+            <h4>Describe the work</h4>
+            <p>In <strong>Projects</strong>, select a project and choose <strong>Find related chats</strong>. Add distinctive terms and any phrases to exclude. Separate them with commas or new lines.</p>
+          </li>
+          <li>
+            <h4>Start with Assisted</h4>
+            <p>Choose <strong>Assisted</strong>. Use <strong>Check candidates with local Qwen</strong> for an optional second opinion. <span data-for="mac">Choose <strong>Scan chats</strong> or <strong>Scan with Qwen</strong>.</span><span data-for="linux portable">Choose <strong>Scan conversations</strong>.</span></p>
+          </li>
+          <li>
+            <h4>Check the source</h4>
+            <p>Open a numbered source to check the highlighted passage. Each choice covers the <strong>whole conversation</strong>. <span data-for="mac">Choose <strong>Add</strong>, <strong>Exclude</strong> or <strong>Later</strong>, then <strong>Save review</strong> after making changes.</span><span data-for="linux portable">Choose <strong>Include</strong> or <strong>Exclude</strong>, then <strong>Apply choices</strong> and <strong>Save encrypted vault</strong>.</span></p>
+          </li>
+        </ol>
+        <div class="match-example">
+          <div>
+            <div class="circle-label">Fictional example · Orchard</div>
+            <blockquote>“We need to test <mark>offline sync</mark> before the Orchard release.”</blockquote>
+            <p>Compare the modes. No model runs here.</p>
+          </div>
+          <div>
+            <fieldset id="mode-switch" hidden>
+              <legend class="sr">Compare matching modes</legend>
+              <label><input type="radio" name="example-mode" value="manual">Manual</label>
+              <label><input type="radio" name="example-mode" value="assisted" checked>Assisted</label>
+              <label><input type="radio" name="example-mode" value="automatic">Automatic</label>
+            </fieldset>
+            <div id="mode-results" aria-live="polite">
+              <p data-mode="manual"><strong>Manual</strong> looks for phrases such as “offline sync” without calling a model. You choose each conversation.</p>
+              <p data-mode="assisted"><strong>Assisted</strong> can use the project description and earlier choices as clues. Even when Qwen agrees, you decide whether to add this chat.</p>
+              <p data-mode="automatic"><strong>Automatic</strong> requires Qwen. This one message is insufficient. Only strong matches supported by multiple records and confirmed by Qwen can be added when you explicitly run the scan.</p>
+            </div>
+          </div>
+        </div>
+        <details id="match-settings">
+          <summary>What if the project name never appears?</summary>
+          <p>Add a short description and phrases people actually use, such as a repository name. With Qwen, <strong>Check chats without a keyword match too</strong> widens the search and can take longer. A match based only on the model still needs your review.</p>
+          <p>Inspect prompts and replies in <strong>Model Activity</strong>. Evidence points rank text matches and do not measure probability. Rerun after importing new messages. Previously included and excluded conversations stay protected.</p>
+        </details>
+        <p class="journey-tip">No project yet? <a href="#first-project">Start with one chat</a>. Already have a match? <a href="#resume-work">Save your place</a>.</p>
       </section>
       <section class="journey" id="resume-work" aria-labelledby="resume-title">
         <h3 id="resume-title">See what changed since your last visit.</h3>
@@ -456,8 +492,7 @@
         </ol>
         <details id="bookmark-guide">
           <summary>Want to reopen a specific passage?</summary>
-          <p data-copy="local">Ask a question in a project or open the project on Home. When saving your place, use <strong>Return to a passage</strong> to choose a source. The next time you open the project, choose <strong>Open highlighted source</strong>. An edited or removed record cannot silently supply a replacement.</p>
-          <p data-copy="public">Write down an exact phrase in your next step, then search for it in quotes.</p>
+          <p>Ask a question in a project or open the project on Home. When saving your place, use <strong>Return to a passage</strong> to choose a source. The next time you open the project, choose <strong>Open highlighted source</strong>. An edited or removed record cannot silently supply a replacement.</p>
         </details>
         <p class="journey-tip">No saved place yet? Record a next step now. After a later import, use <strong>Changed</strong> on a long project list to narrow it to projects with updates. <a href="#prepare-handoff">Continue in another assistant</a>.</p>
       </section>
@@ -499,12 +534,12 @@
           <summary>Why are several responses the same?</summary>
           <p>One message can be evaluated more than once. <strong>Evaluations</strong> counts work from both classifiers. The remaining count tracks messages still eligible for Qwen. <strong>Local LLM</strong> lists the calls still in this session. Clearing this log does not remove applied topics.</p>
           <p>Open two completed calls. Compare the actual message below the shared instructions in each prompt. Equal token counts alone tell you nothing about whether the text is the same.</p>
-          <p id="topics-guide" data-copy="local">Open <strong>Classification → Current topics</strong> to count messages by their latest labels. Choose a topic to inspect those messages in Dataset. A message with two topics counts once in each. Repeat evaluations of the same message don’t increase these counts.</p>
+          <p id="topics-guide">Open <strong>Classification → Current topics</strong> to count messages by their latest labels. Choose a topic to inspect those messages in Dataset. A message with two topics counts once in each. Repeat evaluations of the same message don’t increase these counts.</p>
           <p>“Refactor the search panel” and “Fix the layout bug” could both give <strong>Engineering</strong>. If the model sees the same old conversation instead of two different requests, check for an omitted section and compare each source in <strong>Dataset</strong>.</p>
-          <p data-for="mac" data-copy="local">For a long classification batch, open <strong>Model Activity → Local LLM</strong>. Turn on <strong>Use less CPU</strong> to leave more processing power for other apps. Labels take longer and the estimate adjusts as the run continues. Choose <strong>Hold page</strong> to read an older call or <strong>Follow latest</strong> to return to the live result.</p>
-          <p data-copy="local">Choose <strong>Edit topics…</strong> for an interaction. Pick up to three topics or mark it unclassified. <strong>My corrections</strong> finds those edits. They’re protected when you rerun either classifier. Choose <strong>Use model result</strong> to restore an earlier model label.</p>
+          <p data-for="mac">For a long classification batch, open <strong>Model Activity → Local LLM</strong>. Turn on <strong>Use less CPU</strong> to leave more processing power for other apps. Labels take longer and the estimate adjusts as the run continues. Choose <strong>Hold page</strong> to read an older call or <strong>Follow latest</strong> to return to the live result.</p>
+          <p>Choose <strong>Edit topics…</strong> for an interaction. Pick up to three topics or mark it unclassified. <strong>My corrections</strong> finds those edits. They’re protected when you rerun either classifier. Choose <strong>Use model result</strong> to restore an earlier model label.</p>
         </details>
-        <p class="journey-tip"><span data-for="mac">In the separate <a href="#read-only">Read-only review</a>? That app only shows existing results.</span> A single-message test starts with the next pending record or the first record if none are pending. <a href="/trust#models" data-file="trust.html#models">Check the model and setup steps</a>.</p>
+        <p class="journey-tip"><span data-for="mac">In the separate <a href="#read-only">Read-only review</a>? That copy can test project matches without saving.</span> A single-message test starts with the next pending record or the first record if none are pending. <a href="/trust#models" data-file="trust.html#models">Check the model and setup steps</a>.</p>
       </section>
       <details class="reader-help" id="saved-reader">
         <summary>Opened <code>index.html</code> and can’t save?</summary>
@@ -512,7 +547,7 @@
       </details>
       <div class="process-footer">
         <a class="button small" id="save-guide" hidden><svg aria-hidden="true" class="ico"><use href="#down"/></svg>Save offline guide · TXT</a>
-        <span class="fine" id="guide-privacy" hidden>All five tasks. Instructions only, no vault data.</span>
+        <span class="fine" id="guide-privacy" hidden>All six tasks. Instructions only, no vault data.</span>
         <a class="more" href="#downloads">Public downloads <svg aria-hidden="true" class="ico"><use href="#arrow"/></svg></a>
       </div>
     </div>
@@ -615,8 +650,8 @@
     <div class="questions">
       <details open><summary>Where do my conversations go?</summary><p>The vault stores your imported conversations in an encrypted file on your computer. Keep it outside cloud sync. You decide what to import, back up or share.</p></details>
       <details><summary>Does the vault work offline?</summary><p>Yes. Once you have the app, you can import, search and build project briefs offline. The portable edition runs in your browser, where extensions and browser permissions still apply.</p></details>
-      <details><summary>How do I start if I already have thousands of messages?</summary><p>Search for one distinctive phrase in <strong>Dataset</strong> and check the full conversation. In <strong>Projects</strong>, make a project with a name and short description. Now <strong>Add to project</strong> appears when you choose a message. You can start without suggestions or classification. <a href="#first-project">See the steps for your edition</a>.</p></details>
-      <details><summary>Do I need to install a model?</summary><p>No. Search, project suggestions and citations work on your computer without a model download. The optional Qwen model labels messages and drafts narratives. <a href="/trust#models" data-file="trust.html#models">See how to install it offline.</a></p></details>
+      <details><summary>How do I start if I already have thousands of messages?</summary><p>Search for one distinctive phrase in <strong>Dataset</strong> and check the full conversation. Choose <strong>New project from chat…</strong> or add the chat to a saved project. Then <a href="#find-related">find related conversations</a> and check the supporting passages.</p></details>
+      <details><summary>Do I need to install a model?</summary><p>No. Search, project suggestions and citations work on your computer without a model download. The optional Qwen model checks project matches, labels messages and drafts narratives. <a href="/trust#models" data-file="trust.html#models">See how to install it offline.</a></p></details>
       <details><summary>I see classifications and no Qwen calls. Is it working?</summary><p>The built-in classifier runs independently. Turning on topic labels doesn’t start Qwen. Once you’ve chosen the local model, <a href="#model-activity">run one message and inspect the result</a> before starting a longer batch.</p></details>
       <details><summary>How does search work without a model?</summary><p>The app looks for relevant passages in the conversations you selected. You can ask follow-ups about an earlier plan, a reason or an unresolved question. Try a quoted phrase if it misses a paraphrase. Check the speaker and date before acting.</p></details>
       <details><summary>What is the difference between the two HTML files?</summary><p><code>BYMYSELF.ai.html</code> is the portable app. The encrypted <code>index.html</code> you save is your vault with a built-in reader. Opening that file by itself lets you explore temporarily. <a href="#resume-work">Open it through the app to keep new choices</a>.</p></details>

@@ -448,8 +448,12 @@ def verify(archive, folder, ui=False, previous=None):
     version = subprocess.check_output([sys.executable, str(archive), "--version"], text=True).strip()
     if previous:
         previous_hash = hashlib.sha256(previous.read_bytes()).hexdigest()
-        if previous_hash != "22e4e784f0a42d005758e22e65bf589bebee0616230a053d663a319a5d52c7d9":
-            raise RuntimeError("Upgrade fixture requires the exact public Server 0.1.0 package.")
+        previous_version = {
+            "22e4e784f0a42d005758e22e65bf589bebee0616230a053d663a319a5d52c7d9":"0.1.0",
+            "d11fb97db0adc4cfc6ea7d2296d0fca1e2d9b534f03380d2615fc4e01d368694":"0.2.0",
+        }.get(previous_hash)
+        if not previous_version:
+            raise RuntimeError("Upgrade fixture requires the verified public Server 0.1.0 or 0.2.0 package.")
         process = start(previous)
         try:
             original_owner = (data / "owner-token").read_text().strip()
@@ -477,7 +481,9 @@ def verify(archive, folder, ui=False, previous=None):
         classifier = "/bymyself.ai-portable.html"
         with ZipFile(archive) as package:
             blank = package.read("static" + classifier)
-        if request("GET", classifier) != blank or b'id="classification-model"' not in blank or b'id="model-activity"' not in blank:
+        if (request("GET", classifier) != blank or b'id="classification-model"' not in blank
+                or b'id="model-activity"' not in blank or b'const ProjectMatch =' not in blank
+                or b'Find related chats' not in blank):
             raise RuntimeError("The packaged offline classifier is missing or differs from its archive.")
         owner = (data / "owner-token").read_text().strip()
         if ui:
@@ -500,7 +506,7 @@ def verify(archive, folder, ui=False, previous=None):
         for _ in range(2):
             subprocess.run(command, stdout=subprocess.DEVNULL, check=True)
         record = json.loads(request("GET", route + "/export", token=user["token"]))
-        if ("From Fixture updates\nLocal test\n" not in record["content"]
+        if (record.get("bymyself_entry") != 1 or "From Fixture updates\nLocal test\n" not in record["content"]
                 or not record["content"].endswith("\n\nLibrary opens at nine.") or record["origin"] != "Local test"):
             raise RuntimeError("Unexpected contents or provenance in the JSON Lines export.")
         request("GET", route + "/export", expected=404)
@@ -523,7 +529,7 @@ def verify(archive, folder, ui=False, previous=None):
         stop(process)
     return {"version": version, "artifactSHA256": hashlib.sha256(archive.read_bytes()).hexdigest(),
             "system": platform.system(), "architecture": platform.machine(), "python": platform.python_version(),
-            "verified": [*(["0.1.0 upgrade, reader grants and author isolation"] if previous else []), "console assets", "continuity resources", *(["isolated context home UI", "session and role isolation across tab changes"] if ui else []),
+            "verified": [*([previous_version + " upgrade, reader grants and author isolation"] if previous else []), "console assets", "continuity resources", *(["isolated context home UI", "session and role isolation across tab changes"] if ui else []),
                          "blank offline classifier", "private context", "named reader", "source registration",
                          "JSONL ingestion and retry", "export provenance", "read-only permissions",
                          "explicit publication", "withdrawal", "restart persistence"]}
@@ -532,7 +538,7 @@ def verify(archive, folder, ui=False, previous=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
-    parser.add_argument("--previous", type=Path, help="Exercise a synthetic upgrade from the verified Server 0.1.0 archive")
+    parser.add_argument("--previous", type=Path, help="Exercise a synthetic upgrade from a verified Server 0.1.0 or 0.2.0 archive")
     parser.add_argument("--ui", action="store_true", help="Also run the isolated Playwright UI check with Node.js")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="bymyself-server-verify-") as directory:

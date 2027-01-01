@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""Prepare the static download page from reviewed vault and Server release artifacts. No network requests."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import runpy
+import shutil
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+gate = runpy.run_path(str(ROOT / "scripts/verify-vault-downloads"))
+require = gate["require"]
+REPO = gate["REPOSITORY"]
+VERSION = gate["CURRENT"]
+SERVER_VERSION = gate["SERVER_VERSION"]
+SERVER = gate["SERVER_NAME"]
+
+DESCRIPTIONS = {
+    "macos": ("macOS", "macOS 14 or later. Extract the ZIP, then move bymyself.ai to Applications. The universal app supports Apple Silicon and Intel."),
+    "linux": ("Linux · x64", "Ubuntu 24.04. Extract with permissions intact and run <code>./bymyself</code>. Requires Python 3, libseccomp2 and Chromium sandbox support."),
+    "windows": ("Windows · x64", "Requires Windows 11 with Windows Sandbox enabled. Follow the desktop guide to prepare the local input and output folders."),
+    "portable": ("Portable · Windows, Mac and Linux", "Extract the ZIP and open <code>BYMYSELF.ai.html</code> locally in a browser with Web Crypto. Save your encrypted vault when you finish."),
+    "source": ("Source code", "The release source, including build instructions, the local inference engine and tests."),
+    "server": ("Server · " + SERVER_VERSION, "Mac or Linux with Python 3.11 or later. Read the Server guide before starting your first context."),
+}
+
+
+def read(path):
+    require(path.is_file() and not path.is_symlink(), f"Expected a regular file at {path}.")
+    return path.read_bytes()
+
+
+def sha(path):
+    require(path.is_file() and not path.is_symlink(), f"Expected a regular file at {path}.")
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def card(key, item, extra=""):
+    title, description = DESCRIPTIONS[key]
+    version = item["version"]
+    ext = "PYZ" if key == "server" else "ZIP"
+    label = "Server" if key == "server" else title
+    return f'''      <article class="package" id="download-{key}-{version}" data-platform="{key}"{extra}>
+        <div>
+          <h3>{title}</h3>
+          <p>{description}</p>
+          <details>
+            <summary>SHA-256</summary>
+            <code>{item["sha256"]}</code>
+          </details>
+        </div>
+        <a class="download" aria-label="Download {label} {version} {ext}" href="{item["url"]}"><svg aria-hidden="true" class="ico"><use href="#down"/></svg> {ext}</a>
+      </article>'''
+
+
+def replace(text, pattern, value):
+    result, count = re.subn(pattern, lambda _: value, text, flags=re.S)
+    require(count == 1, f"Missing or duplicate release field {pattern}.")
+    return result
+
+
+def render(vault, server, commit, target):
+    raw = read(vault / "release-manifest.json")
+    manifest = json.loads(raw)
+    review = manifest["review"]
+    require(re.fullmatch("[0-9a-f]{40}", commit) and review["toRevision"] == f"{REPO}/tree/{commit}" and
+            review["version"] == VERSION, "Use the full reviewed source commit shared by both releases.")
+    offers = dict(manifest["platforms"], portable=manifest["portable"], source=manifest["source"])
+    packages = []
+    for key in (*gate["NAMES"], "portable", "source"):
+        item = offers[key]
+        if item["status"] != "available":
+            continue
+        filename = gate["NAMES"].get(key, f"bymyself.ai-{key}.zip")
+        require(item["version"] == VERSION and item["url"] == f"{REPO}/releases/download/v{VERSION}/{filename}"
+                and item["sha256"] == sha(vault / filename), f"Incorrect archive, version or URL for {key}.")
+        packages.append(card(key, item))
+
+    server_digest = sha(server / SERVER)
+    sums = read(server / "SHA256SUMS.txt")
+    rows = [line for line in sums.decode("ascii").splitlines() if line.endswith(SERVER)]
+    require(rows == [f"{server_digest}  {SERVER}"], "Use the Server checksum manifest for these exact bytes.")
+    server_attrs = f' data-commit="{commit}" data-sums-sha256="{hashlib.sha256(sums).hexdigest()}"'
+    server_item = dict(version=SERVER_VERSION, url=gate["SERVER_URL"], sha256=server_digest)
+
+    home = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    home = replace(home, r'<p class="minor" id="release-status">.*?</p>',
+                   '<p class="minor" id="release-status">Choose <strong>Explore sample dataset</strong> to try Orchard in the app. No passphrase or model is needed for the sample.</p>')
+    home = replace(home, r'<div id="packages">.*?\n      </div>\n    </div>\n  </section>',
+                   '<div id="packages">\n' + "\n".join(packages) + '\n      </div>\n    </div>\n  </section>')
+    home = replace(home, r'<aside class="wrap server".*?</aside>', f'''<aside class="wrap server" id="server" aria-labelledby="server-title">
+    <div>
+      <div class="eyebrow">Separate edition</div>
+      <h3 id="server-title">Run your own context server</h3>
+      <p>Collect authorized entries on a computer you manage. Search within one context and review a handoff in your browser. Server uses SQLite and has its own access and network settings.</p>
+      <a class="more" id="server-guide" href="{REPO}/blob/{gate['SERVER_TAG']}/server/README.md">Server guide <svg aria-hidden="true" class="ico"><use href="#up"/></svg></a>
+    </div>
+{card("server", server_item, server_attrs)}
+  </aside>''')
+    home = home.replace("0.9.0", VERSION)
+    trust = (ROOT / "site/trust.html").read_text(encoding="utf-8")
+    trust = trust.replace("v0.9.0", "v" + VERSION).replace("server-v0.2.0", gate["SERVER_TAG"])
+
+    with tempfile.TemporaryDirectory(dir=target.parent) as private:
+        candidate = Path(private) / "site"
+        candidate.mkdir()
+        for name in ("icon.png", "app.js", "styles.css"):
+            shutil.copyfile(ROOT / "site" / name, candidate / name)
+        (candidate / "index.html").write_text(home, encoding="utf-8")
+        (candidate / "trust.html").write_text(trust, encoding="utf-8")
+        (candidate / "releases.json").write_bytes(raw)
+        source = candidate / "source/BYMYSELF.ai-source.zip"
+        source.parent.mkdir()
+        shutil.copyfile(vault / "bymyself.ai-source.zip", source)
+        source.with_suffix(".zip.sha256").write_text(f"{sha(source)}  {source.name}\n", encoding="ascii")
+        gate["verify"](candidate)
+        if target == ROOT / "site":
+            for name in ("index.html", "trust.html", "releases.json"):
+                (candidate / name).replace(target / name)
+        else:
+            require(not target.exists(), "Use a new output directory.")
+            candidate.rename(target)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("vault_assets", type=Path)
+    parser.add_argument("server_assets", type=Path)
+    parser.add_argument("commit", help="Full release source commit for both tags")
+    parser.add_argument("--output", type=Path, default=ROOT / "site", help="Optional new local directory for a rehearsal")
+    args = parser.parse_args()
+    try:
+        render(args.vault_assets, args.server_assets, args.commit, args.output.resolve())
+        print(f"Prepared static downloads for vault {VERSION} and {gate['SERVER_TAG']} at {args.commit}.")
+    except (OSError, ValueError, TypeError, AttributeError, KeyError) as error:
+        raise SystemExit(f"Website preparation failed — {error}") from error

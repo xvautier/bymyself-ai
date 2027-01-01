@@ -27,6 +27,8 @@ struct SourceSuggestions: Equatable {
 final class DatasetModel: ObservableObject {
     let activity = ModelActivityLog()
     let continuity = ContinuitySession()
+    let projectMatches = ProjectMatchSession()
+    private var publishingMatchRun: UUID?
 
     @Published private(set) var contents: VaultContents? {
         didSet {
@@ -45,7 +47,8 @@ final class DatasetModel: ObservableObject {
                     oldValue?.projects != contents?.projects ||
                     oldValue?.recordProjects != contents?.recordProjects ||
                     oldValue?.projectEvidenceOverrides != contents?.projectEvidenceOverrides {
-                    activity.clear()
+                    if publishingMatchRun == nil { projectMatches.reset() }
+                    activity.clear(keepingProjectRun: publishingMatchRun)
                     continuity.invalidate(resetSelection: contents == nil)
                 }
             }
@@ -104,6 +107,7 @@ final class DatasetModel: ObservableObject {
         let generation = generation
         let storage = storage
         operation?.cancel()
+        projectMatches.reset()
         activity.reset()
         releaseLocalInferencePause()
         operation = nil
@@ -339,6 +343,7 @@ final class DatasetModel: ObservableObject {
             }
             contents.inferenceEvents?.removeAll { removedIDs.contains($0.recordID) }
             contents.records.removeAll { $0.sourceID == source.id }
+            ProjectMatch.prune(in: &contents)
             Continuity.prune(in: &contents)
         }
     }
@@ -425,6 +430,7 @@ final class DatasetModel: ObservableObject {
                 return remaining.isEmpty ? nil : remaining
             }
             ProjectEvidence.removeDecisions(forProject: id, in: &contents)
+            ProjectMatch.prune(in: &contents)
             Continuity.remove(projectID: id, in: &contents)
         }
     }
@@ -525,6 +531,46 @@ final class DatasetModel: ObservableObject {
         let text = topics == nil ? "Correction removed. Model results are unchanged."
             : "Correction saved. Classification will skip this message."
         update(text) { $0 = updated }
+    }
+
+    /// Serialize analysis and any resulting save with all other vault work.
+    /// The worker owns no keys. Only this actor can publish a completed review.
+    func runProjectMatch(file: URL?, saving: Bool = false) {
+        guard !ReviewMode.enabled, !busy, !projectMatches.busy, !activity.running,
+              let data = contents, let project = projectMatches.project,
+              data.projects?.contains(project) == true else { return }
+        let revision = briefRevision
+        run { generation in
+            guard self.generation == generation, self.briefRevision == revision, !Task.isCancelled else { return }
+            let write: ProjectMatchSession.Writer = { report,include,exclude,run in
+                guard self.generation == generation, self.briefRevision == revision,
+                      !ReviewMode.enabled, let current = self.contents else { throw CancellationError() }
+                let operation = Task.detached(priority: .userInitiated) {
+                    var updated = current
+                    try ProjectMatch.apply(report, include:include, exclude:exclude, in:&updated)
+                    Continuity.prune(in:&updated)
+                    try Task.checkCancellation()
+                    return updated
+                }
+                let updated = try await withTaskCancellationHandler {
+                    try await operation.value
+                } onCancel: { operation.cancel() }
+                try Task.checkCancellation()
+                guard self.generation == generation, self.briefRevision == revision else { throw CancellationError() }
+                try await self.storage.save(updated, generation:generation)
+                guard self.generation == generation else { throw CancellationError() }
+                self.publishingMatchRun = run
+                self.contents = updated
+                self.publishingMatchRun = nil
+                self.continuity.select(project.id)
+                self.status = "Project review saved · \(include.count.formatted()) added · \(exclude.count.formatted()) excluded."
+            }
+            if saving {
+                await self.projectMatches.save(write:write)
+            } else {
+                await self.projectMatches.scan(data, file:file, log:self.activity, write:write)
+            }
+        }
     }
 
     func startQwen(_ scope: QwenSession.Scope, file: URL) {
@@ -924,7 +970,10 @@ final class DatasetModel: ObservableObject {
                 added += 1
             }
         }
-        if refreshed > 0 { Continuity.prune(in: &contents) }
+        if refreshed > 0 {
+            ProjectMatch.prune(in: &contents)
+            Continuity.prune(in: &contents)
+        }
         return (added, refreshed)
     }
 

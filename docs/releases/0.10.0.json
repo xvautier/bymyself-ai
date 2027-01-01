@@ -1,0 +1,88 @@
+{
+  "summary": [
+    "Choose a project and scan for related conversations. Review the supporting words before adding a whole conversation.",
+    "Use the optional local Qwen model to help classify candidate conversations. Inspect prompts and replies in Model Activity.",
+    "Check whether a quoted decision came from a later review. Follow the citation to the original passage and see what changed.",
+    "Filter by role, current topic or review history. Correct a label and keep a bookmark to the exact source."
+  ],
+  "changes": [
+    {
+      "title": "Find related conversations for a project",
+      "reason": "Messages about one project can be scattered across unrelated files and AI tools.",
+      "effect": "Start a local scan for a selected project. Inspect a suggested conversation and its evidence. Use assisted review to choose the matches yourself or explicitly start automatic matching for the strongest results. Check the saved conversations afterward. A mistake can include an entire unrelated conversation.",
+      "paths": [
+        "Sources/BYMYSELFCore/Resources/ProjectMatch.js",
+        "Sources/BYMYSELFCore/Resources/ProjectMatchView.js",
+        "portable/verify-project-match.cjs"
+      ]
+    },
+    {
+      "title": "Inspect the model’s contribution",
+      "reason": "A topic such as Engineering can appear in many projects. Topic classification alone does not establish membership.",
+      "effect": "Qwen can evaluate selected candidate evidence on the local CPU. Inspect the fitted prompt and raw reply in Model Activity. Answers can be wrong. Review the source and use manual inclusion or exclusion to correct a match.",
+      "paths": [
+        "Sources/BYMYSELFCore/ProjectNarrative.swift",
+        "Sources/BYMYSELFCore/Resources/ProjectNarrative.js",
+        "Sources/BYMYSELFApp/ModelActivity.swift"
+      ]
+    },
+    {
+      "title": "Locate a source without rereading long histories",
+      "reason": "A saved role can describe an imported review that quotes other speakers.",
+      "effect": "Combine role, record type, topic and quoted phrase filters. Move between exact matches and inspect the surrounding conversation. Unsupported review formats and pasted quotations can still appear as ordinary messages.",
+      "paths": [
+        "Sources/BYMYSELFApp/LibraryBrowser.swift",
+        "Sources/BYMYSELFCore/LibrarySearch.swift",
+        "Sources/BYMYSELFCore/Resources/DatasetSearch.js"
+      ]
+    },
+    {
+      "title": "Distinguish earlier plans from later review dates",
+      "reason": "A later approval can quote a decision that has already changed.",
+      "effect": "Home and project briefs compare repeated quotations against direct evidence in the selected scope. Review histories carry a visible label. A follow-up about a decision’s reason can now indicate when the passage gives none. Consult the original conversation before relying on an answer.",
+      "paths": [
+        "Sources/BYMYSELFCore/Resources/ContinuityEngine.js",
+        "Sources/BYMYSELFCore/Resources/ProjectBriefEngine.js",
+        "portable/continuity.test.mjs"
+      ]
+    },
+    {
+      "title": "Return to a passage and keep topic corrections",
+      "reason": "It can be hard to verify an old handoff or tell whether reclassification changed a label.",
+      "effect": "Save a bookmark with your review point. Unavailable evidence invalidates the bookmark. Current topics counts the effective labels after corrections. A message with multiple topics appears in each. Evaluation history includes repeat checks.",
+      "paths": [
+        "Sources/BYMYSELFApp/ContinuityReview.swift",
+        "Sources/BYMYSELFCore/Continuity.swift",
+        "Sources/BYMYSELFCore/Resources/ModelActivity.js",
+        "Sources/BYMYSELFCore/Vault.swift"
+      ]
+    },
+    {
+      "title": "Use a private working copy from Server",
+      "reason": "Shared entries can be subject to different access rules than a personal vault.",
+      "effect": "The separate Server 0.3.0 edition offers a portable offline workspace. Export only entries you are entitled to read and protect the readable export. Project matching in that workspace runs on the local device.",
+      "paths": [
+        "server/__main__.py",
+        "portable/app.js"
+      ]
+    }
+  ],
+  "effects": {
+    "network": "Project matching, search and classification use local code and locally supplied model weights. The vault has no analytics, background update request, model downloader or hosted inference. Browser extensions and clipboard synchronization have their own permissions. The separate self-hosted Server uses HTTP and can contact sources configured by its operator.",
+    "permissions": "You choose the source folders and model file. The standard Mac vault has no network entitlement. A temporary screenshot exception can make its window visible during sharing. Browsers manage their own local file permissions.",
+    "localData": "The encrypted vault stores project choices and topic corrections. Adding a project match includes the entire conversation. Raw model prompts and replies stay in session memory and clear on lock. Existing brief indexes rebuild as needed. Save the encrypted vault after edits in the portable and desktop editions. The standalone saved reader keeps temporary changes in memory only.",
+    "dependencies": "Local CPU inference uses the bundled native and WebAssembly kernels. The public downloads require separate compatible Qwen weights for model-assisted features."
+  },
+  "installation": {
+    "requirements": "Review the tested platform and artifact checks before installing. Qwen is optional.",
+    "rollback": "Keep an untouched encrypted vault backup and the previous app. Older versions can drop newer fields."
+  },
+  "verification": [
+    "Check the release inventories, operating system limits and hashes in the public build record."
+  ],
+  "reviewQuestions": [
+    "When can a scan add a conversation to a project, and can it override a manual exclusion?",
+    "What is included in local model input, and which results persist after locking or reopening a vault?",
+    "How are repeated review dates distinguished from the original decisions in a timeline or answer?"
+  ]
+}

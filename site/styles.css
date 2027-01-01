@@ -178,13 +178,13 @@ input[type=checkbox],input[type=radio] { width: 17px; height: 17px; flex: none; 
 .journey-head h2 { margin-block:10px 0; }
 .edition-choice { max-width:100%; display:flex; align-items:center; flex-wrap:wrap; gap:10px; color:var(--leaf); font-size:15px; }
 .edition-choice select { min-width:0; max-width:100%; color:var(--forest); background:var(--paper); font:550 15px var(--text); border-radius:7px; border:1px solid var(--forest); padding:11px 25px 11px 12px; cursor:pointer; }
-.journey-nav { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; margin-block:32px; }
+.journey-nav { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:8px; margin-block:32px; }
 .journey-nav a { display:grid; align-content:center; min-height:48px; font-size:16px; padding:9px 15px; text-align:center; border:1px solid #829c89; border-radius:8px; }
 .journey-nav a[aria-current], .journey-nav a:hover { color:var(--forest); background:var(--leaf); border-color:var(--leaf); }
 .journey-nav a[aria-current] { background:var(--lime); font-weight:600; border-color:var(--lime); }
 .journey h3 { font:400 clamp(25px,2.5vw,34px)/1.2 var(--display); letter-spacing:-.034em; }
 .journey { padding:28px 34px; color:var(--forest); background:var(--paper); border-radius:12px; margin-top:24px; }
-.process:not(.guide-ready) :is([data-for]:not([data-for~=portable]),[data-copy="local"],#read-only:not(:target)) { display:none; }
+.process:not(.guide-ready) :is([data-for]:not([data-for~=portable]),#read-only:not(:target)) { display:none; }
 #read-only .snapshot-intro { color:var(--soft); font-size:16px; margin-top:12px; max-width:80ch; }
 #read-only .how-in-app { margin-top:8px; }
 #read-only .lock-tip { font-size:15px; color:var(--soft); margin-top:6px; }
@@ -206,6 +206,21 @@ input[type=checkbox],input[type=radio] { width: 17px; height: 17px; flex: none; 
 .journey-tip a:hover { color:var(--forest); }
 .journey details { color:var(--soft); font-size:15px; margin-top:12px; }
 .journey details summary { color:var(--pine); font-weight:550; }
+.match-example { margin-block:23px 15px; background:#eef2e4; border:1px solid #cfdbc6; border-radius:9px; padding:18px 20px; display:grid; grid-template-columns:4fr 5fr; gap:26px; }
+.match-example .circle-label { color:var(--pine); }
+.match-example blockquote { margin:12px 0 6px; font:400 22px/1.26 var(--display); }
+.match-example mark { background:#f6e194; color:inherit; }
+.match-example p { color:var(--soft); font-size:15px; line-height:1.5; margin-top:7px; }
+.match-example strong { color:var(--forest); font-weight:600; }
+#mode-switch { display:flex; min-width:0; flex-wrap:wrap; gap:5px; border:0; margin:0; padding:0; }
+#mode-switch label { display:flex; align-items:center; gap:6px; padding:7px 10px; min-height:40px; font-size:14px; border-radius:6px; background:var(--paper); border:1px solid var(--line); cursor:pointer; }
+#mode-switch input { accent-color:var(--pine); margin:0; }
+#mode-switch label:has(:checked) { border-color:var(--forest); background:var(--leaf); }
+#mode-switch label:focus-within { outline:3px solid #88551a; outline-offset:2px; }
+@media(max-width:800px) {
+  .match-example { grid-template-columns:1fr; gap:12px; padding:14px; }
+  #mode-switch label { padding:6px 8px; min-height:44px; }
+}
 .journey details p { max-width:74ch; margin-top:7px; }
 .reader-help { color:var(--leaf); padding-block:22px; font-size:15px; border-bottom:1px solid #60816c; }
 .reader-help summary { font-weight:550; }
@@ -347,7 +362,6 @@ footer { border-top: 1px solid var(--line); }
   .journey-head { align-items:start; flex-direction:column; }
   .journey-nav { margin-block:20px; grid-template-columns:repeat(6,minmax(0,1fr)); }
   .journey-nav a { grid-column:span 2; }
-  .journey-nav a:nth-last-child(-n+2) { grid-column:span 3; }
   .process-footer .more { margin-left:0; }
   .journey-nav a { font-size:14px; }
   .journey { margin-top:20px; }
@@ -366,8 +380,7 @@ footer { border-top: 1px solid var(--line); }
   .process-footer { gap:15px; }
   .journey { padding:20px; }
   .journey-nav { grid-template-columns:1fr 1fr; }
-  .journey-nav a,.journey-nav a:nth-last-child(-n+2) { padding-inline:6px; min-height:44px; grid-column:span 1; }
-  .journey-nav a:last-child { grid-column:1 / -1; }
+  .journey-nav a { padding-inline:6px; min-height:44px; grid-column:span 1; }
   .journey-tip { font-size:14px; }
   .returning { font-size:14px; }
   .sample-foot { justify-content:center; text-align:center; }

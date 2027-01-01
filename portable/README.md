@@ -17,6 +17,10 @@ The header shows the installed version so you can compare it with the public rel
 
 In **Dataset**, search **Interactions** by message text, source, file, role, tag, or project. Select a message and choose **Open conversation** to read the messages around it. Long conversations open on the page containing the selected message. When your vault has projects, **Add to project** files the whole conversation in the project you choose. Choose **Spatial** to browse the same results as a deck. Select a side card or use the left and right arrow keys to move. Locking the vault clears its messages and returns to the list.
 
+### Find related chats
+
+Select a project in **Projects**. Choose **Find related chats**. Add related terms and exclusions. Manual matches your terms. Assisted can ask local Qwen to review candidate passages. Try the wider scan for chats without a keyword match. Each source opens the original text. Review the entire chat before including it. Automatic adds only strong, corroborated matches after you confirm that run. Your past inclusions and exclusions remain protected. Use **Model Activity** to inspect prompts and replies. Save your encrypted vault after applying a review. The standalone reader can test project choices for this session only. [Project matching guide](../README.md#classify-conversations-by-project)
+
 ### Pick up a project
 
 **Home** works with no model installed. Select a project or **All conversations**, ask a question and follow up about a previous plan, a reason or the next step. On a narrow screen, choose **Switch project** to see projects and suggestions. Approve only the conversations you want. Pin evidence across answers with **Add to handoff**. Review and edit the exact draft before copying. No assistant receives anything from the app. Check for private information yourself. Your system may synchronize the clipboard.

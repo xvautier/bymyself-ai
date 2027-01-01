@@ -261,7 +261,18 @@ FIELD_PREVIEW_21_SOURCE = RELEASE_090_PUBLIC_SOURCE | {
     "Sources/BYMYSELFCore/WorkspaceCheck.swift",
     "Tests/BYMYSELFCoreTests/WorkspaceCheckTests.swift",
 }
-PUBLIC_SOURCE = FIELD_PREVIEW_21_SOURCE | {"Sources/BYMYSELFCore/Resources/DatasetSearch.js"}
+FIELD_PREVIEW_24_SOURCE = FIELD_PREVIEW_21_SOURCE | {"Sources/BYMYSELFCore/Resources/DatasetSearch.js"}
+PUBLIC_SOURCE = FIELD_PREVIEW_24_SOURCE | {
+    "Sources/BYMYSELFApp/ProjectMatchView.swift",
+    "Sources/BYMYSELFCore/ProjectMatch.swift",
+    "Sources/BYMYSELFCore/Resources/ProjectMatch.js",
+    "Sources/BYMYSELFCore/Resources/ProjectMatchView.js",
+    "Tests/BYMYSELFCoreTests/ProjectMatchTests.swift",
+    "portable/project-match.test.mjs",
+    "portable/verify-project-match.cjs",
+    "scripts/prepare-continuity-site",
+    "docs/releases/0.10.0.json",
+}
 
 
 def checked_file(path, repo=None):
@@ -301,7 +312,7 @@ def verify_source(blob, *, allow_legacy=False):
     if allow_legacy:
         for layout in (
             PRE_UPDATE_PUBLIC_SOURCE, RELEASE_040_PUBLIC_SOURCE, RELEASE_050_PUBLIC_SOURCE, RELEASE_060_PUBLIC_SOURCE,
-            RELEASE_070_PUBLIC_SOURCE, PRE_BRIEF_PUBLIC_SOURCE, PRE_NARRATIVE_PUBLIC_SOURCE, PRE_DISCOVERY_PUBLIC_SOURCE, PRE_081_PUBLIC_SOURCE, RELEASE_081_PUBLIC_SOURCE, PRE_INSTALLER_PUBLIC_SOURCE, PRE_CONTINUITY_PUBLIC_SOURCE, CONTINUITY_PREVIEW_SOURCE, RELEASE_090_PUBLIC_SOURCE, FIELD_PREVIEW_21_SOURCE,
+            RELEASE_070_PUBLIC_SOURCE, PRE_BRIEF_PUBLIC_SOURCE, PRE_NARRATIVE_PUBLIC_SOURCE, PRE_DISCOVERY_PUBLIC_SOURCE, PRE_081_PUBLIC_SOURCE, RELEASE_081_PUBLIC_SOURCE, PRE_INSTALLER_PUBLIC_SOURCE, PRE_CONTINUITY_PUBLIC_SOURCE, CONTINUITY_PREVIEW_SOURCE, RELEASE_090_PUBLIC_SOURCE, FIELD_PREVIEW_21_SOURCE, FIELD_PREVIEW_24_SOURCE,
             RELEASE_040_PUBLIC_SOURCE | {"site/trust.html", "SECURITY.md"},
         ):
             if files == {f"{SOURCE_ROOT}/{name}" for name in layout}:

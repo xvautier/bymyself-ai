@@ -1,14 +1,9 @@
 "use strict";
 
-// Shared by the local app and the read-only vault. Only the open dialog holds a brief.
-function ProjectBriefView(dialog, onBuilt) {
-  const labels = {
-    instruction: "Instruction", proposal: "Proposal", report: "Reported outcome",
-    question: "Question", context: "Context",
-  };
-  const decisions = { direction: "Direction", decision: "Decision", reversal: "Change of plan" };
+// Render a validated exact source using the same paging and contextual roles
+// for briefs, project discovery, and project classification.
+function ProjectSourceView(dialog) {
   const dates = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-  let controller;
 
   function node(tag, className, text) {
     const element = document.createElement(tag);
@@ -35,36 +30,10 @@ function ProjectBriefView(dialog, onBuilt) {
       .filter(Boolean).join(" · ");
   }
 
-  function count(n, noun) {
-    return n.toLocaleString() + " " + noun + (n === 1 ? "" : "s");
-  }
-
-  function updateSummary({ first, added, changed, reused, removed }) {
-    if (first) return "First brief · " + count(added, "message") + " analyzed";
-    if (!(added || changed || removed)) return count(reused, "message") + " reused";
-    return ["Project messages", reused.toLocaleString() + " reused", added.toLocaleString() + " new",
-      changed.toLocaleString() + " changed", removed.toLocaleString() + " removed"].join(" · ");
-  }
-
-  function sourceKey({ key, recordID, start, end }) {
-    return JSON.stringify([key, recordID, start, end]);
-  }
-
-  function clear() {
-    controller?.abort();
-    controller = null;
-    if (dialog.open) dialog.close();
-    dialog.replaceChildren();
-  }
-  dialog.addEventListener("close", () => {
-    if (!dialog.open) clear();
-  });
-
-  function showSource({ record, conversation, start, end }, number, brief, trigger, discovery) {
+  function showSource({ record, conversation, start, end }, number, brief, trigger, backLabel) {
     const selected = conversation.indexOf(record);
     const source = node("div", "brief-context");
     const bar = node("div", "brief-toolbar");
-    const backLabel = discovery ? "Back to discovery" : trigger.closest?.(".brief-references") ? "Back to narrative" : "Back to brief";
     const back = button("brief-back", backLabel, () => {
       source.remove();
       brief.hidden = false;
@@ -120,6 +89,44 @@ function ProjectBriefView(dialog, onBuilt) {
     }
     display(selected - 1, true);
   }
+
+  return { node, button, metadata, when, showSource };
+}
+
+// Shared by the local app and the read-only vault. Only the open dialog holds a brief.
+function ProjectBriefView(dialog, onBuilt) {
+  const labels = {
+    instruction: "Instruction", proposal: "Proposal", report: "Reported outcome",
+    question: "Question", context: "Context",
+  };
+  const decisions = { direction: "Direction", decision: "Decision", reversal: "Change of plan" };
+  const { node, button, metadata, when, showSource } = ProjectSourceView(dialog);
+  let controller;
+
+  function count(n, noun) {
+    return n.toLocaleString() + " " + noun + (n === 1 ? "" : "s");
+  }
+
+  function updateSummary({ first, added, changed, reused, removed }) {
+    if (first) return "First brief · " + count(added, "message") + " analyzed";
+    if (!(added || changed || removed)) return count(reused, "message") + " reused";
+    return ["Project messages", reused.toLocaleString() + " reused", added.toLocaleString() + " new",
+      changed.toLocaleString() + " changed", removed.toLocaleString() + " removed"].join(" · ");
+  }
+
+  function sourceKey({ key, recordID, start, end }) {
+    return JSON.stringify([key, recordID, start, end]);
+  }
+
+  function clear() {
+    controller?.abort();
+    controller = null;
+    if (dialog.open) dialog.close();
+    dialog.replaceChildren();
+  }
+  dialog.addEventListener("close", () => {
+    if (!dialog.open) clear();
+  });
 
   function narrativePanel(result, signal, sourceButton, invalidateSource, title) {
     const panel = node("section", "brief-draft");
@@ -308,7 +315,8 @@ function ProjectBriefView(dialog, onBuilt) {
           return;
         }
         notice.textContent = "";
-        showSource(passage, number, brief, source, discovery);
+        const label = discovery ? "Back to discovery" : source.closest?.(".brief-references") ? "Back to narrative" : "Back to brief";
+        showSource(passage, number, brief, source, label);
       });
       if (ProjectBrief.isReviewSource(citation)) {
         source.append(node("span", "brief-review", "Review history"));

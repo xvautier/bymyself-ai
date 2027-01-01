@@ -9,7 +9,7 @@ const { pathToFileURL } = require("node:url");
 const { chromium } = require("playwright");
 
 const site = process.argv[2] ? path.resolve(process.argv[2]) : path.resolve(__dirname, "..", "site");
-const current = "0.9.0";
+const servers = {"0.9.0":"0.2.0","0.10.0":"0.3.0"};
 const screens = process.env.BYMYSELF_SITE_SCREENSHOTS;
 const modelDigest = "183715c435899236895da3869489cc30ac241476b4971a20285b1a462818a5b4";
 async function screenshot(page, name, selector) {
@@ -60,12 +60,14 @@ async function checkLinks(page) {
 
 async function checkRelease(page) {
   const entries = {...review.platforms, portable:review.portable, source:review.source};
+  const serverVersion=servers[review.review.version];
+  assert.ok(serverVersion, "Unsupported version");
   const available = Object.keys(entries).filter(key => entries[key].status === "available");
   assert.ok(await page.locator(".package p code").evaluateAll(nodes=>nodes.every(el=>getComputedStyle(el).display==="inline")));
   assert.equal(await page.locator("#primary").innerText(), "Download " + review.review.version + " beta");
   assert.match(await page.locator(".actions a[href='#project-briefs']").innerText(), /demo/i);
   assert.equal(await page.locator("#packages .package").count(), available.length);
-  assert.equal(await page.locator("a[href*='/releases/download/']").count(), available.length + Number(review.review.version === current));
+  assert.equal(await page.locator("a[href*='/releases/download/']").count(), available.length + 1);
   assert.equal(await page.locator("#notes").getAttribute("href"), review.review.releaseNotes);
   for (const platform of available) {
     const item = entries[platform];
@@ -78,12 +80,12 @@ async function checkRelease(page) {
     assert.deepEqual(await page.evaluate(() => window.testCopies.splice(0)), [item.sha256]);
     await row.locator("summary").click();
   }
-  if (review.review.version === current) {
+  if (serverVersion) {
     assert.doesNotMatch(await page.locator("main").innerText(), /in development|0\.8\.1|preview/i);
-    const server = page.locator("#download-server-0\\.2\\.0");
+    const server = page.locator('[id="download-server-'+serverVersion+'"]');
     assert.equal(await server.getAttribute("data-commit"), review.review.toRevision.split("/").at(-1));
     assert.equal(await server.locator(".download").getAttribute("href"),
-      review.review.repository + "/releases/download/server-v0.2.0/bymyself-server.pyz");
+      review.review.repository + "/releases/download/server-v"+serverVersion+"/bymyself-server.pyz");
     assert.match(await server.locator("details code").textContent(), /^[0-9a-f]{64}$/u);
   }
   for (const name of ["windows","macos","linux","all"]) {
@@ -140,7 +142,7 @@ async function checkGuide(page) {
   };
 
   await page.locator(".returning").click();
-  await anchor("first-project");
+  await anchor("find-related");
   for (const key of ["portable","linux","mac"]) {
     const mac = key==="mac";
     await edition.selectOption(key);
@@ -148,25 +150,49 @@ async function checkGuide(page) {
     await anchor("first-project");
     const steps = await current.innerText();
     assert.match(steps,/All conversations/);
-    assert.match(steps,/short description/);
+    assert.match(steps,/New project from chat/);
+    assert.match(steps,/Start project from results/);
     assert.match(steps,/Add to project/);
+    assert.equal(steps.includes("Check saved copy"), !mac);
     assert.match(steps,/whole conversation/);
     assert.equal(steps.includes("Save encrypted vault"), !mac);
-    assert.match(steps,mac?/New Project/:/Create Project/);
     await page.locator("#search-tips summary").click();
-    assert.equal(await page.locator(".search-examples code:visible").count(),0);
-    assert.match(await page.locator("#search-tips").innerText(),/public beta/);
-    assert.doesNotMatch(await page.locator("#search-tips").innerText(),/role:user/);
+    assert.equal(await page.locator(".search-examples code:visible").count(),3);
+    assert.match(await page.locator("#record-guide").innerText(),/Hide review histories/);
+    assert.match(await page.locator("#record-examples").innerText(),/role:user history:hide/);
     await layout(page);
     await page.locator("#search-tips summary").click();
     if ((key==="portable" && page.viewportSize().width===390) || (mac && page.viewportSize().width===1440))
       await screenshot(page,"imported-"+key+"-"+page.viewportSize().width,".process");
+    await task("find-related").click();
+    await anchor("find-related");
+    const matchSteps=await current.innerText();
+    assert.match(matchSteps,/Find related chats/);
+    assert.match(matchSteps,/whole conversation/);
+    assert.match(matchSteps,mac?/Scan with Qwen/:/Scan conversations/);
+    assert.match(matchSteps,mac?/Save review/:/Apply choices/);
+    const mode=name=>page.locator('input[name=example-mode][value="'+name+'"]');
+    await mode("assisted").check();
+    assert.match(await page.locator("#mode-results").innerText(),/you decide/);
+    await mode("assisted").press("ArrowRight");
+    assert.ok(await mode("automatic").isChecked());
+    assert.match(await page.locator("#mode-results").innerText(),/multiple records/);
+    assert.equal(await page.locator("#mode-results p:visible").count(),1);
+    await layout(page);
+    await mode("manual").check();
+    assert.match(await page.locator("#mode-results").innerText(),/without calling a model/);
+    await mode("assisted").check();
+    await page.locator("#match-settings summary").click();
+    assert.match(await current.innerText(),/Check chats without a keyword match too/);
+    await layout(page);
+    if (mac && [1440,320].includes(page.viewportSize().width))
+      await screenshot(page,"project-matching-"+page.viewportSize().width,".process");
+    await page.locator("#match-settings summary").click();
     await task("resume-work").focus();
     await page.keyboard.press("Enter");
     await anchor("resume-work");
     await page.locator("#bookmark-guide summary").click();
-    assert.match(await page.locator("#bookmark-guide").innerText(),/exact phrase/);
-    assert.doesNotMatch(await page.locator("#bookmark-guide").innerText(),/Return to a passage/);
+    assert.match(await page.locator("#bookmark-guide").innerText(),/Return to a passage/);
     await layout(page);
     await page.locator("#bookmark-guide summary").click();
     const resume = await current.innerText();
@@ -200,15 +226,21 @@ async function checkGuide(page) {
       const body = Buffer.concat(contents).toString("utf8");
       assert.equal(body,decodeURIComponent(href.slice(href.indexOf(",")+1)));
       assert.ok(body.includes(review.review.version));
-      assert.match(body,/Add to project/);
+      assert.match(body,/Find related chats/);
       assert.match(body,/Open a saved vault/);
       assert.match(body,/Model Activity/);
       assert.match(body,/Comparing repeated labels/);
-      assert.doesNotMatch(body,/local preview|local build|history:only|role:user|Use less CPU|Edit topics|Current topics|Ask & verify|New project from chat|Return to a passage/);
+      assert.doesNotMatch(body,/local preview|local build|Ask & verify|23 & 24/);
+      for(const phrase of ["Assisted","Automatic","Manual","multiple records","Check chats without a keyword match too",
+        "Start project from results","New project from chat","Return to a passage","role:user history:hide","history:only",
+        "Classification → Current topics","Edit topics"]) assert.ok(body.includes(phrase),phrase);
+      assert.equal(body.includes("Use less CPU"),mac);
+      assert.equal(body.includes("Scan with Qwen"),mac);
+      assert.equal(body.includes("Apply choices"),!mac);
       assert.match(body,mac?/Copy handoff/:/Copy reviewed text/);
       assert.ok(body.includes(modelDigest));
       assert.ok(!body.includes("Qwen2.5-1.5B-Instruct-Q4_K_M.ggufSHA"));
-      assert.equal((body.match(/^1\. /gm)||[]).length,5);
+      assert.equal((body.match(/^1\. /gm)||[]).length,6);
       assert.equal(body.includes("Review Local Sources"), mac);
       assert.equal(body.includes("Import selected sources"), key==="linux");
       assert.equal(body.includes("BYMYSELF.ai.html"), key==="portable");
@@ -265,29 +297,12 @@ async function checkCopies(page) {
   };
   await page.goto(home+"#first-project");
   await page.locator("#first-project:visible").waitFor();
-  for (const key of ["mac","portable","linux"]) {
-    await edition.selectOption(key+"-local");
-    assert.match(await page.locator("#guide-copy").innerText(),/23.*24/);
-    assert.match(await current.innerText(),/Start project from results/);
-    assert.match(await current.innerText(),/New project from chat/);
-    assert.doesNotMatch(await current.innerText(),/New Project|short description/);
-    assert.equal((await current.innerText()).includes("Check saved copy"), key!=="mac");
-    await page.locator("#search-tips summary").click();
-    assert.equal(await page.locator(".search-examples code:visible").count(),3);
-    assert.match(await page.locator("#record-guide").innerText(),/Hide review histories/);
-    assert.match(await page.locator("#record-examples").innerText(),/role:user history:hide/);
-    await layout(page);
-    await page.locator("#search-tips summary").click();
-    if(key==="mac" && page.viewportSize().width===1440) await screenshot(page,"local-app",".process");
-    if(page.viewportSize().width===1440) {
-      const body=await textFile(key+"-local");
-      assert.doesNotMatch(body,/Add to project|0\.9\.0|short description|Ask & verify|undefined|https?:\/\//);
-      for (const expected of ["23 & 24","Start project from results","New project from chat","Return to a passage",
-        "role:user history:hide “ship the mobile app on Friday”","history:only","Classification → Current topics",
-        "role:user “offline sync”","Edit topics"]) assert.ok(body.includes(expected),expected);
-      assert.equal((body.match(/^1\. /gm)||[]).length,5);
-      assert.equal(body.includes("Use less CPU"),key==="mac");
-    }
+  assert.deepEqual(await edition.locator("option").evaluateAll(nodes=>nodes.map(n=>n.value)),["mac","portable","linux","read-only"]);
+  assert.ok((await page.locator("#guide-copy").innerText()).includes(review.review.version));
+  assert.equal(await page.locator(".journey-nav a").count(),6);
+  if(page.viewportSize().width<=560) {
+    const rows=await page.locator(".journey-nav a").evaluateAll(nodes=>new Set(nodes.map(n=>Math.round(n.getBoundingClientRect().top))).size);
+    assert.equal(rows,3,"Keep the six tasks in three rows on phones.");
   }
   await edition.focus();
   await edition.selectOption("read-only");
@@ -309,11 +324,14 @@ async function checkCopies(page) {
     assert.match(body,/Ask & verify/);
     assert.match(body,/role:user history:hide/);
     assert.match(body,/Overview → Current topics/);
-    assert.match(body,/Build 24/);
+    assert.match(body,/Build 25/);
+    assert.match(body,/Project matches/);
+    assert.match(body,/Qwen/);
+    assert.match(body,/Nothing is saved/);
     assert.match(body,/Try a fictional review/);
     assert.match(body,/timestamp belongs to the review/);
     assert.match(body,/Lock Vault/);
-    assert.doesNotMatch(body,/Add to project|Install model|Save encrypted vault|Try one|Copy handoff|Review handoff|Qwen|Privacy|undefined|https?:\/\//);
+    assert.doesNotMatch(body,/Add to project|Install model|Save encrypted vault|Try one|Copy handoff|Review handoff|Privacy|undefined|https?:\/\//);
   }
   await page.locator("#read-only a.how-in-app").press("Enter");
   await page.locator("#trace-plan[open]").waitFor();
@@ -326,7 +344,7 @@ async function checkCopies(page) {
   await page.waitForURL(home+"#first-project");
   assert.ok(await edition.evaluate(node=>document.activeElement===node));
   assert.match(await current.innerText(),/Add to project/);
-  assert.doesNotMatch(await current.innerText(),/New project from chat/);
+  assert.match(await current.innerText(),/New project from chat/);
   await edition.selectOption("mac");
   await page.locator("#search-tips summary").click();
   await page.locator('#search-tips a[href="#read-only"]').press("Enter");
@@ -543,13 +561,15 @@ async function checkStaticGuide(browser) {
   page.setDefaultTimeout(4500);
   try {
     await page.goto(home+"#first-project");
-    assert.equal(await page.locator(".journey:visible").count(),5);
+    assert.equal(await page.locator(".journey:visible").count(),6);
     assert.ok(!await page.locator("#guide-edition").isVisible());
     assert.ok(!await page.locator("#save-guide").isVisible());
     assert.ok(await page.locator("#first-project").isVisible());
-    assert.match(await page.locator("#first-project").innerText(),/Create Project/);
+    assert.match(await page.locator("#first-project").innerText(),/New project from chat/);
+    assert.equal(await page.locator("#mode-results p:visible").count(),3);
+    assert.match(await page.locator("#find-related").innerText(),/Apply choices/);
     assert.doesNotMatch(await page.locator("#first-project").innerText(),/New Project/);
-    assert.equal(await page.locator("a.download:visible").count(),5);
+    assert.equal(await page.locator("a.download:visible").count(),3+Object.values(review.platforms).filter(x=>x.status==="available").length);
     await page.setViewportSize({width:320, height:800});
     await page.goto(home+"#read-only");
     assert.equal(await page.locator(".journey:visible").count(),1);
@@ -605,6 +625,12 @@ async function checkTouchAndHeaders(browser) {
     await page.locator("#read-only:visible").waitFor();
     await page.selectOption("#guide-edition","linux");
     await page.locator("#first-project:visible").waitFor();
+    await page.locator('.journey-nav a[href="#find-related"]').tap();
+    await page.locator('#find-related:visible').waitFor();
+    await page.locator('[name=example-mode][value=automatic]').tap();
+    assert.match(await page.locator('#mode-results').innerText(),/multiple records/);
+    await layout(page);
+    await page.locator('.journey-nav a[href="#first-project"]').tap();
     await page.locator('.journey-tip a[href="#trace-plan"]').tap();
     await page.locator("#trace-plan[open]").waitFor();
     await screenshot(page,"trace-touch","#trace-plan");
@@ -698,7 +724,7 @@ async function main() {
     assert.deepEqual(errors, []);
     await checkStaticGuide(browser);
     await checkTouchAndHeaders(browser);
-    console.log("PASS local touch and header checks, seven version-specific guides and offline export, project routes, reader recovery, Orchard demo, role and review filters, changes, citations, follow-ups, exact reviewed handoff, model setup, editions, support and responsive layout");
+    console.log("PASS local touch and header checks, four edition guides, manual and AI project matching and offline export, project routes, reader recovery, Orchard demo, role and review filters, changes, citations, follow-ups, exact reviewed handoff, model setup, editions, support and responsive layout");
   } finally {
     await browser.close();
   }

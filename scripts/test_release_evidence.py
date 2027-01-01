@@ -58,6 +58,21 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Incomplete Home"):
             validate(self.log, self.html)
 
+    def test_matching_requires_both_renderers_and_a_real_model(self):
+        check = ASSEMBLY["check_project_matching"]
+        desktop = runpy.run_path(str(ROOT / "portable/build.py"))["build"](desktop=True).encode()
+        lines = [f"{ASSEMBLY['digest'](self.html)}  portable.html", f"{hashlib.sha256(desktop).hexdigest()}  desktop.html"]
+        for edition in ("portable", "desktop"):
+            lines.extend([f"PASS {edition} project matching, encrypted reopen and session-only reader.",
+                          f"PASS {edition} local Qwen project prompts, decisions and stop."])
+        self.log.write_text("\n".join(lines))
+        check(self.log, self.html, ROOT)
+        for index, line in enumerate(lines):
+            with self.subTest(missing=line):
+                self.log.write_text("\n".join(lines[:index] + lines[index + 1:]))
+                with self.assertRaises(ValueError):
+                    check(self.log, self.html, ROOT)
+
     def test_refuse_changed_html(self):
         self.html.write_text("different")
         with self.assertRaisesRegex(ValueError, "differs"):

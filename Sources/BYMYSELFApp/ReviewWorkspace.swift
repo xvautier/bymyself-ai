@@ -17,7 +17,10 @@ final class ReviewNavigation: ObservableObject {
         case overview = "Overview"
         case dataset = "Dataset"
         case home = "Ask & verify"
+        case matches = "Project matches"
     }
+    let matches = ProjectMatchSession()
+    let activity = ModelActivityLog()
     @Published var section = Section.overview
     @Published var report: WorkspaceCheck.Report?
     @Published var reported = false
@@ -28,6 +31,8 @@ final class ReviewNavigation: ObservableObject {
     @Published var attempt = UUID()
 
     func reset() {
+        matches.reset()
+        activity.reset()
         attempt = UUID()
         selectedRecord = nil
         query = ""
@@ -83,6 +88,9 @@ struct ReviewWorkspace: View {
                     .font(.callout).foregroundStyle(WorkbenchTheme.muted)
             }
             switch nav.section {
+            case .matches:
+                ProjectMatchView(session: nav.matches, contents: contents, log: nav.activity,
+                                 model: nil, blocked: false)
             case .dataset:
                 LibraryBrowser(contents: contents, selectedRecord: $nav.selectedRecord, search: $nav.query,
                                filters: $nav.filters)
@@ -94,7 +102,7 @@ struct ReviewWorkspace: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Review your snapshot").font(WorkbenchTheme.mono(22, bold: true))
-                        Text("Search the original messages or ask about a project. Nothing is imported, saved or sent to a model.")
+                        Text("Search messages or verify a decision without changing your vault. Project matches can use Qwen on this Mac when you explicitly start a model scan.")
                             .foregroundStyle(WorkbenchTheme.muted)
                         if let report = nav.report {
                             summary(report)
@@ -143,8 +151,12 @@ struct ReviewWorkspace: View {
         if r.invalidCitations > 0 {
             Text("A passage could not be verified. Check the original before relying on it.").foregroundStyle(WorkbenchTheme.error)
         }
-        Button("Ask & verify", systemImage: "text.magnifyingglass") { nav.section = .home }
-            .buttonStyle(WorkbenchButtonStyle(prominent: true)).disabled(r.messages == 0)
+        HStack {
+            Button("Ask & verify", systemImage: "text.magnifyingglass") { nav.section = .home }
+                .buttonStyle(WorkbenchButtonStyle(prominent: true))
+            Button("Find related chats") { nav.section = .matches }
+                .accessibilityIdentifier("review-find-related")
+        }.disabled(r.messages == 0)
         Divider()
         Text("Classification history").font(WorkbenchTheme.mono(15, bold: true))
         Text("\(ActivityCount.label(r.builtInEvents+r.qwenEvents, "saved evaluation")) · \(r.qwenEvents.formatted()) from Qwen · \(r.pendingQwen.formatted()) still eligible")

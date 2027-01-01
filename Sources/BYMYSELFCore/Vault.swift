@@ -81,6 +81,7 @@ public struct VaultContents: Codable, Sendable {
         localInferenceEnabled = true
     }
 
+    public var projectMatching: [String: ProjectMatch.State]?
     public var projects: [LocalProject]?
     public var recordProjects: [String: [UUID]]?
     public var inferenceEvents: [LocalInferenceEvent]?

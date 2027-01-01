@@ -1,10 +1,10 @@
 # BYMYSELF Server
 
-BYMYSELF Server collects events on a computer you control. Each context has its own sources, entries and permissions. A family might combine updates from a shared calendar with notes from two organizers. A city group might follow an authorized public feed and publish its collected entries. The owner decides which people can see each context. Server 0.2.0 is a single-host beta.
+BYMYSELF Server collects events on a computer you control. Each context has its own sources, entries and permissions. A family might combine updates from a shared calendar with notes from two organizers. A city group might follow an authorized public feed and publish its collected entries. The owner decides which people can see each context. Server 0.3.0 is a single-host beta.
 
 ## Start on your own computer
 
-Use macOS or Linux, Python 3.11 or later with SQLite, and a local filesystem supporting POSIX permissions. Download `bymyself-server.pyz` and `SHA256SUMS.txt` from the same official release. The archive contains the application, console and connectors. It runs without a package installation. [Server 0.2.0 release](https://github.com/xvautier/bymyself-ai/releases/tag/server-v0.2.0)
+Use macOS or Linux, Python 3.11 or later with SQLite, and a local filesystem supporting POSIX permissions. Download `bymyself-server.pyz` and `SHA256SUMS.txt` from the same official release. The archive contains the application, console and connectors. It runs without a package installation. [Server 0.3.0 release](https://github.com/xvautier/bymyself-ai/releases/tag/server-v0.3.0)
 
 From the download directory, verify the artifact, then start it. Stop if the checksum fails, your Python interpreter is too old, or another process already owns the port.
 
@@ -14,13 +14,13 @@ python3 bymyself-server.pyz --version
 python3 bymyself-server.pyz --data-dir "$HOME/.bymyself-server"
 ```
 
-Expect `bymyself-server.pyz: OK`, version 0.2.0 and a server on `http://127.0.0.1:8765`. If your Linux system provides `sha256sum` instead of `shasum`, run `sha256sum -c SHA256SUMS.txt`. Use `--port 8766` to select a different unused port.
+Expect `bymyself-server.pyz: OK`, version 0.3.0 and a server on `http://127.0.0.1:8765`. If your Linux system provides `sha256sum` instead of `shasum`, run `sha256sum -c SHA256SUMS.txt`. Use `--port 8766` to select a different unused port.
 
 Open the loopback address in a browser on that computer. Read the owner token from the new data folder’s `owner-token` file and use it to sign in. Keep this credential private. The service stores its SQLite database and credential in the selected folder. The folder must be owned by the service account with mode `0700`. Server data is readable to that operating-system account, system administrators and backup tools. Use encrypted storage when keeping sensitive material.
 
-## Upgrade from 0.1.0
+## Upgrade from 0.1.0 or 0.2.0
 
-Stop the existing Server before copying its entire private data directory, including the owner token and any SQLite sidecar files, to a protected backup. Keep the previous executable. Verify the new checksum and start the new executable with the same data directory and options. Check an existing private context as its owner, then confirm an unauthorized reader still cannot open it. Version 0.2.0 retains database schema version 1. For recovery, stop the new process and use the old executable with the untouched backup. Preserve the newer directory separately to avoid losing recent updates.
+Stop the existing Server before copying its entire private data directory, including the owner token and any SQLite sidecar files, to a protected backup. Keep the previous executable. Verify the new checksum and start the new executable with the same data directory and options. Check an existing private context as its owner, then confirm an unauthorized reader still cannot open it. Version 0.3.0 retains database schema version 1. For recovery, stop the new process and use the old executable with the untouched backup. Preserve the newer directory separately to avoid losing recent updates.
 
 ## Create and share a context
 
@@ -57,8 +57,9 @@ In a build with **Classify offline**, open a context you can read. Choose **Expo
 
 1. Have a trusted local Qwen2.5 1.5B Instruct Q4_K_M GGUF file ready. You can disconnect and close the server console now.
 2. Open `bymyself.ai-portable.html` from disk in a trusted browser with local Web Crypto and WebAssembly SIMD support. Create a vault, choose **Generic text or conversation JSON**, select the JSONL file and choose **Import files**.
-3. Go to **Classification → Local LLM**, choose the GGUF file, then choose **Classify one**. Open **Model Activity** to inspect the prompt and raw response. Review the tags before classifying the remaining records.
-4. Save the encrypted vault locally to keep the results. The original JSONL is still readable. The portable app does not send model files, prompts, responses or tags back to the server.
+3. In **Projects**, select a project and **Find related chats** to match entries by description, terms and prior choices. With a new Server 0.3.0 export, the included offline app treats each entry as a separate transcript. Use Assisted to select entries. A transcript is never automatically treated as a personal user instruction. For older exports that were grouped by file, start with a fresh 0.3.0 export and a new portable vault. Do not import two copies into the same vault.
+4. For topic classification, go to **Classification → Local LLM**, choose the GGUF file, then choose **Classify one**. Open **Model Activity** to inspect the prompt and raw response. Review the tags before classifying the remaining records.
+5. Save the encrypted vault locally to keep the results. The original JSONL is still readable. The portable app does not send model files, prompts, responses or tags back to the server.
 
 This workflow analyzes the exported snapshot. Exporting still requires permission to read the context. The server's existing data storage, connectors and network access are independent of the local analysis.
 

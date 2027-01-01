@@ -359,6 +359,7 @@ const TopicCorrections = (() => {
 const ModelActivity = (() => {
   const calls = [], active = new Set(), labelCounts = new Map();
   let ui, selected = null, choose, options = {}, pageEnd = 0, state = "", issue = "", keep = false;
+  let projectRun;
   let filter = "", matches = [], cleared = false, lastClassification = null;
   const pageSize = 40;
   const time = new Intl.DateTimeFormat(undefined, {hour:"numeric", minute:"2-digit", second:"2-digit"});
@@ -567,7 +568,7 @@ const ModelActivity = (() => {
     const progress = el("progress");
     progress.setAttribute("aria-label","Classification progress");
     const pause = button("Pause",()=>options.pause?.(),"ma-pause");
-    const stop = button("Stop",()=>options.stop?.(),"ma-stop");
+    const stop = button("Stop",()=>projectRun ? projectRun.stop() : options.stop?.(),"ma-stop");
     runBar.append(runState,progress,pause,stop);
     const list = el("div", undefined, "ma-list");
     const detail = el("div", undefined, "ma-detail");
@@ -732,7 +733,7 @@ const ModelActivity = (() => {
   function render(refreshList = true) {
     if (!ui?.dialog.open) return;
     const current = following() ? calls.at(-1) : selected;
-    const run = options.run?.();
+    const run = projectRun || options.run?.();
     const latest = active.values().next().value;
     const busy = Boolean(run || state || latest);
     ui.clearButton.disabled = busy || !calls.length;
@@ -745,9 +746,10 @@ const ModelActivity = (() => {
     updateText(ui.status,"Qwen2.5 1.5B · " + (run && !run.qwen && !latest ? "Idle" : now) + " · " +
       calls.length.toLocaleString() + (calls.length === 1 ? " session call" : " session calls") + view + (issue ? " · "+issue : ""));
     ui.runBar.hidden = !run;
+    ui.pause.hidden = Boolean(projectRun);
     if (run) {
       const eta = estimate(run);
-      updateText(ui.runState, (run.qwen ? "Qwen" : "Built-in") + " · " +
+      updateText(ui.runState, projectRun ? projectRun.message : (run.qwen ? "Qwen" : "Built-in") + " · " +
         (run.saving ? "Saving" : run.canceled ? "Stopping" : run.paused ? "Paused" : "Checked") + " " +
         run.completed.toLocaleString() + " of " + run.total.toLocaleString() + (eta ? " · " + eta : ""));
       ui.progress.max = run.total;
@@ -760,11 +762,11 @@ const ModelActivity = (() => {
       const snapshot=options.data?.();
       const counts=describe(snapshot,history,run,options.reader,options.temporary?.());
       ui.breakdown.hidden=!snapshot;
-      updateText(ui.coverageTitle,counts.title);
-      updateText(ui.coverageText,[counts.current,counts.explanation].join(" "));
+      updateText(ui.coverageTitle,(projectRun || current?.kind==="project" ? "Topic classification · " : "")+counts.title);
+      updateText(ui.coverageText,[counts.current,counts.explanation,"Project scans leave message topics unchanged."].join(" "));
       ui.history.hidden=!history.length;
       updateText(ui.totals,counts.events);
-      ui.evaluations.hidden=!options.evaluations || Boolean(document.querySelector("#brief-dialog[open]"));
+      ui.evaluations.hidden=!options.evaluations || Boolean(document.querySelector("#brief-dialog[open],#project-match[open]"));
       ui.counts.hidden = !labelCounts.size;
       updateText(ui.counts, !labelCounts.size ? "" : "Labels in this log · " + [...labelCounts]
         .sort(([a, n], [b, m]) => m - n || a.localeCompare(b))
@@ -788,7 +790,7 @@ const ModelActivity = (() => {
       ui.detail.append(el("p","Built-in tagging runs without Qwen. Evaluation history keeps labels and counts. Only Qwen prompts and replies from this session appear here."));
       if (!busy) {
         ui.detail.append(ui.setupHint,ui.install);
-        if (choose && !document.querySelector("#brief-dialog[open]")) ui.detail.append(ui.setup);
+        if (choose && !document.querySelector("#brief-dialog[open],#project-match[open]")) ui.detail.append(ui.setup);
       }
       return;
     }
@@ -820,14 +822,14 @@ const ModelActivity = (() => {
         const elements=[row.heading];
         if (!current.redacted) {
           elements.push(el("strong",current.kind==="classification" ?
-            "Response · one topic or Unclassified" : "Raw response"),row.response,
+            "Response · one topic or Unclassified" : current.kind==="project" ? "Response · project match" : "Raw response"),row.response,
             el("strong","Exact prompt"),row.prompt);
         }
         // The model emits passes in ascending order. Place them newest first.
         (current.redacted ? ui.info.nextElementSibling : ui.info).after(...elements);
       }
       updateText(row.heading,"Pass "+pass.index+" of "+pass.total+" · "+pass.inputTokens+
-        " input · "+pass.outputTokens+" output tokens"+
+        " input · "+pass.outputTokens+(pass.outputTokens===1 ? " output token" : " output tokens")+
         (pass.cleaned ? " · wrapper removed" : "")+(pass.truncated ? " · shortened input" : ""));
       if (current.redacted) continue;
       updateText(row.response,pass.response || (pass.isComplete || current.done ?
@@ -843,7 +845,7 @@ const ModelActivity = (() => {
   }
   function start(kind, title) {
     issue="";
-    const call = {kind, title: (kind === "classification" ? "Classification · " : "Narrative · ") + title,
+    const call = {kind, title: (kind === "classification" ? "Classification · " : kind === "project" ? "Project match · " : "Narrative · ") + title,
       state: kind === "classification" ? "Preparing input" : "Loading model", when: new Date(), passes: new Map(),
       index:calls.length,version:0};
     calls.push(call);
@@ -868,6 +870,7 @@ const ModelActivity = (() => {
         call.detail = detail;
         // Count the validated label once per completed classification. Raw model
         // text, narratives and interrupted or rejected responses are not outcomes.
+        if (kind === "project" && status === "Completed") call.label = detail;
         if (kind === "classification" && status === "Completed" && detail) {
           call.label = detail;
           const previous=lastClassification;
@@ -909,6 +912,7 @@ const ModelActivity = (() => {
     if (ui) ui.search.value="";
   }
   function clear() {
+    projectRun = null;
     forgetCalls();
     keep = false;
     cleared = false;
@@ -924,6 +928,7 @@ const ModelActivity = (() => {
   }
   return {start,open,clear,closeBrief,summary,estimate,coverage,topicPanel,describe,invalidateCoverage:data=>coverageMemo.delete(data),
     topics:TopicCorrections,refresh:()=>render(),
+    projectProgress(run) { projectRun=run; render(false); },
     configure(action,host={}) { choose=action; options=host; },
     loading(message) { issue=""; state=message || "Loading model"; render(); },
     idle(message) { state=""; issue=message || ""; render(); }

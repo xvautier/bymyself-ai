@@ -262,6 +262,15 @@ struct ProjectSource: Identifiable {
     let passage: ProjectBrief.Passage
     let position: Int
 
+    init?(_ row: ProjectMatch.Row, number: Int, in contents: VaultContents) {
+        guard let passage = ProjectMatch.resolve(row, in: contents),
+              let index = passage.conversation.firstIndex(where: { $0.id == passage.record.id })
+        else { return nil }
+        self.id = number
+        self.passage = passage
+        self.position = index
+    }
+
     init?(_ citation: ProjectBrief.Citation, number: Int, in contents: VaultContents) {
         guard let passage = ProjectBrief.resolve(citation, in: contents),
               let index = passage.conversation.firstIndex(where: { $0.id == passage.record.id }) else { return nil }

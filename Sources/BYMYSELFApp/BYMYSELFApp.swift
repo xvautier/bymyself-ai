@@ -382,7 +382,7 @@ private struct DatasetWindow: View {
                         Color.clear
                     }
                 case .projects:
-                    ProjectsTab(model: model, contents: contents, selectedProjectID: $selectedProject,
+                    ProjectsTab(model: model, contents: contents, matches: model.projectMatches, selectedProjectID: $selectedProject,
                                 requestedBrief: $requestedBrief, openOnHome: openOnHome)
                 }
             }
@@ -534,7 +534,7 @@ private struct AuthenticationView: View {
             VStack(alignment: .leading, spacing: 7) {
                 Text(ReviewMode.enabled ? "Review your vault" : creating ? "Your personal dataset" : "Unlock your dataset")
                     .font(WorkbenchTheme.mono(29, bold: true))
-                Text(ReviewMode.enabled ? "Open a read-only snapshot in memory. Check suggestions, search, citations and classification history. No imports, changes or model calls. Lock to clear the snapshot and your questions."
+                Text(ReviewMode.enabled ? "Open a snapshot without changing your vault. Search, verify citations or preview project matches. Qwen runs only if you choose a model scan. Lock to clear the snapshot, questions and prompts."
                      : creating ? "Create a private vault for the conversations and notes you want to keep on this Mac."
                      : "Enter your vault passphrase to browse your saved interactions.")
                     .foregroundStyle(WorkbenchTheme.muted)

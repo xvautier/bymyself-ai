@@ -5,6 +5,7 @@ import SwiftUI
 struct ProjectsTab: View {
     @ObservedObject var model: DatasetModel
     let contents: VaultContents
+    @ObservedObject var matches: ProjectMatchSession
 
     @Binding var selectedProjectID: UUID?
     @Binding var requestedBrief: UUID?
@@ -23,10 +24,31 @@ struct ProjectsTab: View {
     private var selectedProject: LocalProject? { projects.first { $0.id == selectedProjectID } }
 
     var body: some View {
+        if matches.presented && (requestedBrief == nil || matches.busy) {
+            ProjectMatchView(session: matches, contents: contents, log: model.activity,
+                             model: model, blocked: model.busy)
+        } else {
+            projectList
+        }
+    }
+
+    private var projectList: some View {
         VStack(spacing: 14) {
             HStack {
-                Text("Projects").font(WorkbenchTheme.mono(25, bold: true))
+                Text("Projects").font(WorkbenchTheme.mono(25, bold: true)).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer()
+                if let selectedProject {
+                    Button("Find related chats") {
+                        if matches.project?.id != selectedProject.id {
+                            matches.configure(selectedProject, in: contents)
+                        }
+                        matches.presented = true
+                    }
+                    .buttonStyle(WorkbenchButtonStyle())
+                    .disabled(model.busy)
+                    .accessibilityIdentifier("project-find-related")
+                    .help("Find related chats for the selected project on this Mac")
+                }
                 Button("Discover across projects", systemImage: "square.grid.2x2") { showingDiscovery = true }
                     .buttonStyle(WorkbenchButtonStyle())
                     .disabled(model.busy)
@@ -63,6 +85,7 @@ struct ProjectsTab: View {
             }
         }
         .onAppear {
+            if requestedBrief != nil { matches.presented = false }
             if requestedBrief != nil, requestedBrief == selectedProjectID, selectedProject != nil {
                 showingBrief = true
             }
@@ -165,7 +188,7 @@ struct ProjectsTab: View {
             } else if snapshot.rows.isEmpty {
                 WorkbenchEmpty(
                     title: query.isEmpty && !showingAll ? "No saved conversations" : "No conversations found",
-                    message: query.isEmpty && !showingAll ? "Use All Conversations to add entries to this project." : nil,
+                    message: query.isEmpty && !showingAll ? "Choose Find related chats for local suggestions or All Conversations to add chats yourself." : nil,
                     symbol: "text.bubble"
                 )
             } else {

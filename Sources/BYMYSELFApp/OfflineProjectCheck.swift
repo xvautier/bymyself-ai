@@ -133,7 +133,32 @@ enum OfflineProjectCheck {
         try checkActivity()
         try checkPace()
         try checkContinuity(in: folder)
-        if let model { try checkQwen(model) }
+        if let model { try checkQwen(model); try checkProjectMatch(model) }
+    }
+
+    private static func checkProjectMatch(_ file: URL) throws {
+        let project = LocalProject(name:"Juniper Lighthouse", description:"Lighthouse optics and lantern restoration for the coastal navigation team.")
+        let first = "Juniper Lighthouse needs a lantern retrofit before the Coast Guard inspection."
+        let second = "Order clean optics for the Juniper Lighthouse lantern retrofit."
+        let source = UUID()
+        let records = [first,second].enumerated().map { i,text in
+            InteractionRecord(id:"fictional-\(i)",sourceID:source,sourceName:"Fictional notes",
+                              relativePath:"lighthouse",role:"user",text:text,timestamp:nil)
+        }
+        var data = VaultContents(records:records,projects:[project])
+        let settings = ProjectMatch.Settings(mode:"automatic",keywords:"lantern retrofit, coastline beacon",broad:true)
+        let scan = try ProjectMatch.scan(project:project,in:data,settings:settings,file:file)
+        guard scan.modelCalls==1, scan.messages==2, scan.conversations==1,
+              let row = scan.rows.first, row.strong, row.verdict=="Related",
+              let source = ProjectMatch.resolve(row,in:data), source.record.text[source.range]==row.quote,
+              data.projectMatching==nil && data.projectEvidenceOverrides==nil else {throw Failure.activity}
+        var review = data
+        try ProjectMatch.apply(scan,include:[],exclude:[],in:&review)
+        let repeatScan = try ProjectMatch.scan(project:project,in:review,settings:settings,file:file)
+        guard repeatScan.modelCalls==0, repeatScan.reused==1 else {throw Failure.activity}
+        try ProjectMatch.apply(scan,include:[row.key],exclude:[],in:&data)
+        guard ProjectEvidence.effectiveProjectIDs(for:records[1],in:data)==[project.id] else {throw Failure.activity}
+        print("PASS local project matching — Qwen confirmed the supplied evidence, exact sources resolved, unchanged checks reused and the entire chat was linked.")
     }
 
     private static func checkQwen(_ file: URL) throws {

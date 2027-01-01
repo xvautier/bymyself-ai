@@ -507,7 +507,12 @@ const vaultCore = (() => {
     const external = kind === "claudeCode" ? row.uuid :
       ["genericFolder", "githubCopilotCLI", "geminiCLI"].includes(kind) ? row.id : null;
     const stable = typeof external === "string" && external.trim().length > 0 && external.length <= 512;
-    return { role, text: content, timestamp: Number.isFinite(parsed) ? parsed : null, format, key, sourceKind: kind, stable };
+    // A Server export can include many independent contributors. Do not
+    // treat the entire file as one chat or grant authorship to imported text.
+    const serverEntry = kind==="genericFolder" && row.bymyself_entry===1 && typeof row.source_kind==="string" &&
+      typeof row.id==="string" && /^[0-9]{1,20}$/.test(row.id);
+    return { role:serverEntry ? "transcript" : role, text: content, timestamp: Number.isFinite(parsed) ? parsed : null,
+      ...(serverEntry ? {entryID:row.id} : {}), format, key, sourceKind: kind, stable };
   }
 
   function parseFile(text, kind, extension) {

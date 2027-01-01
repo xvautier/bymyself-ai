@@ -409,7 +409,7 @@ def export_lines(db, context_id):
         header = "\n".join(value for value in (
             row["title"], f"From {row['source']}", row["origin"], f"Received {row['created_at']}"
         ) if value)
-        record = {"role": "user", "content": header + "\n\n" + row["text"], "timestamp": row["created_at"],
+        record = {"bymyself_entry": 1, "role": "user", "content": header + "\n\n" + row["text"], "timestamp": row["created_at"],
                   "title": row["title"], "source": row["source"], "source_kind": row["source_kind"],
                   "origin": row["origin"], "external_id": row["external_id"], "id": str(row["id"])}
         yield (json.dumps(record, ensure_ascii=False) + "\n").encode("utf-8")

@@ -124,6 +124,12 @@ public enum ProjectNarrative {
             runtime = try load(file: file, method: "classificationPlan", input: vocabulary, progress: progress)
         }
 
+        init(file: URL, projectProfile: String) throws {
+            try Task.checkCancellation()
+            labels = ["Yes","No","Maybe"]
+            runtime = try load(file: file, method: "matchPlan", input: projectProfile, progress: { _,_,_ in })
+        }
+
         public func classify(
             _ text: String, reducedCPU: Bool = false, activity: (@Sendable (Activity) -> Void)? = nil
         ) throws -> Classification {

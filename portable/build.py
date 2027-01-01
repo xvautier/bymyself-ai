@@ -23,7 +23,7 @@ def brief_assets():
     scripts = ("ProjectMembership", "ProjectBriefEngine", "ProjectBrief", "NarrativeModel",
                "ProjectNarrative", "ProjectDiscoveryEngine", "ProjectDiscovery",
                "ModelActivity", "DatasetSearch", "ProjectBriefView", "ProjectDiscoveryView",
-               "ContinuityEngine", "Continuity", "ContinuityView")
+               "ContinuityEngine", "Continuity", "ContinuityView", "ProjectMatch", "ProjectMatchView")
     js = "\n".join((RESOURCES / (name + ".js")).read_text(encoding="utf-8") for name in scripts)
     marker = "{{NARRATIVE_KERNEL}}"
     kernel = (RESOURCES / "NarrativeKernel.wasm").read_bytes()

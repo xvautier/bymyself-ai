@@ -94,6 +94,7 @@
   let classificationError = "";
   let availableHistories = {};
   let checkingHistories = false;
+  const matchesView = typeof ProjectMatchView === "undefined" ? null : ProjectMatchView;
   const projectMembershipCache = new WeakMap();
   const recordsByID = new WeakMap();
   const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -414,6 +415,31 @@
     if (workspaceTab === "home") home();
   }
 
+  function findRelated(project) {
+    if (!matchesView || busy || !session || !localInference.projectList(session.data).includes(project)) return;
+    const owner = session, active = generation;
+    matchesView.open({
+      project, data:owner.data, get:()=>session?.data,
+      file:()=>byId("classification-model").files[0], lock:()=>lock(),
+      commit:async (before,after)=>{
+        if (busy || session!==owner || active!==generation || before!==owner.data) throw new Error("Stale project.");
+        setBusy(true);
+        try {
+          const next = Continuity.prune(after);
+          const encrypted = await vaultCore.sealVault(next, owner.key, owner.salt, reader);
+          if (active!==generation || session!==owner) throw new Error("Vault locked.");
+          session = {...owner,data:next,encrypted,briefDirty:false};
+          pendingProject = project.id;
+          continuityView?.clear();
+          refreshAfterProjectEdit();
+          status("Project review applied. Save the encrypted vault to keep the changes.");
+        } finally {
+          if (active===generation) setBusy(false);
+        }
+      },
+    });
+  }
+
   function renderProjects() {
     const data = session?.data;
     const projects = localInference.projectList(data);
@@ -463,7 +489,18 @@
       });
       const actions = document.createElement("div");
       actions.className = "inference-actions";
-      actions.append(browse, brief, edit);
+      actions.append(browse);
+      if (matchesView) {
+        const related = document.createElement("button");
+        related.type = "button";
+        related.className = "project-match-open";
+        related.setAttribute("aria-haspopup","dialog");
+        related.textContent = "Find related chats";
+        related.disabled = busy || !data.records.length;
+        related.addEventListener("click",()=>findRelated(project));
+        actions.append(related);
+      }
+      actions.append(brief, edit);
       if (matches) {
         const open = document.createElement("button");
         open.type = "button";
@@ -566,7 +603,7 @@
       } else {
         resetProjectForm();
         status(existing ? "Project updated. Save the encrypted vault to keep the changes." :
-          "Project created. Choose Manage conversations or add a chat from Dataset.");
+          "Project created. Choose Find related chats to scan or Manage conversations to add one manually.");
       }
     } catch (problem) {
       if (active === generation) error(problem.message || "The project could not be saved.");
@@ -1595,6 +1632,7 @@
     verifyingCopy++;
     byId("verify-vault-file").value = "";
     closeRecordProject();
+    matchesView?.clear();
     activity.topics.close();
     byId("only-corrections").checked=false;
     byId("correction-count").textContent="";
@@ -1950,7 +1988,8 @@
     if (next.inferenceEvents) next.inferenceEvents=next.inferenceEvents.filter(event=>!replaced.has(event.recordID));
     // Conversation-level approvals remain in force. Prune inferred links that
     // disappeared with the former text before rebuilding any reviewed counts.
-    return typeof Continuity==="undefined" ? next : Continuity.prune(next);
+    const updated = next.projectMatching && typeof ProjectMatch!=="undefined" ? ProjectMatch.prune(next) : next;
+    return typeof Continuity==="undefined" ? updated : Continuity.prune(updated);
   }
 
   async function importTranscriptFiles(files, skipped, progress, approvedSources = []) {
@@ -2053,7 +2092,9 @@
           source = updated;
           sourcesChanged = true;
         }
-        for (const { text, role, timestamp, key, sourceKind, stable } of parsed.messages) {
+        const originalPath = relativePath;
+        for (const { text, role, timestamp, key, sourceKind, stable, entryID } of parsed.messages) {
+          const relativePath = entryID ? originalPath + " · entry " + entryID : originalPath;
           let identity = isAutomatic && kind !== "codex" ? relativePath : relativePath.split("/").at(-1);
           if (folderName) identity = path + "/" + relativePath;
           if (isAutomatic && kind === "geminiCLI") identity = identity.replace(/\.jsonl?$/i, "");
@@ -2246,6 +2287,19 @@
     const project = { id: "garden", name: "Community garden", description: "Watering schedule, volunteers, tool shed and seed swap" };
     const included = Object.fromEntries(sampleRecords.map(record => [localInference.conversationKey(record), true]));
     openBrief({ projects: [project], records: sampleRecords, projectEvidenceOverrides: { [project.id]: included } }, project);
+  });
+  byId("sample-match").addEventListener("click", () => {
+    if (!browsingSample || session || busy || !sampleHome || !matchesView) return;
+    matchesView.open({
+      project:sampleHome.projects[0], data:sampleHome, get:()=>sampleHome,
+      temporary:true, sample:true, lock:()=>byId("exit-sample").click(),
+      commit:async(before,after)=>{
+        if (session || !browsingSample || sampleHome!==before || busy) throw new Error("The sample has changed.");
+        sampleHome=Continuity.prune(after);
+        continuityView?.clear();
+        refreshAfterProjectEdit();
+      }
+    });
   });
   byId("sample-discovery").addEventListener("click", () => {
     if (!browsingSample || session || busy) return;

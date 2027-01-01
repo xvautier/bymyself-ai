@@ -1,8 +1,22 @@
 # bymyself.ai
 
-bymyself.ai helps you resume a project across AI tools. Import selected chats and notes into an encrypted vault on your computer. Home shows recent decisions, questions and your saved next step. This local preview builds on 0.9.0 beta. The public downloads predate the updates described below.
+bymyself.ai helps you resume a project across AI tools. Import selected chats and notes into an encrypted vault on your computer. Home shows recent decisions, questions and your saved next step. Version 0.10.0 beta (Build 25) adds local project matching.
 
-## Verify an answer in local Build 24
+## Classify conversations by project
+
+Select **Projects → Find related chats** on a project. Include a short description of what belongs and add any older names, abbreviations or distinctive phrases. Separate terms with commas or line breaks. Exclusion phrases prevent matching conversations from entering the review. A label such as Engineering does not assign a project.
+
+- **Manual** finds the project name or terms without loading a model.
+- **Assisted** ranks direct passages using your project profile and terms from previously included and excluded chats. Choose the local Qwen option to check candidates against the profile. Select a numbered source to verify its exact wording. Add or exclude a whole conversation, or leave it undecided. Apply the review to save it.
+- **Automatic** requires Qwen and confirmation for each run. Only strong matches with multiple distinct supporting user messages, direct project evidence and an affirmative, untruncated model result qualify. Existing project choices are protected. Review the saved list afterward and remove any incorrect additions.
+
+If a scan finds no text candidates, add an alias or enable **Check chats without a keyword match too**. A wide scan can take time. It sends up to three short candidate passages per eligible conversation to the model on this device. Model-only guesses may be wrong. They always require review. **Model Activity** shows actual prompts and raw replies. Yes, No and Maybe correspond to Related, Unrelated and Unsure. Evidence points rank text matches and are not probabilities.
+
+After importing more files, start another scan. The app screens the current messages again and reuses saved model checks when the profile, options, selected passages and conversation fingerprint agree. Choose **Recheck unchanged chats with Qwen** after changing weights or to force a new evaluation. Prior project feedback changes term selection locally without retraining the model. Decisions, settings and compact checks stay in the encrypted vault. Saved HTML readers apply session-only choices. On portable and desktop editions, save the encrypted vault to keep changes.
+
+The optional local **Read-only review** Mac build includes **Project matches**. It lets you preview an existing project or a temporary profile. Even Automatic mode only previews the proposed changes. The regular download is the editable app. Server users can take an authorized JSONL export and use the bundled blank portable app offline to choose project entries individually.
+
+## Verify an answer
 
 In the separate **Read-only review** on Mac, choose **Try a fictional review** to explore an example without opening your vault. For your own snapshot, enter your passphrase only in the app and choose **Unlock read-only**. **Ask & verify** starts in **All conversations**. Select a project to narrow the evidence. A **Review history** badge indicates that the recorded date is the date of the review. Follow the numbered link to inspect the highlighted passage.
 
@@ -14,7 +28,7 @@ A message marked as user can be an imported Codex approval history quoting sever
 
 In **Classification → Current topics**, select a label to see the corresponding messages in Dataset. Current counts include corrections. Each message contributes once per assigned topic. Unclassified and Not evaluated are separate. The history counts every evaluation, including retries.
 
-In the separate Mac **Read-only review**, the Overview links to filtered messages. **Ask & verify** searches across projects or within one project. Select a numbered source to inspect the original words. It cannot save, import, run a model, or prepare a clipboard handoff. Lock to clear the snapshot. The regular Mac application still supports editing.
+In the separate Mac **Read-only review**, the Overview links to filtered messages. **Ask & verify** searches across projects or within one project. Select a numbered source to inspect the original words. It cannot save, import or prepare a clipboard handoff. Model matching runs only when you explicitly start a Qwen scan. Lock to clear the snapshot. The regular Mac application still supports editing.
 
 ## Start with conversations you already have
 
@@ -29,7 +43,7 @@ Select **Edit topics…** on a message to correct the classifier. Assign up to t
 
 Long batches now show an estimate based on recent performance. On Mac **Use less CPU** limits the number of concurrent classification workers to two. The estimate excludes paused time and adjusts when you change modes. The full call log stays available while the app displays a smaller page of calls. When consecutive completed classifications have the same label, the inspector tells you whether the exact prompts also match. It compares the actual model input after fitting and cleanup. The original records may differ. **Hold page** and **Follow latest** let you inspect earlier results without disrupting a run.
 
-The separate read-only Mac review uses the normal vault unlock path. It closes its vault session before returning the in-memory snapshot. It never imports, writes a checkpoint, changes a label, copies a handoff, or invokes a model. When launched with the local test runner, the user can explicitly return a report of counts and timings. The ordinary app has no automatic reporting.
+The separate read-only Mac review uses the normal vault unlock path. It closes its vault session before returning the in-memory snapshot. It never imports, writes a checkpoint, changes a label or copies a handoff. When launched with the local test runner, the user can explicitly return a report of counts and timings. The ordinary app has no automatic reporting.
 
 ## Try it with fictional conversations
 
@@ -134,15 +148,15 @@ On Mac, the verified model lives in a private Application Support folder outside
 
 The browser can remember a read-only model file handle where supported. **Reconnect** renews permission when needed. When the UI says **Installed for this session**, lock or exit clears the selection. **Remove model** forgets the link. The original GGUF remains on disk.
 
-Every Qwen classification call examines one record. The classifier extracts the latest user request from recognized Codex approval transcripts and removes known attachment and environment framing. A short follow-up can include an earlier question. A record containing only review metadata is marked **Skipped** with no model call and its existing tags are preserved. Very long messages retain their beginning and end with an omission marker. The original messages, search results and citations are unchanged.
+Every Qwen topic classification call examines one record. The classifier extracts the latest user request from recognized Codex approval transcripts and removes known attachment and environment framing. A short follow-up can include an earlier question. A record containing only review metadata is marked **Skipped** with no model call and its existing tags are preserved. Very long messages retain their beginning and end with an omission marker. The original messages, search results and citations are unchanged.
 
 Qwen scores the next tokens within a fixed set of ten topic names plus **Unclassified**. A response of just one or two tokens is normal. This restriction applies only to classification. Narrative text uses the usual free-text decoder. An invalid response leaves prior tags intact. A valid result replaces the current tags for that record. Earlier evaluations remain in encrypted history. The model can make mistakes. Review the result before relying on a topic.
 
-Existing tags are never rewritten on upgrade. Use **Reclassify all** to run the improved classifier on previously tagged records. A statistical evaluation does not mark a message as processed by Qwen. **Pause**, **Resume**, and **Stop** are available for longer runs. A stop keeps completed Qwen evaluations and discards unfinished output. Successfully applied Qwen tags count toward progress in subsequent runs. Reclassifying with the statistical engine replaces those tags. Project membership is always a manual choice.
+Existing tags are never rewritten on upgrade. Use **Reclassify all** to run the improved classifier on previously tagged records. A statistical evaluation does not mark a message as processed by Qwen. **Pause**, **Resume**, and **Stop** are available for longer runs. A stop keeps completed Qwen evaluations and discards unfinished output. Successfully applied Qwen tags count toward progress in subsequent runs. Reclassifying with the statistical engine replaces those tags. Topic classification leaves project membership unchanged. Project matching is a separate action.
 
 ### Model Activity
 
-The Mac shortcut is **Shift–Command–A**. The **Evaluations** pane shows completed classifications and skipped records. The activity list shows the result and a short excerpt from the fitted message. **Labels in this log** counts only completed, accepted Qwen classifications in the current log. The exact prompt identifies removed wrappers or shortened content. **Local LLM** shows both classification and narrative calls. The browser and desktop renderer have a **Model Activity** button in the workspace and in the Narrative panel. Inspect each actual fitted prompt, live raw response, input and output token counts, and final status. Returning from the inspector leaves inference running.
+The Mac shortcut is **Shift–Command–A**. The **Evaluations** pane shows completed classifications and skipped records. The activity list shows the result and a short excerpt from the fitted message. **Labels in this log** counts only completed, accepted Qwen classifications in the current log. The exact prompt identifies removed wrappers or shortened content. **Local LLM** shows topic, project matching and narrative calls. The browser and desktop renderer have a **Model Activity** button in the workspace and in the Narrative panel. Inspect each actual fitted prompt, live raw response, input and output token counts, and final status. Returning from the inspector leaves inference running.
 
 Prompts and raw responses stay in session memory. Clear the activity log or lock the vault to remove them. Narrative text clears when closing a brief unless you choose to keep it until lock. Labels, engine identifiers and token counts can remain in the encrypted vault. File paths and raw model prompts are never added to the saved history. The sample is separate from your vault.
 

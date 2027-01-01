@@ -52,8 +52,7 @@ function wireGuide() {
   const version = one("#release").textContent;
   const editionName = () => edition.selectedOptions[0].textContent;
   const active = () => panels.find(panel => !panel.hidden);
-  const mode = () => edition.value==="read-only" ? "review" :
-    edition.value.endsWith("-local") ? "local" : "public";
+  const mode = () => edition.value==="read-only" ? "review" : "public";
   let lastTask = tasks[0];
   let lastFullCopy = "mac";
   function announce() {
@@ -68,13 +67,12 @@ function wireGuide() {
   }
   function refresh() {
     const copy = mode();
-    const platform = edition.value.replace(/-local$/,"");
+    const platform = edition.value;
     const reviewing = copy==="review";
-    const title = copy==="public" ? version : "Local builds 23 & 24";
+    const title = reviewing ? "Local Build 25" : version;
     one("#guide-copy").textContent = title;
-    for (const clause of section.querySelectorAll("[data-for],[data-copy]")) {
-      clause.hidden = Boolean(clause.dataset.for && !clause.dataset.for.split(" ").includes(platform) ||
-        clause.dataset.copy && clause.dataset.copy !== copy);
+    for (const clause of section.querySelectorAll("[data-for]")) {
+      clause.hidden = !clause.dataset.for.split(" ").includes(platform);
     }
     nav.hidden = one("#saved-reader").hidden = reviewing;
     for (const link of tasks) {
@@ -107,7 +105,8 @@ function wireGuide() {
         "SHA-256 · 183715c435899236895da3869489cc30ac241476b4971a20285b1a462818a5b4",
         "", "Comparing repeated labels", ...all("#same-response p").filter(p=>!p.hidden).map(text),
         "", "Reopen a passage", text(one("#bookmark-guide p:not([hidden])")));
-      if (copy==="local") lines.push("", "Dataset search",
+      lines.push("", "Matching modes", ...all("#mode-results p").map(p=>p.textContent),
+        ...all("#match-settings p").map(text), "", "Dataset search",
         ...all(".search-examples div").map(row=>text(row.querySelector("dt"))+" — "+text(row.querySelector("dd"))),
         text(one("#record-guide")),text(one("#record-examples")));
       lines.push("", "Privacy", "Other apps can read your clipboard. Check the privacy rules of the destination before pasting.");
@@ -117,7 +116,7 @@ function wireGuide() {
     download.href = "data:text/plain;charset=utf-8," + encodeURIComponent(lines.join("\n") + "\n");
     download.setAttribute("aria-label","Save the offline " + editionName() + " guide as a text file");
     one("#guide-privacy").textContent = reviewing ? "Snapshot instructions. No vault data." :
-      "All five tasks for this copy. No vault data.";
+      "All six tasks for this copy. No vault data.";
     announce();
   }
   function route() {
@@ -162,6 +161,14 @@ function wireGuide() {
   });
   window.addEventListener("hashchange",route);
   window.addEventListener("pageshow",event=>{ if (event.persisted) refresh(); route(); });
+  const modes=one("#mode-switch");
+  function showMode() {
+    const mode=modes.querySelector("input:checked").value;
+    for (const result of all("#mode-results [data-mode]")) result.hidden=result.dataset.mode!==mode;
+  }
+  modes.addEventListener("change",showMode);
+  modes.hidden=false;
+  showMode();
   one(".edition-choice").hidden = false;
   one("#guide-privacy").hidden = false;
   download.hidden = false;

@@ -10,7 +10,7 @@
 </head>
 <body>
   <header>
-    <div class="product"><p>{{APP_NAME}}</p><small id="version">Version {{VERSION}}</small> <small>Local preview 24</small></div>
+    <div class="product"><p>{{APP_NAME}}</p><small id="version">Version {{VERSION}}</small> <small>Build 25</small></div>
     <div class="header-actions">
       <button id="lock" type="button" hidden>Lock vault</button>
     </div>
@@ -99,6 +99,9 @@
           <h3>Why did the schedule change?</h3>
           <p>Build a brief and open the decision timeline. Check both sources for the original plan and find out why the days changed.</p>
           <button id="sample-brief" class="primary" type="button">Build brief</button>
+          <h3>Which chat belongs in Orchard?</h3>
+          <p>Find the QA conversation about offline sync. Try a project review without saving anything.</p>
+          <button id="sample-match" type="button" aria-haspopup="dialog">Find related chats</button>
           <h3>What connects the projects?</h3>
           <p>Compare three fictional garden projects. Follow a topic to see the work described in each one.</p>
           <button id="sample-discovery" type="button" aria-haspopup="dialog">Discover across projects</button>
@@ -245,12 +248,12 @@
           <h2 id="projects-title">Projects</h2>
           <button type="button" id="discover-projects" aria-haspopup="dialog">Discover across projects</button>
         </div>
-        <p class="hint">Choose conversations for a project. Build a brief to review highlights and follow decisions back to the original messages.</p>
+        <p class="hint">Use Find related chats to search your conversations by project. Review the exact passages before including a chat.</p>
         <form id="project-form" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
           <label for="project-name">Project name</label>
           <input id="project-name" maxlength="55" required>
           <label for="project-description">Short description (optional)</label>
-          <textarea id="project-description" maxlength="500" rows="3" placeholder="What ties these conversations together?"></textarea>
+          <textarea id="project-description" maxlength="500" rows="3" placeholder="Describe the goal, tools and distinctive terms for this project."></textarea>
           <p class="hint">You can also open a message in Dataset and create a project with its whole conversation.</p>
           <div class="inference-actions">
             <button type="submit" id="project-save" class="primary">Create Project</button>
@@ -333,7 +336,7 @@
         <div id="classification-weights" hidden>
           <strong>Qwen2.5 1.5B Instruct · Q4_K_M GGUF · 940 MiB</strong>
           <fieldset id="classification-installer" class="model-installer" aria-label="Install local model"></fieldset>
-          <p class="hint" id="classification-model-help">One installation works for classification and narratives. Inspect prompts and replies in Model Activity.</p>
+          <p class="hint" id="classification-model-help">One installation works for topics, project matching and narratives. Inspect prompts and replies in Model Activity.</p>
           <label for="classification-model">Or choose another file temporarily</label>
           <div class="inference-actions">
             <input id="classification-model" type="file" aria-describedby="classification-model-help">

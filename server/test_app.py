@@ -109,6 +109,8 @@ class ServerTest(unittest.TestCase):
         self.assertIn(b'id="classification-model"', html)
         self.assertIn(b"const ModelActivity =", html)
         self.assertIn(b"ProjectNarrative.classifier(", html)
+        self.assertIn(b"const ProjectMatch =", html)
+        self.assertIn(b"Find related chats", html)
         self.assertIn(b'href="/bymyself.ai-portable.html" download', self.call("GET", "/")[1])
         self.assertEqual(self.call("GET", route, token=self.owner)[1], html)
         head, empty, meta = self.call("HEAD", route)
@@ -353,6 +355,8 @@ class ServerTest(unittest.TestCase):
         rows = [json.loads(s) for s in self.api("GET", context + "/export", token=self.owner).splitlines()]
         self.assertEqual([int(r["content"].rsplit("\n\n", 1)[1]) for r in rows], list(range(51)))
         self.assertTrue(all(r["role"] == "user" for r in rows))
+        self.assertTrue(all(r["bymyself_entry"] == 1 for r in rows))
+        self.assertEqual(len({r["id"] for r in rows}), 51)
 
 
 if __name__ == "__main__":

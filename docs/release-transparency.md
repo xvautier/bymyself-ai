@@ -2,7 +2,7 @@
 
 The public GitHub repository welcomes stars, issue reports, comments, and discussions. Readers can inspect and fork the source. `xvautier` alone commits changes and publishes official releases. See the [project maintenance policy](../CONTRIBUTING.md). [GitHub personal-repository permissions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/repository-access-and-collaboration/permission-levels-for-a-personal-account-repository)
 
-Visit the [downloads page](https://bymyself.ai/#downloads) in your browser to review the release notes, source and checksums. Open **SHA-256** beside a download to inspect or copy its digest. The fictional project preview uses a separate clipboard action for a handoff that you review. The current vault works offline without checking for updates. Already installed macOS and Linux 0.4.0 builds still read the public release list at launch and offer **Update app** when a newer reviewed build is listed.
+Visit the [downloads page](https://bymyself.ai/#downloads) in your browser to review the release notes, source and checksums. Open **SHA-256** beside a download to inspect or copy its digest. The fictional project demo uses a separate clipboard action for a handoff that you review. The optional model link is a user-initiated browser download from Ollama. The current vault works offline without checking for updates. Already installed macOS and Linux 0.4.0 builds still read the public release list at launch and offer **Update app** when a newer reviewed build is listed.
 
 ## Set up the official repository
 

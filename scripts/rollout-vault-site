@@ -49,7 +49,12 @@ check_release() {
     local tag
     tag=$(python3 -I "$repo/scripts/verify-vault-downloads" "$work/context/site")
     fetch "$release_api/$tag" -o "$work/public-release.json"
-    python3 -I "$repo/scripts/verify-vault-downloads" "$work/context/site" "$work/public-release.json"
+    if [[ "$tag" == v0.9.0 ]]; then
+        fetch "$release_api/server-v0.2.0" -o "$work/public-server.json"
+        python3 -I "$repo/scripts/verify-vault-downloads" "$work/context/site" "$work/public-release.json" "$work/public-server.json"
+    else
+        python3 -I "$repo/scripts/verify-vault-downloads" "$work/context/site" "$work/public-release.json"
+    fi
     printf 'Published manifest, source and active download digests verified.\n'
 }
 
@@ -122,6 +127,9 @@ review_baseline() {
     prior_commit=$(cat "$prior/commit")
     [[ "$prior_stage" =~ ^/opt/coompose-releases/personal-dataset-(commercial|vault)-[a-f0-9]{12}-[0-9]{14}$ &&
         "$prior_commit" =~ ^[a-f0-9]{40}$ && "$prior_stage" == *-"${prior_commit:0:12}"-* ]] || fail 'Invalid prior release receipt.'
+    if [[ "$prior_stage" == *-vault-* ]]; then
+        python3 -I "$repo/scripts/verify-vault-downloads" "$prior/context/site"
+    fi
     if [[ "$prior_stage" == *-commercial-* ]]; then
         [[ "$prior_commit" == "$base_commit" ]] || fail 'The commercial site has advanced. Reconcile the production baseline.'
         assets+=("${legacy_assets[@]}")
@@ -137,6 +145,9 @@ review_baseline() {
         for asset in "${assets[@]}"; do install -m 600 "$prior/context/site/$asset" "$work/previous/$asset"; done
         printf '%s\n' "$prior_stage" > "$work/previous-stage"
     fi
+    for asset in "${assets[@]}"; do
+        cmp "$prior/context/site/$asset" "$work/previous/$asset" || fail 'The saved recovery assets have changed.'
+    done
     if ! cmp -s "$work/previous/releases.json" "$work/context/site/releases.json"; then
         python3 -I - "$work/previous/releases.json" "$work/context/site/releases.json" <<'PYTHON'
 import json
@@ -144,13 +155,37 @@ import sys
 from pathlib import Path
 
 old, new = (json.loads(Path(path).read_bytes()) for path in sys.argv[1:])
-if (old["review"]["version"], new["review"]["version"]) != ("0.7.1", "0.8.1"):
+if (old["review"]["version"], new["review"]["version"]) not in {("0.7.1", "0.8.1"), ("0.8.1", "0.9.0")}:
     raise SystemExit("Unexpected release change. Review the current deployment before proceeding.")
+if new["review"]["fromRevision"] != old["review"]["toRevision"]:
+    raise SystemExit("The new review does not start at the previous public release.")
 if any(new["reviews"].get(k) != v for k, v in old["reviews"].items()):
     raise SystemExit("Previously published review history changed.")
 PYTHON
     fi
-    verify_baseline
+}
+
+# Exercise the transition with synthetic artifacts and saved prior receipts.
+# No commit or deployable receipt is produced. This command has no network step.
+rehearse() {
+    local fixtures=$1 prior asset
+    : "${BYMYSELF_PREVIOUS_RECEIPT:?Provide the verified production rollout directory}"
+    prior=$BYMYSELF_PREVIOUS_RECEIPT
+    work="$fixtures/rehearsal"
+    mkdir -m 700 "$work" "$work/context"
+    mkdir "$work/context/infra" "$work/context/infra/edge" "$work/context/scripts"
+    cp -R "$fixtures/site" "$work/context/site"
+    for asset in "${checkout_files[@]}"; do
+        if [[ "$asset" != site/* ]]; then cp "$repo/$asset" "$work/context/$asset"; fi
+    done
+    python3 -I "$repo/scripts/verify-vault-downloads" "$work/context/site" \
+        "$fixtures/public-release.json" "$fixtures/public-server.json"
+    COPYFILE_DISABLE=1 tar --format=ustar -C "$work/context" -czf "$work/rehearsal.tar.gz" -- "${bundle_files[@]}"
+    for asset in "${bundle_files[@]}"; do
+        tar -xOf "$work/rehearsal.tar.gz" "$asset" | cmp - "$work/context/$asset"
+    done
+    review_baseline "$prior" "$(cat "$prior/stage-directory")"
+    printf 'Offline rehearsal passed. No network, publication or deployable receipt.\n'
 }
 
 check_vm() {
@@ -172,6 +207,7 @@ preflight() {
     [[ "$(dig +time=3 +tries=1 @nse1.squarespacedns.com bymyself.ai A +short)" == "$address" ]] || fail 'Apex no longer points at the production VM.'
     prior_stage=$(cat "$BYMYSELF_PREVIOUS_RECEIPT/stage-directory")
     review_baseline "$BYMYSELF_PREVIOUS_RECEIPT" "$prior_stage"
+    if [[ -n "$work" ]]; then verify_baseline; fi
     check_vm
     digest=$(sha "$repo/Caddyfile")
     ssh_vm "bash -s -- '$digest' 'coompose-site:${prior_stage##*/}'" <<'REMOTE'
@@ -208,6 +244,7 @@ rollout() {
     ssh_vm "set -e; printf '%s  %s\\n' '$digest' '$incoming' | sha256sum -c -; sudo -n mkdir -m 700 '$stage'; sudo -n tar -xzf '$incoming' -C '$stage' --no-same-owner --no-same-permissions -- ${bundle_files[*]}; rm -- '$incoming'; rmdir -- '$remote'; sudo -n bash '$stage/scripts/deploy-site.sh' prepare" | tee "$work/prepare.log"
     verify_baseline
     verify_package
+    check_release
     if remote_release activate | tee "$work/activate.log"; then
         if verify_candidate | tee "$work/verify.log"; then
             printf 'Activated and verified %s. Keep %s for rollback.\n' "$stage" "$work"
@@ -224,6 +261,10 @@ rollout() {
 
 action=${1:-}
 case "$action" in
+    rehearse)
+        [[ $# == 2 ]] || fail 'Usage: rollout-vault-site rehearse SYNTHETIC_RELEASE_DIRECTORY'
+        rehearse "$2"
+        ;;
     package)
         [[ $# == 3 ]] || fail 'Usage: rollout-vault-site package WORK_DIRECTORY PUBLISHED_SOURCE_ZIP'
         work=$2
@@ -235,6 +276,8 @@ case "$action" in
         work=${2:-}
         case "$action" in
             verify)
+                verify_package
+                check_release
                 verify_candidate ;;
             plan|preflight|deploy|rollback)
                 : "${BYMYSELF_OPERATOR_ACCOUNT:?Set the authorized production GCP account}"
@@ -257,5 +300,5 @@ case "$action" in
                 ;;
         esac
         ;;
-    *) fail 'Usage: rollout-vault-site package|plan|preflight|deploy|verify|rollback ...' ;;
+    *) fail 'Usage: rollout-vault-site rehearse|package|plan|preflight|deploy|verify|rollback ...' ;;
 esac

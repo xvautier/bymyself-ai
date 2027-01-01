@@ -4,17 +4,44 @@ The personal Google Cloud project `coompose-xv-prod` hosts `coompose-web` in `us
 
 ## Check the static site offline
 
-The website uses static download links so the choices and checksums are visible before any script runs. Keep the reviewed `release-manifest.json` verbatim in `site/releases.json`. Match the beta label, release notes, pinned GitHub references and every download card in `site/index.html` and `site/trust.html` to that release. Each available archive needs one card with its platform, versioned anchor, exact URL and SHA-256. Omit unavailable builds. Keep examples of unreleased features labeled as previews.
+The static download cards remain readable with JavaScript disabled. Use the reviewed Desktop Vault 0.9.0 and Server 0.2.0 assets from the same full commit. The renderer verifies each available ZIP, the PYZ, its SHA-256 manifest and the original vault manifest. Never substitute an assembly kit, a file from another commit or a synthetic rehearsal. Keep unverified targets unavailable. The source ZIP installed on the website must match the release archive byte for byte.
 
-From the website checkout, use Python 3 and a local Node installation with Playwright and Chromium already installed. If Chromium lives outside Playwright’s normal location, set `BYMYSELF_TEST_CHROMIUM` to its executable path.
+From the website checkout, use Bash, Python 3.11 or newer, Node with local Playwright, and an installed Chromium. Set `BYMYSELF_TEST_CHROMIUM` to the browser executable if Playwright cannot find it in its normal cache. Set `BYMYSELF_PREVIOUS_RECEIPT` to the protected receipt for the active website.
 
 ```bash
-python3 -I scripts/test_vault_downloads.py
+set -euo pipefail
+: "${BYMYSELF_PREVIOUS_RECEIPT:?Set the previous rollout directory}"
+export BYMYSELF_PREVIOUS_RECEIPT
+bash -n scripts/rollout-vault-site
+bash -n scripts/deploy-site.sh
+python3 -I -B scripts/test_vault_downloads.py
 node --check site/app.js
-node scripts/verify-continuity-site.cjs
+mkdir -p dist
+trial=$(mktemp -d "$PWD/dist/check.XXXXXXXX")/fixture
+python3 -I -B scripts/test_vault_downloads.py --rehearse "$trial"
+scripts/rollout-vault-site rehearse "$trial"
+node scripts/verify-continuity-site.cjs "$trial/site"
 ```
 
-Expect the Python tests to pass, Node to report no syntax errors and the browser check to print `PASS`. The browser uses a temporary offline context with a simulated clipboard. It exercises the fictional project, support links, keyboard controls, citations and reviewed copy at multiple widths. Stop on any mismatch. These checks cannot establish whether GitHub serves the reviewed release.
+Expect successful Python and browser tests, a byte-checked rehearsal archive and a validated transition from the last public release. The rehearsal uses mock data, the real previous receipt and no network. It deliberately creates no deployable receipt. Stop on any mismatch.
+
+## Bind the production site to its artifacts
+
+Set the two asset directory paths and the app source commit before continuing. Review the pending website changes first. The renderer replaces only `site/index.html`, `site/trust.html` and `site/releases.json` after checking the inputs. It can also stage a separate copy in a new directory with `--output PATH`.
+
+```bash
+: "${BYMYSELF_VAULT_ASSETS:?Set the path to the reviewed vault assets}"
+: "${BYMYSELF_SERVER_ASSETS:?Set the path to the reviewed Server assets}"
+: "${BYMYSELF_APP_COMMIT:?Set the full release source commit}"
+python3 -I -B scripts/prepare-continuity-site "$BYMYSELF_VAULT_ASSETS" "$BYMYSELF_SERVER_ASSETS" "$BYMYSELF_APP_COMMIT"
+cmp "$BYMYSELF_VAULT_ASSETS/release-manifest.json" site/releases.json
+BYMYSELF_SOURCE_ZIP="$BYMYSELF_VAULT_ASSETS/bymyself.ai-source.zip"
+python3 -I -B scripts/test_vault_downloads.py
+node scripts/verify-continuity-site.cjs
+git diff --check
+```
+
+Confirm the two versions, exact source revision, available editions, verified checksums and links. The browser checks exercise the fictional handoff, its citations, consent controls, local model setup and edition picker at multiple widths. No external link is followed. Verify the approved model URL and its separate license independently before publishing. Stop on a stale label, changed digest or unexpected connection. Save the validated website changes as a reviewed local commit before packaging.
 
 ## Check the destination
 
@@ -35,7 +62,7 @@ Expect the exact previous public assets, headers and redirects, the approved VM 
 
 ## Package and exercise the candidate
 
-Use a clean website commit descended from the previous commercial launch at `fae8bf41c2a2422316d5dd0e16984f0d7814dd1e`. Copy the reviewed `release-manifest.json` verbatim into `site/releases.json` before committing. Set `BYMYSELF_SOURCE_ZIP` to the matching `bymyself.ai-source.zip` artifact. Use a fresh private directory outside the checkout for the new receipt. Keep it through the recovery period.
+Use a clean website commit descended from the verified 0.8.1 deployment at `5e53bbf0df0986813916d8268eaeb4e178ad061a`. Set `BYMYSELF_SOURCE_ZIP` to the matching `bymyself.ai-source.zip` artifact. Use a fresh private directory outside the checkout for the new receipt. Keep it through the recovery period.
 
 ```bash
 : "${BYMYSELF_SOURCE_ZIP:?Select the verified release source archive}"
@@ -49,13 +76,13 @@ docker run --rm --network none --entrypoint caddy "$image" \
   validate --config /etc/caddy/Caddyfile --adapter caddyfile
 ```
 
-Packaging checks the committed inputs, archive contents, source checksum, manifest, release notes URL and static download cards. The release guard admits the exact 0.7.1 fallback with its matching site or the reviewed 0.8.1 release. A later version needs an explicit review of the guards in `scripts/verify-vault-downloads` and `scripts/rollout-vault-site`. The second plan also checks release continuity. Both plan commands leave production unchanged and work before publishing to GitHub.
+Packaging checks the committed inputs, archive contents, source checksum, manifest, release notes URL and static download cards. The guard recognizes historical 0.7.1 and 0.8.1 recovery archives and the reviewed 0.9.0 release. The 0.9.0 comparison must begin at `322737056a8d3823559e8d1b6ba820c0b2827cb6` and preserve all earlier reviews. A later version needs an explicit review of the guards in `scripts/verify-vault-downloads` and `scripts/rollout-vault-site`. The second plan also checks release continuity. Both plan commands leave production unchanged and work before publishing to GitHub.
 
 Expect Caddy to report a valid configuration. Review the site on a phone and desktop, including keyboard navigation, privacy, citations, the selected release, digest display and each enabled download link. Confirm the retired hardware pages and unverified inquiry routes are absent. Stop on any incorrect link, overstated compatibility or isolation claim, or missing recovery prerequisite.
 
 ## Check the public release and activate
 
-Complete the [release checks](release-transparency.md) first. Require the immutable public GitHub release to target the exact full source commit. Verify each public archive and its platform acceptance evidence separately. The runner checks published asset digests and metadata for the source, manifest and all active downloads. It does not qualify native apps.
+Complete the [release checks](release-transparency.md) first. Require both immutable GitHub releases, `v0.9.0` and `server-v0.2.0`, to target the same exact full source commit. Verify each public archive and its platform acceptance evidence separately. The runner checks published asset digests and metadata for the source archive, release manifest, available vault downloads, Server executable and Server checksum file. It does not qualify native apps.
 
 ```bash
 scripts/rollout-vault-site preflight "$work"
@@ -80,4 +107,4 @@ Use the same new receipt and the original operator account, only while this depl
 scripts/rollout-vault-site rollback "$work"
 ```
 
-Expect the prior image and Compose configuration, the unchanged TLS service, and public pages, downloads and route behavior matching the saved predecessor. Retain the local receipt and protected VM directory for diagnosis if recovery fails. Rolling back the website leaves published releases available on GitHub.
+Expect the prior image and Compose configuration, the unchanged TLS service, and public pages, downloads and route behavior matching the saved predecessor. Retain the local receipt and protected VM directory for diagnosis if recovery fails. Rolling back the website leaves both published releases available on GitHub.

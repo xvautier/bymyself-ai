@@ -4,21 +4,24 @@ Use the [free vault](https://bymyself.ai/#downloads) to bring selected AI conver
 
 | What to try | Where to start |
 | --- | --- |
-| **Current vault · 0.8.1 beta** | [Download](https://bymyself.ai/#downloads) the Mac or Ubuntu x64 app, or the portable browser edition for Windows, Mac and Linux. For the exact app code and build instructions, use the [v0.8.1 source](https://github.com/xvautier/bymyself-ai/tree/v0.8.1). |
-| **Project continuity preview** | [Open the fictional Orchard project](https://bymyself.ai/#project-briefs) to review a suggested note, ask a follow-up and check a handoff. These features are in development. |
+| **Project continuity · 0.9.0 beta** | [Choose a download](https://bymyself.ai/#downloads) for your system. Use the [v0.9.0 source](https://github.com/xvautier/bymyself-ai/tree/v0.9.0) for exact app code, build instructions and verification. |
+| **Interactive guide** | [Try the fictional Orchard project](https://bymyself.ai/#project-briefs). Review a suggested note, ask a follow-up and check a handoff before copying. |
+| **Optional Qwen setup** | [Read model requirements and installation steps](https://bymyself.ai/trust#models) for local classification and narrative drafts. Home works without model weights. |
 | **Help and privacy** | [Read the privacy guide](https://bymyself.ai/trust) or [report a problem safely](https://bymyself.ai/trust#support). Use the fictional sample and keep real records private. |
 
 This checkout maintains the public website. Earlier [device prototypes](device/README.md), [hardware designs](hardware/README.md) and [OS plans](docs/bymyself-os.md) are separate development materials. The public website offers software only.
 
 ## Use the current Bymyself vault
 
-Choose **Explore sample dataset** on the opening screen to try it. Search for **watering**, choose a message, and use **Open conversation** to read the community garden’s plan. The sample uses fictional messages and needs no passphrase or imported files.
+Choose **Explore sample dataset** on the opening screen. In Orchard, ask why the release moved, open the exact citation and follow up about the previous plan. The sample uses fictional messages and needs no passphrase or imported files.
 
 ## Self-hosted Server edition
 
-Use BYMYSELF Server to collect authorized streams on a computer you control. Register a source for one context, ingest events, and grant people read or contribute access. The owner explicitly publishes open contexts. The desktop vault’s offline and encryption guarantees apply to its desktop editions. Server uses loopback HTTP, local SQLite storage, and an operator-configured HTTPS proxy for remote access. [Server setup](server/README.md) · [Connectors](server/CONNECTORS.md)
+Use BYMYSELF Server to collect authorized streams on a computer you control. Register a source for one context, ingest events, and grant people read or contribute access. The owner explicitly publishes open contexts. The desktop vault’s offline and encryption guarantees apply to its desktop editions. Server uses loopback HTTP, local SQLite storage, and an operator-configured HTTPS proxy for remote access. [Server 0.2.0 setup](https://github.com/xvautier/bymyself-ai/blob/server-v0.2.0/server/README.md) · [Connectors](https://github.com/xvautier/bymyself-ai/blob/server-v0.2.0/server/CONNECTORS.md)
 
 ## Build and install the native macOS app
+
+Use the [release source](https://github.com/xvautier/bymyself-ai/tree/v0.9.0) for the steps below. This website branch retains historical app code.
 
 Use macOS 14 or later, Xcode 16 or later, and Python 3. From the extracted source folder or your local checkout, run:
 
@@ -41,7 +44,7 @@ The universal archive includes Apple Silicon and Intel builds. See [public relea
 
 ## Linux desktop edition
 
-The Linux edition lets you review local AI histories and suggested context folders in the **Dataset** tab. Windows desktop packaging is paused while its OS network boundary is under development. Select the sources you want to import, then save the encrypted vault to keep them. [Desktop usage and verification](desktop/README.md)
+The Linux edition lets you review local AI histories and suggested context folders in the **Dataset** tab. Select the portable browser edition on Windows unless the current release provides a native archive verified in Windows Sandbox. Select the sources you want to import, then save the encrypted vault to keep them. [Desktop usage and verification](desktop/README.md)
 
 ## Portable edition for Windows, Linux, and macOS
 
@@ -89,6 +92,8 @@ Use **Pause**, **Resume**, or **Stop** to control a run. Use **Classify new reco
 
 ## Projects
 
+On **Home**, review a suggestion, choose which conversations to include and verify the citations. Save your next step to compare future changes. Collect excerpts in a handoff and review the exact text before you decide to copy it. The app does not send text to an assistant.
+
 Create a project in **Projects**. When you find a useful message in **Dataset**, choose **Add to project** to include the whole conversation. Open the project to review or remove its conversations. Save the encrypted vault to keep your changes in the portable and Ubuntu editions.
 
 ## Privacy
@@ -99,7 +104,7 @@ If you used the app under its previous name, open bymyself.ai and use your exist
 
 The signed macOS vault process uses the App Sandbox without incoming or outgoing network entitlements. It has read-only access to the standard conversation directories above and imports their contents when you run an import or refresh. It has no accounts, analytics, background imports, or cloud storage.
 
-The published 0.8.1 desktop vault runs without automatic update requests. Visit the [website](https://bymyself.ai/#downloads) yourself to check for a release. The Linux launcher applies a kernel socket filter before starting Electron. Use the portable browser download on Windows while the native edition awaits Windows Sandbox verification. Opening an HTML vault uses your browser and its permissions. [Privacy guide](https://bymyself.ai/trust) · [App threat model](https://github.com/xvautier/bymyself-ai/blob/v0.8.1/docs/threat-model.md)
+The published 0.9.0 desktop vault runs without automatic update requests. Visit the [website](https://bymyself.ai/#downloads) yourself to check for a release. The Linux launcher applies a kernel socket filter before starting Electron. Use the portable browser download on Windows while the native edition awaits Windows Sandbox verification. Opening an HTML vault uses your browser and its permissions. [Privacy guide](https://bymyself.ai/trust) · [App threat model](https://github.com/xvautier/bymyself-ai/blob/v0.9.0/docs/threat-model.md)
 
 **Shift–Command–P** covers private content before sharing your screen. The automatic cover is on by default and reacts to detected display mirroring or app focus loss while your vault is open. Some macOS capture tools can still capture an uncovered window. The HTML reader locks when the browser reports that its page is hidden. Review [Apple’s window-sharing limitation](https://developer.apple.com/documentation/appkit/nswindow/sharingtype-swift.enum/none).
 
@@ -120,6 +125,6 @@ An owner backup includes the entire saved dataset, source information, preferenc
 
 ## Website
 
-Open `site/index.html` locally to try the fictional preview. It uses bundled examples. Opening the demo requires neither your own files nor a network connection. The ZIP links lead to the published GitHub release.
+Open `site/index.html` locally to try the fictional demo. It uses bundled examples. Opening the demo requires neither your own files nor a network connection. The ZIP links lead to the published GitHub release.
 
-Keep each static download, its SHA-256 and the release notes link in sync with `site/releases.json`. Run `python3 -I scripts/test_vault_downloads.py` before packaging. The [website guide](docs/deploy-site.md) covers offline browser checks and release verification. See [release transparency](docs/release-transparency.md) and the [maintainer policy](CONTRIBUTING.md).
+Use `scripts/prepare-continuity-site` to bind the static download cards to reviewed vault and Server assets. Run `python3 -I scripts/test_vault_downloads.py` before packaging. The [website guide](docs/deploy-site.md) covers offline browser checks and release verification. See [release transparency](docs/release-transparency.md) and the [maintainer policy](CONTRIBUTING.md).

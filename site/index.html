@@ -171,13 +171,13 @@
             </div>
             <ol class="timeline" id="history-list">
               <li data-before-review><time datetime="2027-05-02">May 02</time>
-                <p>You picked Friday for the release. <button type="button" class="cite" data-source="1" aria-label="Source 1" aria-controls="evidence" aria-pressed="false">[1]</button></p>
+                <p>You picked Friday for the release. <button type="button" class="cite" data-source="1" aria-label="Source 1" aria-controls="evidence" aria-pressed="false" hidden>[1]</button><noscript>[1]</noscript></p>
               </li>
               <li class="saved"><time datetime="2027-05-03">May 03</time>
                 <p><strong>Saved place</strong> · Check both phones before announcing the release.</p>
               </li>
               <li><time datetime="2027-05-08">May 08</time>
-                <p>You moved it to Monday after offline sync failed on older phones. <button type="button" class="cite" data-source="2" aria-label="Source 2" aria-controls="evidence" aria-pressed="true">[2]</button></p>
+                <p>You moved it to Monday after offline sync failed on older phones. <button type="button" class="cite" data-source="2" aria-label="Source 2" aria-controls="evidence" aria-pressed="true" hidden>[2]</button><noscript>[2]</noscript></p>
               </li>
               <li data-qa-only hidden><time datetime="2027-05-10">May 10</time>
                 <p>The new phone passed. A second test on the older phone is still open. <button type="button" class="cite" data-source="3" aria-label="Source 3" aria-controls="evidence" aria-pressed="false">[3]</button></p>
@@ -228,7 +228,7 @@
           <div id="evidence" tabindex="-1" role="region" aria-labelledby="evidence-heading">
             <div class="circle-label" id="evidence-heading"><svg aria-hidden="true" class="ico"><use href="#note"/></svg><span id="source-kind">Original passage</span></div>
             <div aria-live="polite" aria-atomic="true" id="passages">
-              <article data-passage="1" hidden>
+              <article data-passage="1">
                 <h4>[1] Codex</h4>
                 <p class="byline">You · May 02</p>
                 <blockquote>We’ve finished the last round of edits. <mark>We decided to ship the mobile app on Friday.</mark> I’ll prepare the announcement.</blockquote>
@@ -256,7 +256,7 @@
                 <button type="button" class="mini" id="exclude-qa">Keep out</button>
               </div>
             </div>
-            <div class="evidence-help" id="evidence-help">Choose a numbered source to see the original words.</div>
+            <div class="evidence-help" id="evidence-help" hidden>Choose a numbered source to see the original words.</div>
             <button class="previous source-return" type="button" id="source-return" hidden>← Back to the citation</button>
           </div>
           <div class="handoff-draft" id="handoff-draft" hidden>
@@ -274,6 +274,57 @@
           </div>
         </div>
       </div>
+      <details id="trace-plan">
+        <summary>Why does “Friday” still appear after the date changed?</summary>
+        <div class="trace-layout">
+          <div>
+            <div class="circle-label">Try a search · Fictional dataset</div>
+            <p>A Codex review can quote old messages under the user role. The May 09 review repeats the Friday plan. The May 08 change to Monday still stands.</p>
+            <div id="trace-tools" hidden>
+              <p>Try the filters in local Build 23. Choose <strong>User</strong>, then <strong>Hide review histories</strong> to find your original words.</p>
+              <div class="trace-filters">
+                <label>Role
+                  <select id="trace-role">
+                    <option value="any">Any role</option>
+                    <option value="user">User</option>
+                    <option value="assistant">Assistant</option>
+                  </select>
+                </label>
+                <label>Record type
+                  <select id="trace-record">
+                    <option value="all">All records</option>
+                    <option value="hide">Hide review histories</option>
+                    <option value="only">Review histories only</option>
+                  </select>
+                </label>
+              </div>
+              <div class="trace-query"><span class="sr">Equivalent search</span><code id="trace-query"></code><button type="button" id="trace-reset">Reset</button></div>
+            </div>
+            <noscript><p>Read the dates and roles on the three matches. Only your original May 02 message records the first decision.</p></noscript>
+          </div>
+          <div>
+            <p class="trace-status" id="trace-status" role="status"></p>
+            <ol id="trace-hits" aria-label="Fictional messages containing Friday">
+              <li data-role="user" data-review>
+                <div class="byline">May 09 · User · Codex review history</div>
+                <p>… user: We decided to ship the mobile app on <mark>Friday</mark>. …</p>
+              </li>
+              <li data-role="assistant">
+                <div class="byline">May 02 · Assistant · Reply</div>
+                <p>I’ll draft a release note for <mark>Friday</mark>.</p>
+              </li>
+              <li data-role="user">
+                <div class="byline">May 02 · User · Original decision</div>
+                <p>We decided to ship the mobile app on <mark>Friday</mark>.</p>
+              </li>
+            </ol>
+            <div id="trace-actions" role="group" aria-label="Compare the original release decisions" hidden>
+              <button type="button" class="mini" data-original="1" aria-controls="evidence">Friday plan [1]</button>
+              <button type="button" class="mini" data-original="2" aria-controls="evidence">Monday change [2]</button>
+            </div>
+          </div>
+        </div>
+      </details>
       <div class="sample-foot"><span><svg aria-hidden="true" class="ico"><use href="#lock"/></svg> Fictional sample · No files opened</span><a href="#first-project">Do this with your own chats <svg aria-hidden="true" class="ico"><use href="#arrow"/></svg></a></div>
       <div id="sample-status" class="sr" role="status"></div>
     </div>
@@ -337,7 +388,7 @@
             <p>In <strong>Dataset</strong>, search for the same phrase without quotes. Choose a message, then <strong>Add to project</strong>. The whole conversation goes with it. <span data-for="linux portable">Choose <strong>Save encrypted vault</strong>.</span></p>
           </li>
         </ol>
-        <p class="journey-tip">On <strong>Home</strong>, select your project by name to <a href="#resume-work">save your place</a>. That option only appears inside a project. <a href="#suggestion">Practice reviewing a suggested note</a>.</p>
+        <p class="journey-tip">On <strong>Home</strong>, select your project by name to <a href="#resume-work">save your place</a>. That option only appears inside a project. <a href="#trace-plan">Try finding the original message</a> or <a href="#suggestion">practice reviewing a suggested note</a>.</p>
         <details id="local-build">
           <summary>Using a local test build with “New project from chat…”?</summary>
           <p>The public 0.9.0 downloads use the steps above. In a newer local build, select a message in <strong>Dataset</strong> and choose <strong>New project from chat…</strong>. Check the message count, name the project and choose <strong>Create and open project</strong>. The description is optional.</p>
@@ -354,6 +405,10 @@
             <div><dt><code>topic:Unclassified</code></dt><dd>Messages with no assigned topic after evaluation or a manual choice. Use <strong>Not evaluated</strong> to find messages without a result.</dd></div>
             <div><dt><code>role:user “offline sync”</code></dt><dd>Search message text for this phrase, ignoring matching file names. Use the next and previous controls to move between highlighted occurrences.</dd></div>
           </dl>
+          <p id="record-guide"><strong>Local preview 23</strong> adds <strong>Record type</strong>. Choose <strong>Hide review histories</strong> to skip recognized Codex reviews, or <strong>Review histories only</strong> to inspect them. <strong>All records</strong> restores both. Your stored messages stay intact.</p>
+          <p id="record-examples">Try <code>role:user history:hide “ship the mobile app on Friday”</code> for the original plan in Orchard. Use <code>history:only</code> to find reviews in your own dataset.</p>
+          <p>If two filters disagree, keep one value for each field or choose <strong>Reset</strong> on Mac or <strong>Clear filters</strong> in the browser. A role, a record type and a topic can be combined.</p>
+          <p id="readonly-guide" data-for="mac">The separate <strong>Read-only review</strong> in local Build 23 lets you check a vault without editing it. Choose <strong>Ask &amp; verify</strong>, select a project, ask a question and open a numbered source. Locking clears the snapshot and your questions. This view makes no model calls.</p>
           <p>When several hits come from one chat, review that conversation once. Adding it to a project includes all its messages, even the ones outside your filter.</p>
         </details>
       </section>
@@ -418,6 +473,7 @@
           <summary>Why are several responses the same?</summary>
           <p>One message can be evaluated more than once. <strong>Evaluations</strong> counts work from both classifiers. The remaining count tracks messages still eligible for Qwen. <strong>Local LLM</strong> lists the calls still in this session. Clearing this log does not remove applied topics.</p>
           <p>Open two completed calls. Compare the actual message below the shared instructions in each prompt. Equal token counts alone tell you nothing about whether the text is the same.</p>
+          <p id="topics-guide">In local Build 23, open <strong>Classification → Current topics</strong> to count messages by their latest labels. Choose a topic to inspect those messages in Dataset. A message with two topics counts once in each. Repeat evaluations of the same message don’t increase these counts.</p>
           <p>“Refactor the search panel” and “Fix the layout bug” could both give <strong>Engineering</strong>. If the model sees the same old conversation instead of two different requests, check for an omitted section and compare each source in <strong>Dataset</strong>.</p>
           <p data-for="mac">For a long classification batch in local preview 22, open <strong>Model Activity → Local LLM</strong>. Turn on <strong>Use less CPU</strong> to leave more processing power for other apps. Labels take longer and the estimate adjusts as the run continues. Choose <strong>Hold page</strong> to read an older call or <strong>Follow latest</strong> to return to the live result.</p>
           <p>In local preview 22 you can choose <strong>Edit topics…</strong> for an interaction. Pick up to three topics or mark it unclassified. <strong>My corrections</strong> finds those edits. They’re protected when you rerun either classifier. Choose <strong>Use model result</strong> to restore an earlier model label.</p>

@@ -120,6 +120,32 @@ time { padding-top: 4px; }
 blockquote { font: 400 clamp(19px,1.72vw,23px)/1.6 var(--display); letter-spacing: -.015em; }
 mark { background: #ffe29c; color: inherit; padding-block: .04em; }
 .evidence-help,.mini-note { margin-top: 20px; font-size: 14px; line-height: 1.5; color: var(--soft); }
+#trace-plan { border-top:1px solid var(--line); font-size:15px; }
+#trace-plan summary { padding:16px clamp(16px,3.2vw,46px); font-weight:560; color:var(--pine); }
+#trace-plan summary:hover { text-decoration:underline; text-underline-offset:4px; }
+#trace-plan[open] { background:#f4f6e9; }
+.trace-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:6%; padding:9px clamp(16px,3.2vw,46px) 28px; }
+.trace-layout p { margin-top:8px; }
+.trace-filters,#trace-actions,.trace-query { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-top:14px; }
+.trace-filters label { flex:1 1 100px; font-size:14px; font-weight:560; }
+.trace-filters label + label { flex-basis:205px; }
+.trace-filters select { display:block; cursor:pointer; margin-top:5px; width:100%; min-height:42px; padding:6px 8px; border:1px solid #96a68e; border-radius:7px; background:var(--note); color:var(--forest); font:16px var(--text); }
+.trace-query { justify-content:space-between; font-size:14px; gap:0 8px; }
+.trace-query code { font:14px/1.6 var(--mono); overflow-wrap:anywhere; }
+#trace-reset { color:var(--pine); text-decoration:underline; text-underline-offset:3px; min-height:38px; }
+.trace-layout .trace-status { margin-top:0; color:var(--soft); }
+#trace-hits { list-style:none; margin-block:6px 0; }
+#trace-hits li { border-top:1px solid var(--line); padding:11px 0; }
+#trace-hits .byline { padding:0; }
+#trace-hits p { margin-top:3px; }
+#trace-actions .mini { white-space:normal; text-align:left; }
+@media(max-width:800px) {
+  .trace-layout { grid-template-columns:minmax(0,1fr); gap:16px; }
+  #trace-actions { gap:8px; }
+}
+@media(pointer:coarse) {
+  .trace-filters select,#trace-reset { min-height:44px; }
+}
 .review-actions { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 18px; }
 .review-buttons { gap: 12px; margin-top: 12px; }
 .conversation { margin-block: 22px 24px; }

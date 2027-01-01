@@ -26,11 +26,12 @@ async function interchange(mode) {
   const text = prefix + "The older phone still needs a second test.";
   const [message] = vaultCore.parseFile(text, "genericFolder", ".md").messages;
   const recordID = await vaultCore.recordID(message.sourceKind, "device-tests.md", message);
+  const importAnchor = await vaultCore.recordID(message.sourceKind, "device-tests.md", {...message,text:""});
   if (writing) {
     const sourceID = webcrypto.randomUUID();
     data.sources.push({ id: sourceID, name: "QA notes", kind: message.sourceKind, path: "Files selected in BYMYSELF.ai Portable" });
     data.records = data.records.map(r => r.relativePath !== "device-tests.md" ? r : r.id === "orchard-2"
-      ? { ...r, sourceID, id: recordID, text, timestamp: message.timestamp } : { ...r, sourceID });
+      ? { ...r, sourceID, id: recordID, importAnchor, text, timestamp: message.timestamp } : { ...r, sourceID });
     const ideas = ContinuityEngine.home(data).suggestions;
     const qa = ideas.find(s => s.projectID === projectID);
     data = Continuity.accept(data, qa, [qa.conversations[0].key], qa.name).data;
@@ -50,6 +51,7 @@ async function interchange(mode) {
   const cite = answer.claims.find(c => c.sources[0].recordID === recordID).sources[0];
   const passage = Continuity.resolve(data, projectID, cite);
   assert.equal(passage.record.sourceID, data.sources[0].id);
+  assert.equal(passage.record.importAnchor, importAnchor);
   assert.equal(cite.start, prefix.length);
   assert.equal(cite.quote, writing ? "The older phone still needs a second test." : "The older phone still needs a third test.");
   assert.equal(passage.record.text.slice(cite.start, cite.end), cite.quote);

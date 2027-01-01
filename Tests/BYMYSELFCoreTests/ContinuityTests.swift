@@ -204,7 +204,8 @@ func continuityVaultInterchange() throws {
     try Continuity.review(projectID: mobile.id, nextStep: "Confirm device 9D", in: &data)
     func message(_ id: String, _ text: String) -> InteractionRecord {
         InteractionRecord(id: id, sourceID: record.sourceID, sourceName: record.sourceName, relativePath: record.relativePath,
-                          role: record.role, text: text, timestamp: record.timestamp, projectHint: record.projectHint)
+                          role: record.role, text: text, timestamp: record.timestamp, projectHint: record.projectHint,
+                          importAnchor: id == record.id ? record.importAnchor : nil)
     }
     let index = try #require(data.records.firstIndex { $0.id == record.id })
     data.records[index] = message(record.id, record.text.replacingOccurrences(of: "second", with: "third"))

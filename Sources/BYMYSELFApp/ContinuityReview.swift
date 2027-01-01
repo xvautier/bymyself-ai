@@ -322,6 +322,7 @@ struct HandoffReview: View {
     @State private var copied = false
     @State private var source: ProjectSource?
     @State private var privateTerms = ""
+    @State private var request = ""
 
     init(selection: HandoffSelection, data: VaultContents, session: ContinuitySession) {
         self.selection = selection
@@ -331,6 +332,7 @@ struct HandoffReview: View {
     }
 
     private var picks: [Continuity.Claim] { selection.claims.filter { selected.contains($0.id) } }
+    private var excerptCount: String { "\(selected.count) \(selected.count == 1 ? "excerpt" : "excerpts")" }
     private var current: Bool {
         session.revision == selection.revision && session.projectID == selection.projectID
     }
@@ -350,7 +352,7 @@ struct HandoffReview: View {
             else { choose }
         }
         .padding(18)
-        .frame(width: 632, height: 432)
+        .frame(width: 632, height: 448)
         .interactiveDismissDisabled()
         .sheet(item: $source) { ProjectSourceSheet(source: $0, backLabel: "Back to handoff") }
         .alert("Discard your edits?", isPresented: $confirmBack) {
@@ -359,7 +361,7 @@ struct HandoffReview: View {
         } message: {
             Text("Changing the selected evidence will build a new handoff.")
         }
-        .onDisappear { draft = HandoffApproval(); originalDraft = ""; privateTerms = "" }
+        .onDisappear { draft = HandoffApproval(); originalDraft = ""; privateTerms = ""; request = "" }
     }
 
     private var choose: some View {
@@ -396,19 +398,40 @@ struct HandoffReview: View {
                 .padding(12)
             }
             .workbenchPanel(shadow: false)
+            HStack(spacing: 10) {
+                TextField("Request for the next chat (optional)", text: $request)
+                    .textFieldStyle(.plain)
+                    .autocorrectionDisabled()
+                    .workbenchField()
+                    .accessibilityLabel("Request for the next chat")
+                    .accessibilityIdentifier("handoff-request")
+                Menu("Examples") {
+                    Button("Plan next steps") {
+                        request = "Propose the next three steps and flag anything I need to confirm first."
+                    }
+                    Button("Check a decision") {
+                        request = "Compare the decisions in the excerpts. Explain what changed and where the evidence is incomplete."
+                    }
+                    Button("Find risks") {
+                        request = "Identify the main risks and suggest a check for each one."
+                    }
+                }
+                .fixedSize()
+                .help("Fill the request with an example. You can edit it before copying.")
+            }
             TextField("Names or terms to mask, separated by commas (optional)", text: $privateTerms)
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
                 .workbenchField()
                 .accessibilityLabel("Private terms to mask")
             HStack {
-                Text(issue ?? "\(selected.count) excerpts selected")
+                Text(issue ?? (request.utf16.count > 1200 ? "Shorten the request to 1,200 characters." : "\(excerptCount) selected"))
                     .font(.callout)
-                    .foregroundStyle(issue == nil ? WorkbenchTheme.muted : WorkbenchTheme.error)
+                    .foregroundStyle(issue == nil && request.utf16.count <= 1200 ? WorkbenchTheme.muted : WorkbenchTheme.error)
                 Spacer()
                 Button("Preview handoff", action: preview)
                     .buttonStyle(WorkbenchButtonStyle(prominent: true))
-                    .disabled(selected.isEmpty || !current)
+                    .disabled(selected.isEmpty || !current || request.utf16.count > 1200)
                     .accessibilityIdentifier("handoff-preview")
             }
         }
@@ -417,8 +440,10 @@ struct HandoffReview: View {
     private func preview() {
         guard verifyEvidence() else { return }
         var prepared = ShareDraft()
-        prepared.preview = Continuity.handoff(projectName: selection.title, claims: picks,
-                                              nextStep: includeStep ? selection.step : "")
+        let task = request.trimmingCharacters(in: .whitespacesAndNewlines)
+        let history = Continuity.handoff(projectName: selection.title, claims: picks,
+                                         nextStep: includeStep ? selection.step : "")
+        prepared.preview = task.isEmpty ? history : "Request — \(task)\n\n\(history)"
         let words = privateTerms.split(separator: ",").map(String.init)
         let (reviewed, _) = prepared.prepareReview(useAliases: false, terms: words)
         draft.privateTerms = words
@@ -452,8 +477,14 @@ struct HandoffReview: View {
 
     @ViewBuilder
     private var edit: some View {
-        Text("Check names and sensitive details. Only the text below will go to this Mac’s clipboard. Edits reset approval.")
+        Text("Check names, secrets and instructions. Editing the text resets approval.")
             .font(.callout).foregroundStyle(WorkbenchTheme.muted)
+        HStack {
+            Text("Editable handoff").font(.body.weight(.medium))
+            Spacer()
+            Text("\(excerptCount) · \(draft.text.split(whereSeparator: \.isWhitespace).count.formatted()) words")
+                .font(.caption).foregroundStyle(WorkbenchTheme.muted)
+        }
         HandoffEditor(text: Binding(get: { draft.text }, set: { value in
             issue = nil
             copied = false

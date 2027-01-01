@@ -122,10 +122,12 @@ public struct InteractionRecord: Codable, Sendable, Identifiable, Equatable {
     public let timestamp: Date?
     /// A leaf folder from the conversation metadata, never a path to follow.
     public let projectHint: String?
+    /// Opaque key for explicitly reviewed revisions imported in portable or desktop.
+    public let importAnchor: String?
 
     public init(
         id: String, sourceID: UUID, sourceName: String, relativePath: String, role: String, text: String,
-        timestamp: Date?, projectHint: String? = nil
+        timestamp: Date?, projectHint: String? = nil, importAnchor: String? = nil
     ) {
         self.id = id
         self.sourceID = sourceID
@@ -135,6 +137,7 @@ public struct InteractionRecord: Codable, Sendable, Identifiable, Equatable {
         self.text = text
         self.timestamp = timestamp
         self.projectHint = projectHint
+        self.importAnchor = importAnchor
     }
 }
 

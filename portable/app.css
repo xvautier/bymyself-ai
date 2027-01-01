@@ -184,6 +184,14 @@ footer { text-align: center; padding: .65rem var(--gutter) 1.35rem; }
   box-shadow: 4px 4px 0 var(--shadow);
 }
 .share-dialog::backdrop { background: #0b1713bb; }
+.revision { overflow-wrap:anywhere; }
+.revision .share-grid { margin-top:1rem; }
+.revision h3 { margin-bottom:.5rem; }
+.revision pre { margin:0; padding:1rem; white-space:pre-wrap; overflow-wrap:anywhere; font:inherit;
+  max-height:36vh; overflow:auto; background:var(--paper); border:1px solid var(--outline); }
+.revision section + section pre { background:var(--sky); }
+.revision .gate-actions { position:sticky; bottom:0; background:var(--panel); padding:.6rem 0; }
+.revision [data-choice=cancel] { margin-left:auto; }
 .share-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
 .share-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
 .share-grid > section { min-width: 0; }

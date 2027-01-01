@@ -49,6 +49,15 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unexpected desktop receipt"):
             inventory(portable, HEAD, self.log)
 
+    def test_continuity_requires_the_tested_html_and_complete_evidence(self):
+        validate = ASSEMBLY["check_continuity"]
+        self.log.write_text(PASS)
+        with self.assertRaisesRegex(ValueError, "matching HTML"):
+            validate(self.log, self.html)
+        self.log.write_text(ASSEMBLY["digest"](self.html) + "  portable.html\n" + PASS)
+        with self.assertRaisesRegex(ValueError, "Incomplete Home"):
+            validate(self.log, self.html)
+
     def test_refuse_changed_html(self):
         self.html.write_text("different")
         with self.assertRaisesRegex(ValueError, "differs"):

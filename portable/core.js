@@ -79,6 +79,7 @@ const vaultCore = (() => {
         !dataset.historyFingerprints.every(value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value)))) ||
       !records.every(record => record && ["id", "sourceName", "relativePath", "role", "text"].every(
         field => typeof record[field] === "string") && typeof record.sourceID === "string" && guid.test(record.sourceID) &&
+        (record.importAnchor == null || typeof record.importAnchor === "string" && /^portable:[0-9a-f]{64}$/.test(record.importAnchor)) &&
         (record.timestamp == null || Number.isFinite(record.timestamp)))) {
       throw new Error("This vault contains an unsupported dataset.");
     }
@@ -426,7 +427,12 @@ const vaultCore = (() => {
     if ((role !== "user" && role !== "assistant") || !content) return null;
     const date = row.timestamp ?? row.created_at ?? row.createdAt ?? row.at;
     const parsed = typeof date === "string" ? Date.parse(date) : NaN;
-    return { role, text: content, timestamp: Number.isFinite(parsed) ? parsed : null, format, key, sourceKind: kind };
+    // Row positions change when a transcript is reordered or truncated.
+    // Only provider-issued IDs or entire standalone notes can identify edits.
+    const external = kind === "claudeCode" ? row.uuid :
+      ["genericFolder", "githubCopilotCLI", "geminiCLI"].includes(kind) ? row.id : null;
+    const stable = typeof external === "string" && external.trim().length > 0 && external.length <= 512;
+    return { role, text: content, timestamp: Number.isFinite(parsed) ? parsed : null, format, key, sourceKind: kind, stable };
   }
 
   function parseFile(text, kind, extension) {
@@ -435,7 +441,7 @@ const vaultCore = (() => {
     if ((automatic || kind === "genericFolder") && textExtensions.includes(extension)) {
       if (automatic && text.includes("\0")) return { messages: [], invalid: 1 };
       const messages = clean(text) ? [
-        { role: "transcript", text, timestamp: null, key: "document", sourceKind: "genericFolder" },
+        { role: "transcript", text, timestamp: null, key: "document", sourceKind: "genericFolder", stable: true },
       ] : [];
       return { messages, invalid: 0 };
     }

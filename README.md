@@ -1,6 +1,6 @@
 # bymyself.ai
 
-bymyself.ai helps you resume a project across AI tools. Import selected chats and notes into an encrypted vault on your computer. Home shows recent decisions, questions and your saved next step. This checkout previews project continuity. The public 0.8.1 beta predates Home.
+bymyself.ai helps you resume a project across AI tools. Import selected chats and notes into an encrypted vault on your computer. Home shows recent decisions, questions and your saved next step. Version 0.9.0 beta introduces Home, reviewed handoffs and optional local Qwen classification.
 
 ## Try it with fictional conversations
 
@@ -8,7 +8,7 @@ Choose **Explore sample dataset**. No passphrase, files or installed model are n
 
 1. Open **Orchard · Mobile release** on Home. Ask “Why did we move the release?” and then “What was the previous plan?” Open the numbered sources to see the exact Friday and Monday passages.
 2. Review the suggested QA conversation. Expand the messages and include it only if it belongs in the project. Ask “What still needs testing?” Compare the evidence before and after accepting the suggestion.
-3. Add useful excerpts from different answers to a handoff. Review the selection, mask private terms and edit the draft. Approve the exact text before copying it. Nothing is sent to another app. Your clipboard may be readable by other software.
+3. Add useful excerpts from different answers to a handoff. Set a request for the next assistant or try one of the prompts. Review the selection, mask private terms and edit the draft. Approve the exact text before copying it. Nothing is sent to another app. Your clipboard may be readable by other software.
 4. Save your place with a short next step. After importing new records, ask what changed since you last reviewed the project. Exit the sample to discard all sample changes.
 
 In **Dataset**, search for **watering** to try the independent garden example. The fictional classification exercise uses garden messages.
@@ -188,4 +188,4 @@ An owner backup includes the entire saved dataset, source information, preferenc
 
 ## Website
 
-`site/` contains the [bymyself.ai](https://bymyself.ai/) website. Open `site/index.html` locally to try Orchard without importing any files. The downloads show the verified public version and checksums. The preview has separate labels. [Release transparency](docs/release-transparency.md) · [Maintainer policy](CONTRIBUTING.md)
+`site/` contains the [bymyself.ai](https://bymyself.ai/) website. Open `site/index.html` locally to try Orchard without importing any files. The source snapshot includes the website as it stood before packaging. The live release website and checksums are prepared separately from the verified artifacts. [Release transparency](docs/release-transparency.md) · [Maintainer policy](CONTRIBUTING.md)

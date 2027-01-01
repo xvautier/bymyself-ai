@@ -1,10 +1,10 @@
 # BYMYSELF Server
 
-BYMYSELF Server collects events on a computer you control. Each context has its own sources, entries and permissions. A family might combine updates from a shared calendar with notes from two organizers. A city group might follow an authorized public feed and publish its collected entries. The owner decides which people can see each context. This first release is a single-host beta.
+BYMYSELF Server collects events on a computer you control. Each context has its own sources, entries and permissions. A family might combine updates from a shared calendar with notes from two organizers. A city group might follow an authorized public feed and publish its collected entries. The owner decides which people can see each context. Server 0.2.0 is a single-host beta.
 
 ## Start on your own computer
 
-Use macOS or Linux, Python 3.11 or later with SQLite, and a local filesystem supporting POSIX permissions. Download `bymyself-server.pyz` and `SHA256SUMS.txt` from the same official release. The archive contains the application, console and connectors. It runs without a package installation. [Server 0.1.0 release](https://github.com/xvautier/bymyself-ai/releases/tag/server-v0.1.0)
+Use macOS or Linux, Python 3.11 or later with SQLite, and a local filesystem supporting POSIX permissions. Download `bymyself-server.pyz` and `SHA256SUMS.txt` from the same official release. The archive contains the application, console and connectors. It runs without a package installation. [Server 0.2.0 release](https://github.com/xvautier/bymyself-ai/releases/tag/server-v0.2.0)
 
 From the download directory, verify the artifact, then start it. Stop if the checksum fails, your Python interpreter is too old, or another process already owns the port.
 
@@ -14,9 +14,13 @@ python3 bymyself-server.pyz --version
 python3 bymyself-server.pyz --data-dir "$HOME/.bymyself-server"
 ```
 
-Expect `bymyself-server.pyz: OK`, version 0.1.0 and a server on `http://127.0.0.1:8765`. If your Linux system provides `sha256sum` instead of `shasum`, run `sha256sum -c SHA256SUMS.txt`. Use `--port 8766` to select a different unused port.
+Expect `bymyself-server.pyz: OK`, version 0.2.0 and a server on `http://127.0.0.1:8765`. If your Linux system provides `sha256sum` instead of `shasum`, run `sha256sum -c SHA256SUMS.txt`. Use `--port 8766` to select a different unused port.
 
 Open the loopback address in a browser on that computer. Read the owner token from the new data folder’s `owner-token` file and use it to sign in. Keep this credential private. The service stores its SQLite database and credential in the selected folder. The folder must be owned by the service account with mode `0700`. Server data is readable to that operating-system account, system administrators and backup tools. Use encrypted storage when keeping sensitive material.
+
+## Upgrade from 0.1.0
+
+Stop the existing Server before copying its entire private data directory, including the owner token and any SQLite sidecar files, to a protected backup. Keep the previous executable. Verify the new checksum and start the new executable with the same data directory and options. Check an existing private context as its owner, then confirm an unauthorized reader still cannot open it. Version 0.2.0 retains database schema version 1. For recovery, stop the new process and use the old executable with the untouched backup. Preserve the newer directory separately to avoid losing recent updates.
 
 ## Create and share a context
 
@@ -32,7 +36,7 @@ The server records receipt times, source identity and the external event ID. Sou
 
 ## Resume a project in Home
 
-The continuity preview opens **Home** for the selected context. Its search engine processes only the entries already loaded into this browser tab. Access to the context, refreshing it and loading more entries still require a request to your configured Server. Keep using **Entries** to add contributions and read the original feed.
+Server opens **Home** for the selected context. Its search engine processes only the entries already loaded into this browser tab. Access to the context, refreshing it and loading more entries still require a request to your configured Server. Keep using **Entries** to add contributions and read the original feed.
 
 - Check the count before relying on an answer. The first page includes the 50 most recent entries. Choose **Load older entries** to include earlier pages. **Refresh** checks access again and loads the newest page.
 - Ask about a decision, then ask a follow-up. Select a numbered source to see the highlighted passage in the original entry. Only your own manual entries can be labeled as your decisions. Other people's entries and connected sources stay attributed as source material.

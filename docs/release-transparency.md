@@ -193,7 +193,7 @@ fi
 
 Open each exact public download and compare its SHA-256 to the reviewed value. A code comparison explains what changed in source. A checksum verifies the bytes downloaded against the published asset. Stop before publishing the website if any link, file, or checksum fails verification.
 
-Copy the reviewed manifest to `site/releases.json` and publish the website. Open each platform release review and copy its prompt. Verify that each prompt points to the version and full commit SHA shown in the download row. Launch an older installed version that supports update notices and confirm **Update app** opens the exact new version for its platform. Relaunch offline and confirm the vault remains usable. When a new download fails verification, remove its offer from the site and republish the last verified manifest.
+Use the separate website checkout to stage the exact manifest, archive checksums and source from both releases. Test the release links and the interactive walkthrough, run the deployment preflight and retain a tested rollback path before switching traffic. Launch an older installed version that supports update notices and confirm **Update app** opens the exact new version for its platform. Relaunch offline and confirm the vault remains usable. When a new download fails verification, remove its offer from the site and republish the last verified manifest.
 
 Release notes and AI prompts refer to public material only. Include any limitations in the release explanation so users can make their own decision. Never ask anyone to upload a vault, a passphrase, local transcripts, or work conversations for release verification.
 
@@ -212,10 +212,13 @@ head=$(git -C "$source_tree" rev-parse HEAD)
 test -z "$(git -C "$source_tree" status --porcelain)"
 test ! -e "$evidence/review"
 python3 -I -B scripts/test_release_evidence.py
+test ! -e "$evidence/home.log"
+shasum -a 256 "$evidence/bymyself.ai-portable.html" | awk '{print $1 "  portable.html"}' > "$evidence/home.log"
+node portable/verify-continuity.cjs "$evidence/bymyself.ai-portable.html" "$evidence/desktop.html" | tee -a "$evidence/home.log"
 python3 -I -B scripts/release-evidence \
   --source-tree "$source_tree" --head "$head" --manifest "$previous_manifest" \
   --out "$evidence/review" --portable-html "$evidence/bymyself.ai-portable.html" \
-  --portable-log "$evidence/browser-e2e.log" \
+  --portable-log "$evidence/browser-e2e.log" --continuity-log "$evidence/home.log" \
   --macos "$evidence/macos/bymyself.ai-macOS.zip" --notary "$evidence/notary-result.json" \
   --mac-model-log "$evidence/mac-model.log" \
   --linux "$evidence/desktop/bymyself.ai-Linux-x64.zip" \

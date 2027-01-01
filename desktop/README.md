@@ -11,9 +11,9 @@ On some Ubuntu 24.04 setups, AppArmor restricts the user namespaces Chromium nee
 
 The Linux ZIP includes Electron and the local classifier. Choose **Explore sample dataset** to try searching fictional conversations. When you create or open your own vault, the app looks for local histories from Codex, Claude Code, Gemini CLI, GitHub Copilot CLI, and Antigravity and suggests available local Documents and Desktop folders. Review the paths under **Dataset**. Select the sources you want and choose **Import selected sources** to read the conversations and supported text files. Use **Check again** to update the list. You can also import individual files from the same panel or repeat the import to bring in new records.
 
-### Project continuity preview
+### Project continuity
 
-After unlock, Home shows project evidence and suggestions. Import updates in **Dataset**. Compare the new messages with your last saved review point. Click a numbered source to verify the original quote. A suggestion takes effect only after you select its conversations and approve it. Ask follow-up questions, collect excerpts and edit a handoff for a future assistant. Only an explicit review and copy puts that text on the clipboard. A sandbox may restrict clipboard access. Save the encrypted vault to persist project changes. The existing public beta predates this preview.
+After unlock, Home shows project evidence and suggestions. Import updates in **Dataset**. Compare the new messages with your last saved review point. Click a numbered source to verify the original quote. A suggestion takes effect only after you select its conversations and approve it. Ask follow-up questions, collect excerpts and edit a handoff for a future assistant. Only an explicit review and copy puts that text on the clipboard. A sandbox may restrict clipboard access. Save the encrypted vault to persist project changes. On reimport, compare revised notes and messages with stable IDs before replacing them.
 
 ### Optional local language model
 

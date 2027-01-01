@@ -21,6 +21,8 @@ REQUIRED = (
     "automaticHistoriesVerified", "localInference", "liveClassificationVerified", "inferenceOffByDefault",
     "networkBlocked", "kernelSocketsBlocked", "encryptedExport", "brandingVerified", "sampleLibraryVerified",
     "libraryProjectVerified", "projectBriefVerified", "projectDiscoveryVerified",
+    "continuityHomeVerified", "conversationalSearchVerified", "continuityCitationVerified",
+    "suggestionReviewVerified", "reviewedHandoffVerified", "checkpointReopenVerified", "projectContinuityVerified",
 )
 
 

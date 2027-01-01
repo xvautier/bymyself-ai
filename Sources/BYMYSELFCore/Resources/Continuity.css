@@ -28,8 +28,23 @@
 .ct-content,.ct-projects,.ct-idea{background:var(--panel);border:1px solid var(--edge);box-shadow:3px 3px 0 var(--shadow)}
 .ct-content{padding:clamp(.95rem,2.4vw,1.55rem)}
 .ct-projects{display:grid}
-.ct-projects>.ct-label{padding:.8rem .85rem .55rem}
-.ct-home button.ct-project{border:0;border-top:1px solid var(--ct-line);padding:.78rem .85rem;text-align:left;background:transparent}
+.ct-project-count{justify-content:space-between;border-top:1px solid var(--ct-line);padding:.7rem .8rem .5rem}
+.ct-home .ct-projects input.ct-filter{margin:0 .65rem .55rem;width:calc(100% - 1.3rem);font-size:.83rem;padding:.5rem}
+.ct-home .ct-scopes{padding:0 .65rem .65rem;gap:.3rem}
+.ct-home .ct-scopes button,.ct-dialog .ct-task-example{font:600 .75rem/1.4 Tahoma,Verdana,sans-serif;min-height:1.75rem;padding:.24rem .4rem;border-color:var(--ct-line)}
+.ct-home .ct-scopes button[aria-pressed=true]{background:var(--navy,var(--accent));color:var(--button,#fff)}
+.ct-home .ct-results{position:relative;grid-auto-rows:max-content;align-content:start;max-height:clamp(14rem,41vh,29rem);overflow:auto;display:grid;grid-template-columns:minmax(0,1fr)}
+.ct-home .ct-no-matches{padding:.5rem .75rem}
+.ct-home .ct-project.ct-all-conversations{border-top:none}
+.ct-home .ct-step-hint{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.ct-home .ct-change-count{color:var(--accent);font-weight:700}
+.ct-home .ct-layout.ct-empty{grid-template-columns:minmax(0,1fr)}
+.ct-home .ct-empty :is(.ct-rail,.ct-browse){display:none}
+.ct-trail{margin:0;padding:1.25rem 0 0;border-top:1px solid var(--ct-line);list-style:none;display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr))}
+.ct-trail li{display:grid;align-content:start;gap:.25rem;padding-left:.75rem;border-left:3px solid var(--accent)}
+.ct-home .ct-import,.ct-home .ct-start-review{justify-self:start}
+.ct-start-suggestion{display:grid;gap:.5rem;padding:1rem;background:var(--ct-tint);border-left:3px solid var(--accent)}
+.ct-home button.ct-project{min-width:0;border:0;border-top:1px solid var(--ct-line);padding:.78rem .85rem;text-align:left;background:transparent}
 .ct-home button.ct-project[aria-pressed=true]{background:var(--ct-tint);color:var(--ink);box-shadow:inset 4px 0 var(--accent)}
 .ct-projects small,.ct-idea small{display:block;color:var(--muted);font:400 .78rem/1.45 Tahoma,Verdana,sans-serif}
 .ct-projects small{margin-top:.3rem}
@@ -82,7 +97,11 @@ dialog.ct-dialog{position:fixed;margin:auto;background:var(--panel);padding:0;bo
 .ct-dialog .ct-error:empty{display:none}
 .ct-dialog .ct-modal-main>button{justify-self:start}
 .ct-home button.ct-browse{display:none}
-.ct-home .ct-projects input.ct-filter{grid-column:1/-1;border:0;border-top:1px solid var(--ct-line)}
+.ct-dialog .ct-task:not([hidden]){display:grid;gap:.6rem}
+.ct-dialog .ct-task .ct-row{gap:.4rem}
+.ct-dialog .ct-draft-title{justify-content:space-between;gap:.3rem}
+.ct-dialog .ct-draft-title label,.ct-dialog .ct-task label{margin:0}
+.ct-dialog .ct-hint[hidden],.ct-home .ct-projects [hidden]{display:none}
 @media(max-width:48rem){
   .ct-home button.ct-browse{display:block;text-align:left}
   .ct-content,.ct-stream{gap:.7rem}
@@ -93,17 +112,35 @@ dialog.ct-dialog{position:fixed;margin:auto;background:var(--panel);padding:0;bo
   .ct-home button.ct-browse[aria-expanded=true]::before{content:"▾ "}
   .ct-layout:not(.ct-browsing)>.ct-rail{display:none}
   .ct-layout{grid-template-columns:minmax(0,1fr)}
-  .ct-projects{grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))}
-  .ct-projects>.ct-label,.ct-projects>.ct-link{grid-column:1 / -1}
+  .ct-home .ct-results{grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr))}
+  .ct-home .ct-projects>*{grid-column:1 / -1}
+  .ct-home .ct-projects input.ct-filter{font-size:16px}
   .ct-ideas{grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))}
   .ct-ideas>.ct-label,.ct-ideas>.ct-restore{grid-column:1 / -1}
   .ct-modal-main{padding:.9rem}
 }
 @media(pointer:coarse){
-  :is(.ct-home,.ct-dialog,.ct-readernav) button{min-height:44px}
+  :is(.ct-home,.ct-dialog,.ct-readernav) button,.ct-home .ct-scopes button,.ct-dialog button.ct-task-example{min-height:44px}
   :is(.ct-home,.ct-dialog) :is(input,textarea){font-size:16px}
 }
 .ct-claim>.ct-row{justify-content:space-between;gap:.25rem}
+#context-home .ct-projects>*{grid-column:1/-1}
+.ct-dialog .ct-decide{position:sticky;bottom:0;z-index:1;gap:.5rem;padding:.75rem 0;background:var(--panel);border-top:1px solid var(--ct-line)}
+.ct-dialog .ct-decide .ct-hint{margin-right:auto}
+.ct-dialog .ct-choice{scroll-margin-block:5rem}
+.ct-dialog .ct-choice:has(input:checked){border-color:var(--accent);background:var(--ct-tint)}
+.ct-handoff .ct-collection,.ct-handoff .ct-drafting{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:.85rem;min-width:0;scroll-margin-block-start:5rem}
+.ct-handoff .ct-go-draft,.ct-handoff .ct-go-selection{justify-self:start}
+.ct-handoff .ct-drafting{padding-top:.8rem;border-top:1px solid var(--ct-line)}
+.ct-handoff .ct-drafting textarea{scroll-margin-block:5rem}
+@media(min-width:57rem){
+  dialog.ct-dialog.ct-handoff[open]{width:min(66rem,calc(100% - 3rem));display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}
+  .ct-handoff .ct-modal-main{grid-template-columns:minmax(0,.85fr) minmax(0,1fr);padding:0;gap:0}
+  .ct-handoff .ct-collection,.ct-handoff .ct-drafting{padding:1rem;overflow:auto;overscroll-behavior:contain;grid-auto-rows:max-content}
+  .ct-handoff .ct-collection{border-right:1px solid var(--ct-line)}
+  .ct-handoff .ct-drafting{border-top:0}
+  .ct-handoff .ct-go-draft,.ct-handoff .ct-go-selection{display:none}
+}
 .ct-home button.ct-pin{font-size:.75rem;min-height:1.6rem;text-decoration:none;padding:.26rem .38rem}
 .ct-home button.ct-pin[aria-pressed=true]{background:var(--ct-tint)}
 .ct-dialog #ct-terms{width:auto;flex:1 1 15rem}

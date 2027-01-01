@@ -1261,6 +1261,7 @@
   }
 
   function lock(message = "Vault locked. Unlock to keep working.", retainDraft = true) {
+    cancelRevision?.();
     continuityView?.clear();
     continuityView=null;
     sampleHome=null;
@@ -1512,6 +1513,78 @@
     };
   }
 
+  // Keep the import transactional. A review never writes to the original file.
+  // Lock and Escape abandon the whole batch, including earlier staged choices.
+  let cancelRevision = null;
+  function reviewRevision(previous, incoming, allowReplace) {
+    return new Promise(resolve => {
+      const dialog = document.createElement("dialog");
+      dialog.className = "share-dialog revision";
+      dialog.setAttribute("aria-labelledby","revision-title");
+      const element = (tag,text) => {
+        const node = document.createElement(tag);
+        node.textContent = text;
+        return node;
+      };
+      const title = element("h2","Review a changed message");
+      title.id = "revision-title";
+      const heading = element("p",previous.sourceName+" · "+previous.relativePath+" · "+previous.role);
+      const help = element("p",allowReplace ?
+        "The same note or message ID has different text. Replacing it keeps your project choices and clears the old classification. The original file stays untouched." :
+        "Several versions share this ID. Keep the stored messages or import a separate copy.");
+      help.className = "hint";
+      const columns = element("div","");
+      columns.className = "share-grid";
+      for (const [label,record] of [["In your vault",previous],["Incoming",incoming]]) {
+        const column = element("section","");
+        const body = element("pre",record.text);
+        body.tabIndex = 0;
+        body.setAttribute("aria-label",label);
+        column.append(element("h3",label),body);
+        columns.append(column);
+      }
+      const controls = element("div","");
+      controls.className = "gate-actions";
+      const finish = choice => {
+        if (cancelRevision !== cancel) return;
+        cancelRevision = null;
+        dialog.close();
+        dialog.replaceChildren();
+        dialog.remove();
+        resolve(choice);
+      };
+      const cancel = () => finish("cancel");
+      for (const [id,label] of [["skip","Keep stored"],["both","Keep both"],["replace","Use new version"],["cancel","Cancel import"]]) {
+        if (id==="replace" && !allowReplace) continue;
+        const button = element("button",label);
+        button.type = "button";
+        button.dataset.choice = id;
+        button.addEventListener("click",()=>finish(id));
+        controls.append(button);
+      }
+      dialog.append(title,heading,help,columns,controls);
+      dialog.addEventListener("cancel",event=>{ event.preventDefault(); cancel(); });
+      cancelRevision = cancel;
+      document.body.append(dialog);
+      dialog.showModal();
+      controls.firstChild.focus();
+    });
+  }
+
+  function clearReplacedAnalysis(data, replaced) {
+    if (!replaced.size) return data;
+    const next = {...data, projectBriefCache:undefined};
+    for (const field of ["recordTags","recordTagEngines","recordProjects"]) {
+      if (!next[field]) continue;
+      next[field] = {...next[field]};
+      for (const id of replaced) delete next[field][id];
+    }
+    if (next.inferenceEvents) next.inferenceEvents=next.inferenceEvents.filter(event=>!replaced.has(event.recordID));
+    // Conversation-level approvals remain in force. Prune inferred links that
+    // disappeared with the former text before rebuilding any reviewed counts.
+    return typeof Continuity==="undefined" ? next : Continuity.prune(next);
+  }
+
   async function importTranscriptFiles(files, skipped, progress, approvedSources = []) {
     const active = generation;
     setBusy(true);
@@ -1528,6 +1601,28 @@
       const bySource = new Map(sources.map(source => [keyFor(source), source]));
       const records = new Map(data.records.map(record => [record.id, record]));
       const fingerprints = new Set(data.historyFingerprints);
+      const revisionIndex = new Map(), replaced = new Set();
+      let retained = 0;
+      function anchorKey(record) {
+        return JSON.stringify([record.sourceID.toLowerCase(),record.relativePath,record.role,record.importAnchor]);
+      }
+      function indexRevision(record) {
+        if (!record.importAnchor) return;
+        const key=anchorKey(record);
+        if (!revisionIndex.has(key)) revisionIndex.set(key,[]);
+        revisionIndex.get(key).push(record.id);
+      }
+      // A legacy single-note import can be proven from its content-derived
+      // record ID. Never infer a message match from position, timestamp or title.
+      const noteKey = r => JSON.stringify([r.sourceID.toLowerCase(),r.relativePath]);
+      const legacyNotes=new Map();
+      for (const record of data.records) {
+        indexRevision(record);
+        if (record.role === "transcript" && !record.importAnchor && record.id.startsWith("portable:")) {
+          const key=noteKey(record);
+          legacyNotes.set(key,legacyNotes.has(key) ? null : record);
+        }
+      }
       let added = 0, duplicates = 0, unchanged = 0, hintsAdded = 0;
       let sourcesChanged = false;
       let fingerprintsChanged = false;
@@ -1590,27 +1685,59 @@
           source = updated;
           sourcesChanged = true;
         }
-        for (const { text, role, timestamp, key, sourceKind } of parsed.messages) {
+        for (const { text, role, timestamp, key, sourceKind, stable } of parsed.messages) {
           let identity = isAutomatic && kind !== "codex" ? relativePath : relativePath.split("/").at(-1);
           if (folderName) identity = path + "/" + relativePath;
           if (isAutomatic && kind === "geminiCLI") identity = identity.replace(/\.jsonl?$/i, "");
           const id = await vaultCore.recordID(sourceKind, identity, { text, role, key });
           if (active !== generation) return;
-          if (records.has(id)) {
-            // A vault imported before Home can recover a missing workspace
-            // hint on reimport, without changing message IDs or assignments.
-            const old=records.get(id);
-            if (parsed.projectHint && !old.projectHint && source && old.sourceID===source.id &&
-                old.relativePath===relativePath && fit(parsed.projectHint)) {
-              records.set(id,{...old,projectHint:parsed.projectHint});
-              hintsAdded++;
+          const anchor = stable ? await vaultCore.recordID(sourceKind, identity, { text:"", role, key }) : null;
+          if (active !== generation) return;
+          const prior = records.get(id);
+          if (prior && prior.text===text && prior.role===role) {
+            const hint = parsed.projectHint && !prior.projectHint;
+            if (source && prior.sourceID===source.id && prior.relativePath===relativePath &&
+                (hint || (anchor && !prior.importAnchor)) && fit([parsed.projectHint,anchor])) {
+              const updated={...prior,...(hint ? {projectHint:parsed.projectHint}:{}),...(anchor ? {importAnchor:anchor}:{})};
+              records.set(id,updated);
+              if (anchor && !prior.importAnchor) indexRevision(updated);
+              if (hint) hintsAdded++;
+              sourcesChanged = true;
             }
-            duplicates += 1;
+            duplicates++;
             continue;
           }
           const target = source ?? makeTranscriptSource(kind, path, isAutomatic, folderName);
-          const record = { id, sourceID: target.id, sourceName: target.name, relativePath, text, role, timestamp,
-            ...(parsed.projectHint ? { projectHint:parsed.projectHint } : {}) };
+          const record = { id:prior ? crypto.randomUUID() : id, sourceID:target.id, sourceName:target.name, relativePath, text, role, timestamp,
+            ...(parsed.projectHint ? {projectHint:parsed.projectHint}:{}), ...(anchor ? {importAnchor:anchor}:{}) };
+          if (anchor && source) {
+            const group = revisionIndex.get(anchorKey(record)) ?? [];
+            const legacy = role === "transcript" && !group.length && legacyNotes.get(noteKey(record));
+            if (legacy && legacy.id===await vaultCore.recordID(sourceKind,identity,{key,role,text:legacy.text})) {
+              if (active!==generation) return;
+              const restored={...legacy,importAnchor:anchor};
+              records.set(legacy.id,restored);
+              revisionIndex.set(anchorKey(record),group);
+              group.push(legacy.id);
+              sourcesChanged=true;
+            }
+            if (active!==generation) return;
+            const stored = group.map(key=>records.get(key));
+            if (stored.some(item=>item.text===text)) { duplicates++; continue; }
+            if (stored.length) {
+              const old = stored.at(-1);
+              const choice = await reviewRevision(old,record,stored.length===1);
+              if (active !== generation) return;
+              if (choice==="cancel") { status("Import canceled. Your vault has not changed."); return; }
+              if (choice==="skip") { retained++; continue; }
+              if (choice==="replace") {
+                const updated={...old,...record,id:old.id};
+                records.set(old.id,updated);
+                replaced.add(old.id);
+                continue;
+              }
+            }
+          }
           if (records.size >= vaultCore.limits.records || !fit(source ? record : [target, record])) {
             if (!approvedSources.length) throw new Error("This vault reached the 50,000-interaction portable limit.");
             limit = "vault";
@@ -1621,18 +1748,20 @@
             bySource.set(origin, source);
             sources.push(source);
           }
-          records.set(id, record);
+          records.set(record.id, record);
+          indexRevision(record);
           added += 1;
         }
         remember(fingerprint);
       }
-      const changed = added > 0 || hintsAdded > 0 || sourcesChanged || fingerprintsChanged;
+      const changed = added > 0 || hintsAdded > 0 || sourcesChanged || fingerprintsChanged || replaced.size>0;
       if (changed) {
-        const next = { ...data, records: Array.from(records.values()), sources };
+        const next = clearReplacedAnalysis({ ...data, records: Array.from(records.values()), sources },replaced);
         if (fingerprintsChanged) next.historyFingerprints = Array.from(fingerprints).slice(-vaultCore.limits.records);
         const encrypted = await vaultCore.sealVault(next, session.key, session.salt, reader);
         if (active !== generation) return;
         session = { ...session, data: next, encrypted, briefDirty: false };
+        if (replaced.size) heldInferenceEvents=heldInferenceEvents.filter(event=>!replaced.has(event.recordID));
         activity?.clear();
       }
       renderLibrary();
@@ -1645,6 +1774,7 @@
         vault: " This vault is full. Use another vault to import more.",
       }[limit] ?? "";
       status("Imported " + added + (added === 1 ? " interaction." : " interactions.") + duplicateNote + note +
+        (replaced.size ? " Updated "+replaced.size+" in place." : "") + (retained ? " Kept "+retained+" stored versions." : "") +
         (hintsAdded ? " Updated project hints for " + hintsAdded + "." : "") + unchangedNote + limitNote + (changed ? " Save the encrypted vault to keep this import." : ""));
     } catch (error) {
       if (active === generation) status(error.message, true);

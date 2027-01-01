@@ -134,7 +134,10 @@ try {
     }
     foreach ($key in @('automaticHistoriesVerified', 'localInference', 'liveClassificationVerified', 'inferenceOffByDefault',
         'networkBlocked', 'encryptedExport', 'brandingVerified', 'sampleLibraryVerified', 'libraryProjectVerified',
-        'projectBriefVerified', 'projectDiscoveryVerified', 'windowsSandboxVerified')) { Test-BymyselfFlag $smoke $key }
+        'projectBriefVerified', 'projectDiscoveryVerified',
+        'continuityHomeVerified', 'conversationalSearchVerified', 'continuityCitationVerified',
+        'suggestionReviewVerified', 'reviewedHandoffVerified', 'checkpointReopenVerified', 'projectContinuityVerified',
+        'windowsSandboxVerified')) { Test-BymyselfFlag $smoke $key }
     if (($smoke.projectPhasesVerified | ConvertTo-Json -Compress) -ne '[1,2,3,4,5]' -or
         $smoke.processedRecords -ne 121 -or $smoke.liveResultsBeforeCompletion -le 0 -or
         $smoke.liveResultsBeforeCompletion -ge 121 -or $smoke.inputTokens -le 0) {

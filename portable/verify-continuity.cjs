@@ -105,6 +105,13 @@ async function verifyHandoff(page, chosen, omitted) {
   assert.ok(await copy.isDisabled());
   await approved.check();
   assert.ok(await copy.isEnabled());
+  await dialog.locator("#ct-request").fill("Check placement. Contact example@mail.test");
+  assert.match(await preview.inputValue(),/Check placement/);
+  assert.doesNotMatch(await preview.inputValue(),/example@mail/);
+  assert.ok(!await approved.isChecked() && await copy.isDisabled());
+  await dialog.locator("#ct-request").fill("");
+  assert.equal(await preview.inputValue(),initial);
+  await approved.check();
   await dialog.locator("#ct-terms").fill("Café, neighborhood, sync");
   assert.ok(await copy.isDisabled() && !(await approved.isChecked()));
   await preview.fill(initial + "\npassword=fixture-only /Users/fixture/team.txt sample@example.org Café");
@@ -237,7 +244,7 @@ async function importLog(page, updates = false) {
   await page.click("#dataset-tab");
   await page.selectOption("#source-kind","genericFolder");
   const files = updates
-    ? [file(name,[...log,user(newEvidence,11)])]
+    ? [file(name,[...log,{...user(newEvidence,11),id:"revised-011"}])]
     : [file(name,log),file("private-appendix.json",[user("We decided to hide " + outside + ".",2)])];
   await page.setInputFiles("#transcripts",files);
   await page.click("#import");
@@ -466,6 +473,60 @@ async function roundTrip(page,dir,edition,url,password) {
   console.log("PASS",edition,"320px, edited/removed messages, original offsets, late write cancellation");
 }
 
+async function editedImport(page,dir,edition,url,password) {
+  await page.setViewportSize({width:1140,height:850});
+  await openInApp(page,url,path.join(dir,edition+"-latest.html"),password);
+  await checkpoint(page,anchor);
+  const revised = "We moved the Tamarind release to Thursday because the power failed.";
+  async function load(text,action) {
+    await page.click("#dataset-tab");
+    await page.selectOption("#source-kind","genericFolder");
+    await page.setInputFiles("#transcripts",[file(name,[...log,{...user(text,11),id:"revised-011"}])]);
+    await page.click("#import");
+    if (action) {
+      const dlg=page.locator("dialog.revision[open]");
+      await dlg.waitFor();
+      assert.equal(await dlg.locator("pre").last().textContent(),text);
+      assert.equal(await dlg.locator("img").count(),0);
+      if (action==="lock") {
+        await page.dispatchEvent("#lock","click");
+        await locked(page);
+        assert.equal(await page.locator("dialog.revision").count(),0);
+        return;
+      }
+      await dlg.locator('[data-choice="'+action+'"]').click();
+    }
+    await page.locator("#import:enabled").waitFor();
+    assert.equal(await page.locator("dialog.revision").count(),0);
+  }
+  await load(revised,"cancel");
+  assert.match(await page.textContent("#status"),/canceled/);
+  await load(revised,"skip");
+  assert.match(await page.textContent("#status"),/Kept 1/);
+  await load(revised,"replace");
+  assert.match(await page.textContent("#status"),/Updated 1 in place/);
+  await load(revised,null);
+  assert.match(await page.textContent("#status"),/Imported 0 interactions.*34 already/);
+  await page.click("#home-tab");
+  await page.click(".ct-changes");
+  await page.locator(".ct-answer").filter({hasText:/0 added.*1 edited.*0 removed/}).waitFor();
+  await checkQuote(page,revised,true);
+  const saved=path.join(dir,edition+"-edited.html");
+  const html=await saveFile(page,password,saved);
+  assert.ok(!html.includes(revised));
+  await page.click("#lock");
+  await openInApp(page,url,saved,password);
+  await load(newEvidence,"both");
+  assert.match(await page.textContent("#status"),/Imported 1 interaction/);
+  await page.fill("#search","power failed");
+  assert.equal(await page.locator("#results button").count(),1);
+  await page.fill("#search","Wednesday");
+  assert.equal(await page.locator("#results button").count(),1);
+  await page.setViewportSize({width:360,height:740});
+  await load("A private replacement <img src=bad>","lock");
+  assert.doesNotMatch(await page.locator("body").innerText(),/A private replacement/);
+}
+
 async function runFile(browser, fileName, dir, edition) {
   const context = await browser.newContext({acceptDownloads:true, offline:true, locale:"en-US", timezoneId:"UTC"});
   const unexpected = [];
@@ -495,6 +556,8 @@ async function runFile(browser, fileName, dir, edition) {
     await manualReview(page);
     console.log("PASS",edition,"import, suggestions, selection, dismissal, exact quote and checkpoint");
     await roundTrip(page,dir,edition,url,password);
+    await editedImport(page,dir,edition,url,password);
+    console.log("PASS",edition,"import cancel, compare, retain, replace, repeat, reopen, keep both and lock");
     assert.deepEqual(unexpected,[]);
   } catch (error) {
     console.error(edition,unexpected,await page.locator(".ct-alert, .ct-error, .ct-content, #status").allTextContents()

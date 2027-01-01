@@ -1,0 +1,88 @@
+{
+  "summary": [
+    "Open Home to see what changed since your last review, save a next step and decide which suggested conversations belong together.",
+    "Ask follow-up questions across your own chats and notes. Open a numbered citation to see the exact passage in context.",
+    "Select excerpts and a request for your next assistant. Edit, mask and approve the handoff before copying. Nothing is sent automatically.",
+    "Install local Qwen weights for classification and narrative briefs. Follow prompts, responses and accepted labels in Model Activity."
+  ],
+  "changes": [
+    {
+      "title": "Resume a project from a saved review point",
+      "reason": "Returning to a project can mean rereading weeks of history across several tools.",
+      "effect": "Home shows recent evidence and a change count. Find projects by name or next step and narrow the list to projects with updates. Accept or dismiss suggested conversations individually.",
+      "paths": [
+        "Sources/BYMYSELFApp/ContinuityHome.swift",
+        "Sources/BYMYSELFCore/Continuity.swift",
+        "Sources/BYMYSELFCore/Resources/ContinuityView.js"
+      ]
+    },
+    {
+      "title": "Check the words behind an answer",
+      "reason": "Earlier plans and later changes often appear in separate sessions.",
+      "effect": "Local retrieval follows the subject of a question and ranks dated passages. Citations highlight original text. The app checks source text and project membership before opening a passage. Search can misinterpret quoted claims, plans or responsibility. Review important conclusions in context.",
+      "paths": [
+        "Sources/BYMYSELFCore/Resources/ContinuityEngine.js",
+        "Sources/BYMYSELFCore/Resources/Continuity.js",
+        "portable/continuity.test.mjs"
+      ]
+    },
+    {
+      "title": "Choose what a new assistant sees",
+      "reason": "Pasting an entire history can disclose more than intended.",
+      "effect": "Pin excerpts from multiple answers, add an optional task and inspect a masked draft. Editing cancels approval. Copying places the approved text on the clipboard. It can remain there after lock.",
+      "paths": [
+        "Sources/BYMYSELFApp/ContinuityReview.swift",
+        "Sources/BYMYSELFCore/Resources/ContinuityView.js"
+      ]
+    },
+    {
+      "title": "Compare revised messages",
+      "reason": "Reimporting a revised note could leave two competing versions in the same conversation.",
+      "effect": "Portable and desktop imports offer a comparison for matching notes and messages with stable IDs. The user can keep the stored version, replace it, keep both or cancel. Ambiguous edits can still appear as new records.",
+      "paths": [
+        "portable/app.js",
+        "portable/core.js",
+        "portable/verify-continuity.cjs"
+      ]
+    },
+    {
+      "title": "See local model activity",
+      "reason": "A short classification result can be hard to interpret without the actual model input.",
+      "effect": "Optional Qwen classification and narrative generation use a local model. Review the fitted prompts and raw outputs, pause a run and inspect topic counts. Mac users can temporarily allow screenshots. Close sensitive views before capturing.",
+      "paths": [
+        "Sources/BYMYSELFApp/ModelActivity.swift",
+        "Sources/BYMYSELFApp/QwenSession.swift",
+        "Sources/BYMYSELFCore/OfflineModelStore.swift",
+        "Sources/BYMYSELFCore/Resources/ModelActivity.js"
+      ]
+    },
+    {
+      "title": "Use Home within one Server context",
+      "reason": "Server users need to review only the entries they are entitled to read.",
+      "effect": "The separate self-hosted Server 0.2.0 console uses already loaded entries in the selected context. Queries, temporary project choices and drafts stay in that browser tab.",
+      "paths": [
+        "server/static/app.js",
+        "server/store.py",
+        "server/verify.py"
+      ]
+    }
+  ],
+  "effects": {
+    "network": "The vault has no analytics, remote inference, model downloader or background release check. Search, classification and handoff preparation work offline. Browser extensions, clipboard synchronization and separately configured Server connections have their own permissions.",
+    "permissions": "You choose source folders, files and model weights. On Mac the optional screenshot exception lasts up to two minutes. On Linux the launcher enforces its socket filter. The browser controls its own file and clipboard permissions.",
+    "localData": "The version 1 encrypted vault keeps approved project choices, review fingerprints, next steps, classification history and optional revision identifiers. Questions, handoff drafts and raw model prompts stay in memory. The Mac model installation is stored separately from your vault. A browser may remember a read-only model handle. A saved reader does not write changes back to its file.",
+    "dependencies": "A local CPU kernel supports optional Qwen classification and narrative generation. Browser inference uses WebAssembly SIMD. Weights are separate."
+  },
+  "installation": {
+    "requirements": "Open a tested release from the platform-specific instructions. No weights are required for Home.",
+    "rollback": "Keep an encrypted backup. Close the new edition and use the untouched backup with the older app if needed."
+  },
+  "verification": [
+    "Inspect the release build record and verify the checksum of your download."
+  ],
+  "reviewQuestions": [
+    "Can a stale or excluded conversation still supply a citation?",
+    "Which fields persist after locking and after copying a handoff?",
+    "What proves that an accepted classification came from the selected local model?"
+  ]
+}

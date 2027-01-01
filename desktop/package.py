@@ -33,6 +33,8 @@ RUNTIMES = {
 REQUIRED_CHECKS = ("localInference", "networkBlocked", "encryptedExport", "inferenceOffByDefault",
                "automaticHistoriesVerified", "liveClassificationVerified", "sampleLibraryVerified",
                "libraryProjectVerified", "projectBriefVerified", "projectDiscoveryVerified", "brandingVerified",
+               "continuityHomeVerified", "conversationalSearchVerified", "continuityCitationVerified",
+               "suggestionReviewVerified", "reviewedHandoffVerified", "checkpointReopenVerified", "projectContinuityVerified",
                "directLaunchRejected", "offlineFilterVerified")
 
 

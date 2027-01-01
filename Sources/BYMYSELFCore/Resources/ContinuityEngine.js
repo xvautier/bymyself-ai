@@ -33,7 +33,10 @@ const ContinuityEngine = (() => {
     "maintenant dernierement hier premiere etape blocage prochain prochaine nouveau nouvelle donc step task listed " +
     "adopt adopted agreed agree proposal proposed confirmed approved suggest suggested choice choices direction " +
     "choisi choix decide decidee decisions derniere dernier change changement depuis projet reste " +
-    "acordamos decision decidimos proyecto cambio cambiamos entschieden entscheidung projekt geandert");
+    "acordamos decision decidimos proyecto cambio cambiamos entschieden entscheidung projekt geandert " +
+    "stand standing position encore toujours sommes-nous sommes en actuel actuelle actuels actuelles " +
+    "passe-t-il reste-t-il doit devons deja jusque notre nos dernieres jour suite passe planifie attente pris prise " +
+    "est-ce qu a-t-elle avons-nous a-t-il etait vieil ancienne initiale plus savoir fois");
   const weak = words(
     "also app assistant before build check code conversation conversations create data done error example file files " +
     "help here issue latest local need notes only please program project projects question should software source system " +
@@ -43,7 +46,7 @@ const ContinuityEngine = (() => {
     "here need might could should possible public private something some adding");
   const roots = new Map();
   for (const group of [
-    "water watering watered", "schedule scheduled scheduling schedules", "ship shipping ships shipped",
+    "day days", "water watering watered", "schedule scheduled scheduling schedules", "ship shipping ships shipped",
     "release releases released releasing", "test tests testing tested retest retested retesting check checks checking checked",
     "verify verified verification validate validation validated", "sync syncing synchronization synced",
     "fail failed fails failure failures failing", "pass passed passing passes", "block blocking blocked",
@@ -54,7 +57,16 @@ const ContinuityEngine = (() => {
     "decision decisions decide decided", "change changed changes changing", "proposal proposed suggest suggested",
     "cost costs costing price pricing", "reason why rationale", "time timing date dates",
     "monday mondays", "tuesday tuesdays", "wednesday wednesdays", "thursday thursdays",
-    "friday fridays", "saturday saturdays", "sunday sundays"
+    "friday fridays", "saturday saturdays", "sunday sundays",
+    "export exports exporting exported", "migrate migrated migrating migration migrations",
+    "sign signed signing signatures", "approve approved approval approvals", "review reviewed reviewing",
+    "fix fixed fixing fixes", "resolve resolved resolving resolution", "publish published publishing",
+    "complete completed completion completing", "finish finished finishing", "pay payment payments", "deliver delivered delivering delivery",
+    "implement implemented implementing implementation", "send sent sending",
+    "close closed closing", "audit audited audits auditing", "delay delayed delays",
+    "publier publication publications publie publiee publies publiees", "livraison livraisons livre livree livrer",
+    "verifier verifie verifiee verifies verifiees", "corriger corrige corrigee",
+    "terminer termine terminee", "bloque bloquee bloquent bloquer bloquants bloquant blocage"
   ]) {
     const [head, ...rest] = group.split(" ");
     for (const variant of rest) roots.set(variant, head);
@@ -62,6 +74,9 @@ const ContinuityEngine = (() => {
   const root = term => roots.get(term) || (/^[a-z]{4,}s$/.test(term) && !/(?:ss|is|us|ws|os|as|cs)$/.test(term) ? term.slice(0,-1) : term);
   function tokenize(value) {
     const found = [];
+    // French contractions connect a short article or pronoun to the noun.
+    // Removing it from the index leaves the source and its offsets intact.
+    value = value.replace(/\b(?:qu|l|d|j|s|c|n|m|t)'(?=[a-z])/g,"");
     for (const part of value.matchAll(/(?:\.net|[\p{L}\p{N}]+(?:[._-][\p{L}\p{N}]+)*(?:\+\+|#)?)/gu)) {
       const word = part[0];
       if (word.length > 80 || ignore.has(word)) continue;
@@ -150,27 +165,38 @@ const ContinuityEngine = (() => {
       !Array.isArray(review.fingerprints) ? review : null;
   }
 
-  const decision = /^(?:(?:we|i)(?:'ve| have)? )?(?:decided|agreed|chose|chosen|approved|adopted|selected|settled on|ruled out|rejected|went with)\b|^(?:our |my |the )?(?:final )?decision(?: is\b|:)|^(?:we|i) (?:choose|approve|adopt|reject)\b|^(?:(?:nous (?:avons |allons )?|on a |j'ai )(?:decide|choisi|approuve|adopte)|(?:hemos )?(?:decidimos|acordamos|elegimos)|wir haben .*entschieden)\b|^(?:我们决定|決定しました)/;
+  const decision = /^(?:(?:we|i)(?:'ve| have)? )?(?:originally )?(?:decided|agreed|chose|chosen|approved|adopted|selected|settled on|ruled out|rejected|went with)\b|^(?:our |my |the )?(?:final )?decision(?: is\b|:)|^(?:we|i) (?:choose|approve|adopt|reject)\b|^(?:(?:nous (?:avons )?|on a |j'ai )(?:decide|choisi|approuve|adopte)|(?:hemos )?(?:decidimos|acordamos|elegimos)|wir haben .*entschieden)\b|^(?:我们决定|決定しました)/;
   const changed = /^(?:(?:we|i)(?:'ve| have)? )?(?:switched|changed|replaced|reverted|abandoned|reversed|dropped|rescheduled|postponed|rolled back|no longer|stopped using|moved .{0,90}\b(?:to|from))\b|^(?:reversal|correction):|^(?:(?:nous avons |on a |j'ai )(?:change|remplace|deplace|abandonne|modifie|reporte)|cambiamos|reemplazamos|reportamos|wir haben .*geandert)\b|^我们改/;
   const directive = /^(?:please|hold|check|do not|don't|never|always|keep|use|stop|continue|install|ship|deploy|switch|adopt|move|implement|verify|test|ensure|release|deliver|do|avoid|require|remove|reject|add|make|replace|build|publish|let's|veuillez|utiliser|garantir)\b/;
   const proposal = /\b(?:suggest(?:ed)?|recommend(?:ed)?|propose(?:d)?|might|should|could|perhaps|maybe|consider|wonder|would|plan to|intend to|proposons|suggere|pourrait|sugiero|podria)\b/;
   const blocker = /\b(?:still needs?|still requires?|pending|outstanding|open issue|not (?:yet |been )?(?:tested|verified|ready|done|signed|released|shipped|supported)|missing|blocked|await(?:s|ing)|need to|needs?|must|todo|to-do|follow[- ]up|remaining|unresolved|waiting|depends? on|cannot|can't|failed|failure|en attente|reste a|devons|bloque|pendiente)\b/;
   const report = /\b(?:passed|implemented|completed|shipped|released|tested|verified|built|finished|fixed|installed|resolved|deployed|sent|saved|launched|confirmed|tested|published|closed|worked|done|reussi|termine|resolu|completado)\b/;
+  // Treat intentions and negations as such even when they contain the
+  // past participle of a completed action ("will be shipped", "not fixed").
+  const intended = /\b(?:plan(?:s|ned|ning)? to|going to|scheduled (?:for|to)|intend(?:s|ed)? to|will (?:be )?(?:deploy|ship|publish|complete|test|resolve|fix|send|finish|release|pass|verify|deliver)\w*|expected to|aim to|prevu(?:e)?|prevoyons|sera(?:ient)?|allons|devrait|souhaitons)\b/;
+  const negative = /\b(?:no|never|not|neither|without|[a-z]+n't|cannot|unfinished|unsuccessful|unverified|untested|incomplete|unresolved|pas|aucun\w*|jamais|sans|echec|echoue\w*|manque)\b/;
+  const explicitClear = /\b(?:unblocked|no longer blocked|no longer pending|resolved|fixed|closed|cleared|passed|completed|succeeded|finished|shipped|published|deployed|verified|delivered|approved|signed|repaired|debloque\w*|n'est plus bloque\w*|resolu\w*|corrige\w*|verifie\w*|termine\w*|reussi\w*|publie\w*|livre[es]?)\b/;
+  const negatedOutcome = /\b(?:not|never|[a-z]+n't|cannot|pas|jamais)\b.{0,45}\b(?:pass(?:ed)?|ship(?:ped)?|finish(?:ed)?|complete[ds]?|publish(?:ed)?|deploy(?:ed)?|deliver(?:ed)?|ready|verified|resolved|closed|done|fixed|tested|fini\w*|corrige\w*|resolu\w*|verifie\w*|publie\w*|livre\w*)\b/;
+  const stillOpen = /\b(?:reopened|re-opened|blocked again|unresolved|outstanding|incomplete|stuck|unverified|untested|en suspens|toujours en cours|a faire|manque|bloque[es]*|echoue[es]*|reste(?:nt)? a)\b/;
+  const clearBlock = /\b(?:no longer blocked|no longer pending|unblocked|debloque\w*|n'est plus bloque\w*)\b/;
   const causal = /\b(?:because|since|owing to|due to|so (?:that|we|i)|in order to|the reason|to avoid|as a result|parce que|car|en raison|pour eviter|porque|ya que|weil|deshalb)\b|因为/;
   const isDecision = kind => kind === "Decision" || kind === "Change";
   function kindOf(text, role, partial) {
     if (partial || /^(?:["'“‘«]|(?:e\.g\.|example|for example|hypothetical|quote|from the log|suppose|imagine)\b)/.test(text)) return "Evidence";
     if (/[?？][»"')\]]*$/.test(text)) return "Question";
     const normalized = text.replace(/^(?:(?:actually|instead|now|no),? )/, "");
+    if (clearBlock.test(text) && !proposal.test(text) && !intended.test(text) && !negative.test(text.replace(clearBlock,""))) return "Report";
     if (role === "user") {
       if (changed.test(normalized)) return "Change";
       if (decision.test(normalized)) return "Decision";
     }
     if (proposal.test(text) || /^(?:i|we)\x27ll\b/.test(text)) return "Proposal";
     if (role === "user" && directive.test(normalized)) return "Direction";
+    if (negatedOutcome.test(text)) return "Blocker";
+    if (intended.test(text)) return "Proposal";
     if (role === "assistant" && directive.test(normalized)) return "Proposal";
-    if (blocker.test(text)) return "Blocker";
-    if (report.test(text) || changed.test(normalized) || decision.test(normalized)) return "Report";
+    if (blocker.test(text) || stillOpen.test(text)) return "Blocker";
+    if (report.test(text) || explicitClear.test(text) || changed.test(normalized) || decision.test(normalized)) return "Report";
     return "Evidence";
   }
 
@@ -346,9 +372,14 @@ const ContinuityEngine = (() => {
         if (group.length > maxSources) group.pop();
       } else {
         groups.set(key, [candidate]);
-        if (groups.size > 128) {
+        if (groups.size > 192) {
           const ordered = [...groups].sort((a,b) => ranked(a[1][0],b[1][0]));
-          for (const [oldKey] of ordered.slice(64)) groups.delete(oldKey);
+          // Pending questions rank blockers above reports. Reserve room
+          // for later outcomes so older errors cannot crowd out their fixes.
+          const updates = ordered.slice(64).filter(([,group])=>positive(group[0]))
+            .sort((a,b)=>b[1][0].time-a[1][0].time).slice(0,64);
+          const retained = new Set(updates.map(([id])=>id));
+          for (const [oldKey] of ordered.slice(64)) if (!retained.has(oldKey)) groups.delete(oldKey);
         }
       }
     }
@@ -365,7 +396,103 @@ const ContinuityEngine = (() => {
   }
 
   const relevance = {Change:12, Decision:12, Direction:5, Report:7, Proposal:2, Blocker:9, Question:5, Evidence:1};
+  // A decision can mention an outcome without reporting it. Require actual
+  // outcome language and reject future, conditional and negative statements.
+  const conditional = /\b(?:if|unless|once|until|provided that|assuming|would|might|perhaps|should|could|may be|si|sauf|lorsque|pourrait|devrait|a condition)\b/;
+  const revoked = /\b(?:unassigned|no owner|no one|no longer|nobody|declined|refused|retracted|not yet|still looking|vacant|aucun|personne|refuse|plus responsable|n'est plus)\b/;
+  function positive(hit) {
+    return hit.kind === "Report" && !hit.technical && !conditional.test(hit.normalized) &&
+      !negative.test(hit.normalized.replace(clearBlock,"")) && !intended.test(hit.normalized);
+  }
+  const explicitPerson = /^(?!The |This |That |It |We |They |Our |A |An |I |He |She |Il |Elle |On |Le |La |Les )[\p{Lu}][\p{L}'’.-]{1,35}(?: [\p{Lu}][\p{L}'’.-]{1,35}){0,2} (?:will|va|doit|devra|fera|s'occupera|prendra)\b/u;
+  // Keep event verbs separate from topic stems. "Publishing is unblocked"
+  // and "the pre-shipping tests passed" give no evidence of a release.
+  const completedVerbs = new Map([
+    ["finish",/\b(?:finished|completed|done)\b/], ["complete",/\b(?:finished|completed|done)\b/],
+    ["ship",/\bshipped\b/], ["test",/\b(?:re)?tested\b/], ["pass",/\bpassed\b/],
+    ["release",/\breleased\b/], ["publish",/\bpublished\b/], ["deploy",/\bdeployed\b/],
+    ["deliver",/\bdelivered\b/], ["send",/\bsent\b/], ["implement",/\bimplemented\b/],
+    ["verify",/\bverified\b/], ["resolve",/\bresolved\b/], ["fix",/\bfixed\b/],
+    ["publier",/\bpublie[es]*\b/], ["livraison",/\blivre[es]*\b/],
+    ["verifier",/\bverifie[es]*\b/], ["corriger",/\bcorrige[es]*\b/], ["terminer",/\btermine[es]*\b/]
+  ]);
+  function completion(hit,action) {
+    const verb = completedVerbs.get(action);
+    return positive(hit) && (!verb || verb.test(hit.normalized));
+  }
+
+  function assigned(hit) {
+    // A suggestion from an assistant or an assignment question is not
+    // evidence of acceptance. "Will" alone often refers to a system action.
+    const text = hit.normalized;
+    if (hit.technical || hit.role === "assistant" || hit.kind === "Question" || hit.kind==="Direction" ||
+        negative.test(text) || revoked.test(text) || conditional.test(text) || proposal.test(text) ||
+        /^(?:["'“‘«]|example|suppose|imagine|for example)/.test(text)) return false;
+    return /\b(?:i (?:own|will|am responsible for|agreed to|volunteered)|i'll|je (?:prends en charge|m'occupe de|suis responsable|vais)|j'ai accepte)\b/.test(text) ||
+      /\b(?:assigned to|owner[: ]|responsible person[: ]|confie(?:e)? a|assigne(?:e)? a|responsable :)\s*[\p{L}]/u.test(text) ||
+      /\b(?:owns|is responsible for|is in charge of|agreed to|volunteered to|prend en charge|s'occupe de|est responsable (?:de|du|des))\b/.test(text) ||
+      explicitPerson.test(hit.quote);
+  }
+
+  // Require a shared subject. Common verbs, weekdays and status words cannot
+  // join two otherwise unrelated messages into a fabricated resolution.
+  const generic = words(
+    "also after already because before block blocked blocker can clear cleared close complete completed currently " +
+    "done fail failed failure finish fix fixed issue item later longer missing need now open pass passed pending " +
+    "problem ready remaining report reported reporting resolve resolved resolution since still task then today unblocked " +
+    "update waiting work yesterday again until awaiting latest finally successfully active action follow up " +
+    "decide decision change choose move agree plan instead replace revert switch adopt go approve use try reason report " +
+    "lundi mardi mercredi jeudi vendredi samedi dimanche monday tuesday wednesday thursday friday saturday sunday " +
+    "avant apres allons avons reste doit devons besoin manque encore toujours bloque debloque debloquee cause car " +
+    "corriger terminer reussi echec etre ete plus maintenant aujourd hui hier parce resolu resolue"
+  );
+  const statusWords = words("day date due ago month week next year time status state today tonight tomorrow");
+  function subjectKeys(hit) {
+    if (hit.keys) return hit.keys;
+    const terms = hit.terms || tokenize(hit.normalized);
+    // Hits are ephemeral extraction objects. Never annotate a vault record.
+    hit.keys = [...terms].filter(term=>term==="new" || (!generic.has(term) && !syntax.has(term) && !statusWords.has(term)));
+    return hit.keys;
+  }
+  const timeOrNumber = /^(?:\d+(?:\.\d+)?|am|pm)$/;
+  function related(left,right,projectName) {
+    const a=subjectKeys(left), b=subjectKeys(right);
+    if (!a.length || !b.length) return false;
+    const shared=a.filter(word=>b.includes(word));
+    if (!shared.length || shared.every(word=>timeOrNumber.test(word))) return false;
+    // A version or ticket number is part of the identity. A neighbouring
+    // ticket must never settle this one, even in the same conversation.
+    if ([...a,...b].some(word=>/\d/.test(word) && !shared.includes(word))) return false;
+    if (shared.length === 1) {
+      const id=shared[0];
+      return (!weak.has(id) && a.length === 1 && b.length === 1) ||
+        (/[\p{L}]/u.test(id) && /\d/.test(id));
+    }
+    return shared.length === Math.min(a.length,b.length) ||
+      (projectName && a.every(term=>shared.includes(term) || projectName.has(term)));
+  }
+  const openKind = hit => hit.kind === "Blocker" || hit.kind === "Question" || hit.kind === "Direction";
+  function reconcile(hits,withinProject=true) {
+    // Compare bounded candidate groups after ranking so file order cannot
+    // determine status. Uncertain or undated pairs stay available for review.
+    const reports = hits.filter(hit => validDate(hit.time) && hit.role !== "assistant" &&
+      positive(hit) && explicitClear.test(hit.normalized)).sort((a,b)=>b.time-a.time);
+    const paired = new Map();
+    if (!reports.length) return paired;
+    for (const hit of hits) {
+      if (!openKind(hit) || !validDate(hit.time) || hit.time>=reports[0].time ||
+          /\b(?:who|why|where|when|qui|pourquoi|quand|responsable|owner)\b/.test(hit.normalized)) continue;
+      // In All conversations, words alone cannot reconcile two projects.
+      const update=reports.find(report => report.time>hit.time &&
+        (withinProject || conversationKey(hit.record)===conversationKey(report.record)) && related(hit,report));
+      if (update) paired.set(hit,update);
+    }
+    return paired;
+  }
+
   function homeClaims(hits) {
+    const paired = reconcile(hits);
+    hits = hits.filter(hit=>!paired.has(hit));
     // Surface a change and one item of each useful kind before spending
     // additional slots on similar updates from a single long thread.
     const selected = [];
@@ -572,59 +699,79 @@ const ContinuityEngine = (() => {
     return {projects,suggestions};
   }
 
-  function sourceDate(stamp) {
+  function sourceDate(stamp,french=false) {
     const when = new Date(stamp);
-    const months = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+    const months = french ? ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"] : ["January","February","March","April","May","June","July","August","September","October","November","December"];
     // Match the native and browser citation labels in the device's time zone.
     return when.getDate() + " " + months[when.getMonth()] + " " + when.getFullYear();
   }
 
+  const questionFillers=words(
+    "elaborate detail further reason time whether actually much understand ask result alternative recommend propose " +
+    "catch ago followed came later responsible own owner assigned owns responsibility charge day date encore " +
+    "responsable occupe charge faut fallait doit reste bloque blocage depuis revue puis maintenant fait ici vraiment " +
+    "rester ete etaient avez vous elles ils celui cette cet avis peut peut-on qu'on ma notre mes nos " +
+    "happening happened went final already ahead currently exactly previously anything know hear reminder " +
+    "earliest something mind tell working said discussed topic project action items item explain going someone"
+  );
+  const actionTerms=words("ship test pass block finish complete ask verify use publish deliver deploy implement resolve fix send " +
+    "publier livraison verifier corriger terminer");
+  const frenchQuery=/\b(?:pourquoi|comment|quelle?s?|qui|quand|avons|sommes|nous|bloque|fait|faire|reste|dernier|derniere|derniers|depuis|qu'est|ou en|rapport|paiement|ensuite|avant|precedent|maintenant|projet|quoi|decide-t-on|est-ce|puis|suis|apres|et pour|suivant|livraison|encore|a-t-|s'occupe|decidons|choisi|ete|publie|actuel|actuelle|etape|quel|prochain|prochaine|verification du)\b/;
   function inquiry(question, scope, context) {
     const text = fold(question);
     const sameScope = Array.isArray(context) && context[0] === scope;
-    const anchor = sameScope && typeof context[1] === "string" && context[1].startsWith("#") ?
-      Number(context[1].slice(1)) : NaN;
-    const previous = sameScope ? context.slice(2,10).filter(t => typeof t === "string" && t.length <= 80) : [];
-    const why = /\b(?:why|reason|rationale|because|pourquoi|porque|por que|warum)\b|为什么|なぜ/.test(text);
-    const since = /\b(?:since|depuis|desde|seit)\b.*\b(?:review\w*|checkpoint|visit\w*|here|time|revue|visite|revision|vez|mal)\b/.test(text);
-    const earlier = /\b(?:before|earlier|previous|original|initial|originally|avant|ancien|precedent\w*|antes|zuvor)\b/.test(text);
+    const previousDate = sameScope && typeof context[1] === "string" && context[1].startsWith("#") ?
+      context[1].slice(1) : "?";
+    const afterDecision = previousDate.endsWith(":d");
+    const anchor = Number(afterDecision ? previousDate.slice(0,-2) : previousDate);
+    const previous = sameScope ? context.slice(2,9).filter(t => typeof t === "string" && t.length <= 81) : [];
+    const french = frenchQuery.test(text);
+    const why = /\b(?:why|reason|rationale|because|pourquoi|raison|porque|por que|warum)\b|为什么|なぜ/.test(text);
+    const since = /\b(?:since|depuis|desde|seit)\b.*\b(?:review\w*|checkpoint|visit\w*|here|time|revue|visite|revision|fois|vez|mal)\b/.test(text);
+    const earlier = /\b(?:before|earlier|previous|original|initial|originally|avant|ancien\w*|precedent\w*|antes|zuvor)\b/.test(text);
     const when = /\b(?:when|what date|which date|on what day|on which day|quand|quelle date|cuando|wann)\b/.test(text);
-    const elaborate = /\b(?:tell me more|elaborate|explain further|more about|anything else|more details|en savoir plus)\b/.test(text);
-    const current = /\b(?:current|latest|still|now|maintenant|ahora|jetzt)\b.*\b(?:choice|decision|plan|using|use|going|schedule|planning|correct|valid)\b/.test(text);
-    const decisions = current || /\b(?:decid\w+|decision\w*|agre\w+|chose|chosen|choose|approved|adopt\w*|choisi|choix|convenu|acord\w+|entschieden)\b|决定|決定/.test(text) || /\b(?:current|latest|earlier|first|previous|original|initial) plan\b/.test(text);
-    const changes = earlier || /\b(?:chang\w+|switch\w*|revers\w*|move[sd]?|earl\w+|previous\w*|instead|before|cambi\w*|geandert)\b|改变/.test(text);
-    const next = /\b(?:happen\w* next|came next|after that|since then|what followed|and then|what happened later|ensuite)\b/.test(text);
-    const owner = /\b(?:who|qui|quien|wer)\b/.test(text);
-    const pending = !next && !current && /\b(?:todo|next|pending|open|outstanding|remaining|unresolved|block\w*|still|left to|needs?|remain\w*|reste|blocage\w*|en attente|pendiente)\b/.test(text);
+    const elaborate = /\b(?:tell me more|elaborate|explain further|more about|anything else|more details|en savoir plus|plus de details)\b/.test(text);
+    const current = /\b(?:current|latest|still|now|maintenant|ahora|jetzt)\b.*\b(?:choice|decision|plan|using|use|going|schedule|planning|correct|valid)\b|\b(?:plan|choix|decision) actuel\w*\b/.test(text);
+    const decisions = current || /\b(?:decid\w+|decision\w*|agre\w+|chose|chosen|choose|approved|adopt\w*|choisi|choix|convenu|acord\w+|entschieden)\b|决定|決定/.test(text) || /\b(?:current|latest|earlier|first|previous|original|initial|ancien|precedent) plan\b/.test(text);
+    const changes = earlier || /\b(?:chang\w*|switch\w*|revers\w*|move[sd]?|earl\w+|previous\w*|instead|before|cambi\w*|geandert)\b|改变/.test(text);
+    const next = /\b(?:happen\w* next|came next|after that|since then|what followed|and then|what happened later|ensuite|apres ca|depuis lors)\b/.test(text);
+    const owner = /\b(?:who|owner|responsible|owns|qui|quien|wer|responsable)\b/.test(text) && !/\b(?:est-ce qui|ce qui|what if)\b/.test(text);
+    const pending = !next && !current && /\b(?:todo|next|pending|open|outstanding|remaining|unresolved|block\w*|still|left to|needs?|remain\w*|reste\w*|bloqu\w*|blocage\w*|en attente|a faire|prochaine? etape|pendiente)\b/.test(text);
     const questions = /\b(?:questions?|ask|asked|questionnements?|preguntas?)\b/.test(text);
     const proposal = /\b(?:suggest\w*|propos\w+|recommend\w*|alternatives?)\b/.test(text);
-    const recent = current || next || /\b(?:latest|recent\w*|last|current|now|today|update\w*|progress|status|resume|summari[sz]\w*|summary|recap|situation|le(?:ft|ave) off|where were we|catch me up|when|quand|cuando|wann|happen\w*|history|timeline)\b/.test(text);
-    const done = /\b(?:finish\w*|complete\w*|actually|pass\w*|verified|ship\w*|implemented|delivered|released)\b/.test(text);
-    const subjectText = text.replace(/我们|为什么|什么|了|决定|改变|なぜ|何を|決定しました/gu," ");
-    const exact = [...text.matchAll(/["“\x60]([^"”\x60]{2,180})["”\x60]/gu)].map(m=>m[1]);
-    const topic = tokenize(subjectText).filter(w=>!syntax.has(w) && !["elaborate","detail","further","reason","time","whether","actually","much","understand","ask","result","alternative","recommend","propose","catch","ago","followed","came","later","responsible","own","owner","assigned","owns","avons-nous","a-t-il","reste-t-il","ete"].includes(w)).slice(0,16);
-    // Preserve proper names and technical identifiers when generic supporting
-    // terms also match. "v0.8.2" must never silently match "v0.8.1".
+    const recent = current || next || /\b(?:latest|recent\w*|last|current|now|today|update\w*|progress|status|resume|summari[sz]\w*|summary|recap|situation|le(?:ft|ave) off|where were we|where do we stand|catch me up|when|quand|cuando|wann|happen\w*|history|timeline|ou en|en sommes|resume|dernier\w*|etat|avancement)\b/.test(text);
+    const done = /\b(?:finish\w*|complete\w*|actually|pass(?:ed)?|verified|ship\w*|implement(?:ed)?|deliver(?:ed)?|released|publish\w*|deploy\w*|resolve(?:d)?|fix(?:ed)?|done|sent|livre[es]*|publie[es]*|verifie[es]*|corrige[es]*|termine[es]*|resolu[es]*)\b/.test(text);
+    const subjectText = text.replace(/我们|为什么|什么|了|决定|改变|なぜ|何を|決定しました/gu," ")
+      .replace(/\b(?:qu'est-ce|est-ce|[a-z]+-t-(?:elle|il|on)|(?:avons|sommes|devons|faisons)-nous|(?:est|sont)-(?:il|elle|ils|elles)|aujourd'hui|a ce jour|ou en est|et apres ca|outstanding issue|open issue|toujours en attente|en attente)\b/g," ");
+    const exact = [...text.matchAll(/["“\x60«]([^"”\x60»]{2,180})["”\x60»]/gu)].map(m=>m[1].trim()).filter(Boolean);
+    const topic = tokenize(subjectText).filter(w=>!syntax.has(w) && !questionFillers.has(w)).slice(0,16);
     const anchors = new Set();
     for (const token of question.matchAll(/(?:\.NET|[\p{L}\p{N}]+(?:[._-][\p{L}\p{N}]+)*(?:\+\+|#)?)/gu)) {
       const label = root(fold(token[0]));
       if (topic.includes(label) && (/\d|[+#_]|\.|^\p{Lu}/u.test(token[0]))) anchors.add(label);
     }
-    const specific = topic.filter(t=>!["ship","test","pass","block","finish","complete","ask","verify","use"].includes(t));
-    const focus = done || owner || specific.length === 0 ? topic : specific;
-    // Reuse subject terms only when a follow-up elides its subject. Never pass
-    // a previous answer or a different project's context into a new retrieval.
-    const refersBack = next || earlier || why || owner || elaborate || /\b(?:it|that|those|there|then|they|these|them|about|after|quoi|cela|eso)\b/.test(text);
+    // A full name or a content phrase restricts retrieval. A grammatical
+    // action can be absent from a relevant passage ("did we ship the invoice
+    // export?" also needs to find a status reported as "still pending").
+    const specific = topic.filter(t=>!actionTerms.has(t));
+    let focus = specific.length ? specific : topic;
+    const refersBack = next || earlier || why || owner || elaborate || /\b(?:it|that|those|there|then|they|these|them|about|after|quoi|cela|ca|eso)\b/.test(text);
+    if (pending && !specific.length && topic[0]==="block" && text.includes(" ")) focus=[];
+    if (!specific.length && previous.length && /\b(?:it|that|those|them|cela|ca)\b/.test(text)) focus=[];
     const inferred = Boolean(!focus.length && previous.length && !since && refersBack && !exact.length);
-    const subjects = inferred ? previous : focus;
-    return {text, why, since, decisions, changes, pending, questions, proposal, recent, done, subjects, inferred, earlier, owner, next, anchor, exact, anchors, current, when, elaborate,
-      broad:exact.length > 0 || why || since || decisions || changes || pending || questions || proposal || recent || done};
+    const subjects = inferred ? previous.map(t=>t.replace(/^=/,"")) : focus;
+    const specified = inferred ? previous.filter(t=>t.startsWith("=")).map(t=>t.slice(1)) : focus;
+    const action = topic.find(t=>actionTerms.has(t) && !["test","verify","verifier","block"].includes(t)) ||
+      (/\breleased\b/.test(text) ? "release" : topic.find(t=>actionTerms.has(t) && t!=="block"));
+    return { text, french, why, since, decisions, changes, pending, questions, proposal, recent, done, subjects, specified, action, inferred, earlier, owner, next, anchor, afterDecision, exact, anchors, current, when, elaborate,
+      broad:exact.length > 0 || why || since || decisions || changes || pending || questions || proposal || recent || done || owner };
   }
 
   function intentScore(hit, q) {
     const kind = hit.kind;
     if (q.questions) return kind === "Question" ? 35 : 0;
     if (q.proposal) return kind === "Proposal" ? 35 : 0;
+    if (q.owner) return assigned(hit) ? 42 : kind==="Blocker" ? 24 : kind==="Question" ? 16 : 0;
     if (q.pending) return kind === "Blocker" ? 32 : kind === "Question" ? 22 : kind === "Direction" ? 14 : 0;
     if (q.done && !q.why && !q.decisions) return kind === "Report" || kind === "Blocker" ? 28 : 0;
     let score = 0;
@@ -744,8 +891,9 @@ const ContinuityEngine = (() => {
     if (filter.error) return empty(filter.error);
     const {id,scope,request} = filter;
     const q = inquiry(request,scope,options?.context);
+    const say=(en,fr)=>q.french ? fr : en;
     const retained = Array.isArray(options?.context) && options.context[0] === scope ?
-      options.context.slice(0,9).filter(t=>typeof t === "string" && t.length <= 80) : [scope];
+      options.context.slice(0,9).filter(t=>typeof t === "string" && t.length <= 81) : [scope];
     const miss = answer => empty(filter.prefix + answer,retained);
     const row = listing.get(id);
     if (id !== null && !row) return empty("That project is no longer available.");
@@ -764,35 +912,41 @@ const ContinuityEngine = (() => {
     let firstChoice = Infinity, lastEvent = -Infinity, hasOpenItem = false;
     const selected = row ? row.threads : threads.values();
     const name = row ? new Set(tokenize(fold(row.project.name))) : new Set();
-    let required = q.subjects.filter(t => !name.has(t));
-    if (q.inferred && required.length) required = q.subjects;
+    const required = q.inferred ? q.subjects : q.subjects.filter(t => !name.has(t));
+    const explicit = q.specified.filter(t => !name.has(t));
     const sequence = q.next || (q.earlier && q.inferred && validDate(q.anchor));
-    if (sequence && row && q.inferred) required = [];
     const newerChoices = row && !q.exact.length && required.length && (q.current || q.decisions) && !q.earlier && !q.since ? newPool() : null;
     const anchors = [...q.anchors].filter(t=>!name.has(t));
+    // "Invoice export" must not match an unrelated payroll export. Retain
+    // short compound subjects for follow-ups. Identifiers are checked
+    // separately because the qualifier and a search phrase may span sentences.
+    const specific = explicit.filter(t=>!statusWords.has(t) && !actionTerms.has(t));
+    const strict = !q.exact.length && !anchors.some(t=>/[\d.+#_]/.test(t)) &&
+      specific.length > 0 && specific.length <= 3 ? specific : [];
     let ordinal = 0;
     for (const thread of selected) {
       if (!row && excluded.has(thread.key) && !membership.has(thread.key)) continue;
       for (const record of thread.records) {
         if (!(++ordinal % 32)) yield;
         if (filter.source && (!record.sourceName || fold(record.sourceName) !== filter.source)) continue;
-        if (row && validDate(record.timestamp)) lastEvent = Math.max(lastEvent,record.timestamp);
         if (q.since && !state.track(record)) continue;
-        if (sequence && (!validDate(record.timestamp) ||
-            (q.next ? record.timestamp <= q.anchor : record.timestamp >= q.anchor))) continue;
         for (const hit of passages(record)) {
           if (!hit) { yield; continue; }
           if (hit.technical && !q.exact.length && (!required.length || q.inferred || q.decisions || q.why || q.changes)) continue;
           const terms = new Set(tokenize(hit.normalized));
-          if (row && isDecision(hit.kind) && validDate(hit.time)) firstChoice = Math.min(firstChoice,hit.time);
-          if (hit.kind === "Blocker" || hit.kind === "Question" || hit.kind === "Direction") hasOpenItem = true;
           if (newerChoices && isDecision(hit.kind) && validDate(hit.time)) {
             newerChoices.add({...hit, score:0, ordinal, terms});
           }
-          if (anchors.some(key => !terms.has(key))) continue;
+          if (anchors.some(key => !terms.has(key)) || strict.some(key=>!terms.has(key))) continue;
           if (q.exact.some(phrase => !hit.normalized.includes(phrase))) continue;
           const overlap = required.filter(t => terms.has(t)).length;
           if (required.length && !q.exact.length && (!overlap || (!q.inferred && overlap * 2 < required.length))) continue;
+          if (row && !hit.technical && validDate(hit.time)) {
+            if (isDecision(hit.kind)) firstChoice = Math.min(firstChoice,hit.time);
+            lastEvent = Math.max(lastEvent,hit.time);
+          }
+          if (sequence && (!validDate(hit.time) || (q.next ? hit.time<=q.anchor : hit.time>=q.anchor))) continue;
+          if (openKind(hit)) hasOpenItem = true;
           if (!required.length && !q.since && !q.recent && !q.broad && !terms.size) continue;
           if (q.questions && hit.kind !== "Question") continue;
           if (q.proposal && hit.kind !== "Proposal") continue;
@@ -805,121 +959,169 @@ const ContinuityEngine = (() => {
     }
     const result = poolOfHits.list();
     const change = q.since ? state.result() : null;
-    const delta = change ? change.added + " added · " + change.changed + " edited · " + change.removed + " removed." : "";
+    const delta = change ? say(change.added + " added · " + change.changed + " edited · " + change.removed + " removed.",
+      change.added + " ajout(s) · " + change.changed + " modification(s) · " + change.removed + " suppression(s).") : "";
     if (!result.length) {
       if (change && !change.added && !change.changed) {
         return miss(change.removed ? delta + " Removed passages are no longer available." :
           "No messages have changed since your last review.");
       }
-      if (sequence) return miss(q.next ? "I found no later dated evidence in this scope." : "I found no earlier dated evidence in this scope.");
-      if (q.inferred) return miss("I couldn’t find a matching follow-up in the selected sources. Name the subject to try again.");
+      if (sequence) return miss(q.next ? say("I found no later dated evidence in this scope.","Aucun passage daté plus récent dans ces sources.")
+        : say("I found no earlier dated evidence in this scope.","Aucun passage daté antérieur dans ces sources."));
+      if (q.inferred) return miss(say("I couldn’t find a matching follow-up in the selected sources. Name the subject to try again.",
+        "Je n’ai trouvé aucune suite dans ces sources. Précisez le sujet de la question."));
       if (q.since && !required.length) return miss(delta + " No new passages could be quoted.");
-      return miss("I couldn’t find a matching passage in the selected sources. Try another phrase or review the scope.");
+      return miss(say("I couldn’t find a matching passage in the selected sources. Try another phrase or review the scope.",
+        "Je n’ai trouvé aucun passage correspondant. Essayez une autre formulation ou vérifiez les sources sélectionnées."));
     }
 
     let top = result.slice(0,maxClaims);
-    let answer = "These passages match your question.";
+    let answer = say("These passages match your question.","Voici les passages correspondant à votre question.");
     const decisions = result.filter(item=>isDecision(item.kind));
-    if (q.earlier && !q.since) {
-      // A question about "the previous plan" after a follow-up result can
-      // still refer to the alternative preceding the most recent revision.
-      decisions.sort((a,b) => Number(Number.isFinite(b.time))-Number(Number.isFinite(a.time)) || a.time-b.time || a.ordinal-b.ordinal);
-      if (decisions.length > 2 && /\b(?:previous|precedent\w*) plan\b/.test(q.text)) {
-        decisions.unshift(decisions.splice(decisions.length-2,1)[0]);
+    const paired = (q.pending || q.recent || q.done) && !q.since ? reconcile(result,Boolean(row)) : new Map();
+    if (!q.since && (q.earlier || q.current || q.recent || (q.decisions && !q.why))) {
+      decisions.sort((a,b)=>b.time-a.time || ranked(a,b));
+      if (q.earlier) {
+        const dated=decisions.filter(item=>validDate(item.time));
+        const origin = /\b(?:initial\w*|original\w*|first|au depart)\b/.test(q.text);
+        // After a dated decision, the previous plan is the closest earlier
+        // one. After an ordinary progress update, skip the most recent plan.
+        const primary = origin ? dated.at(-1) : sequence && q.afterDecision ? dated[0] : dated[1] || dated[0];
+        if (primary) decisions.unshift(...decisions.splice(decisions.indexOf(primary),1));
       }
     }
     if (change) {
-      answer = "Since your last review · " + delta;
+      answer = say("Since your last review · ","Depuis votre dernière revue · ") + delta;
     } else if (q.next) {
       top = result.sort((a,b) => a.time-b.time || ranked(a,b)).slice(0,maxClaims);
-      answer = "Here is the later dated evidence, in order.";
+      answer = say("Here is what was recorded next, in order.","Voici la suite des échanges, dans l’ordre chronologique.");
     } else if (q.owner && !q.decisions) {
-      const attributed = result.filter(x => x.kind !== "Question" && x.kind !== "Proposal" &&
-        /\b(?:assigned to|responsible for|in charge of|will|owns?|agreed to|volunteered|en charge|responsable)\b/.test(x.normalized));
-      if (attributed.length) {
-        top = attributed.slice(0,maxClaims);
-        answer = "I found these references to responsibility. Check the exact attribution.";
-      } else answer = "The sources mention the subject, but I can’t confirm who is responsible.";
+      const attributed = result.filter(assigned);
+      const denials = result.filter(x=>x.role!=="assistant" && !["Proposal","Question"].includes(x.kind) &&
+        (negative.test(x.normalized) || revoked.test(x.normalized)) &&
+        /\b(?:own\w*|assigned|responsible|responsable|volunteer\w*|in charge|unassigned|will|charge|s'occupe)\b/.test(x.normalized));
+      if (attributed.length || denials.length) {
+        top = [...attributed,...denials].sort((a,b)=>b.time-a.time || ranked(a,b)).slice(0,maxClaims);
+      }
+      if (!attributed.length || denials.length || attributed.length>1) {
+        answer = say("I can’t confirm who is responsible. Check the original messages before assigning this.",
+          "Je ne peux pas confirmer qui en est responsable. Vérifiez les messages d’origine avant d’attribuer la tâche.");
+      } else {
+        answer = say("This passage mentions an assignment. Check the person and the exact commitment.",
+          "Ce passage mentionne une responsabilité. Vérifiez la personne et son engagement exact.");
+      }
     } else if (q.pending) {
-      const outstanding = result.filter(x=>["Blocker","Question","Direction"].includes(x.kind));
+      const outstanding = result.filter(x=>openKind(x) && !paired.has(x) &&
+        (!q.action || q.action==="block" || x.terms.has(q.action)));
       if (outstanding.length) {
         top = outstanding.slice(0,maxClaims);
-        answer = "These items may still need follow-up. Check for later resolutions.";
-      } else answer = "I found related passages but no explicit open item.";
+        answer = say("These items may still need follow-up. Open a citation to check the conversation.",
+          "Ces points semblent encore ouverts. Vérifiez le contexte dans les passages cités.");
+      } else if (paired.size) {
+        // Show the evidence on both sides of the status change. A missing
+        // current blocker does not prove there are no problems left.
+        const [earlier,later] = paired.entries().next().value;
+        top = [later,earlier];
+        answer = say("A later update addresses this earlier issue. Check both passages before treating it as resolved.",
+          "Une mise à jour plus récente traite de ce point. Vérifiez les deux passages avant de le considérer comme résolu.");
+      } else {
+        answer = say("I found related passages but no explicit open item.",
+          "J’ai trouvé des passages liés à ce sujet, sans point en suspens explicite.");
+      }
     } else if (q.questions) {
-      answer = "These questions were asked. Their current status is unconfirmed.";
+      answer = say("These questions were asked. Their current status is unconfirmed.",
+        "Ces questions ont été posées. Je ne peux pas confirmer si elles ont reçu une réponse.");
     } else if (q.proposal) {
-      answer = "These are suggestions. Check the sources before treating them as decisions.";
+      answer = say("These are suggestions. Check the sources before treating them as decisions.",
+        "Voici les suggestions. Vérifiez les sources avant de les considérer comme des décisions.");
     } else if (q.decisions || q.changes || q.why) {
       if (decisions.length) {
         // Keep successive positions visible. A later date is evidence of order,
         // not proof that an earlier decision has been formally superseded.
         const reasons = result.filter(x=>causal.test(x.normalized) && x.kind !== "Question");
         top = [...new Set([...(q.why ? reasons : []), ...decisions])].slice(0,maxClaims);
-        const dated = validDate(top[0].time) ? " on " + sourceDate(top[0].time) : "";
+        const dated = validDate(top[0].time) ? say(" on "," le ") + sourceDate(top[0].time,q.french) : "";
         if (q.why) {
-          answer = reasons.length ? "The message" + (dated ? " recorded" + dated : "") + " gives this reason."
-            : "I found decisions but no explicit reason.";
+          answer = reasons.length
+            ? say("The message" + (dated ? " recorded" + dated : "") + " gives this reason.",
+                "Le message" + (dated ? " enregistré" + dated : "") + " explique ce choix.")
+            : say("I found decisions but no explicit reason.","Ces décisions ne précisent pas le motif.");
         } else if (q.earlier && sequence) {
-          answer = "This earlier decision was recorded" + (dated || " in the selected conversations") + ".";
+          answer = say("This earlier decision was recorded" + dated + ".","Cette décision antérieure a été enregistrée" + dated + ".");
         } else if (decisions.length > 1) {
-          answer = "Compare the decisions below. The first was recorded" + (dated || " without a date") + ".";
+          answer = say("Compare these decisions. The first was recorded" + (dated || " without a date") + ".",
+            "Comparez ces décisions. La première a été enregistrée" + (dated || " sans date") + ".");
         } else {
-          answer = (top[0].kind === "Change" ? "You recorded a change of plan" : "You recorded a decision") + dated + ".";
+          answer = (top[0].kind === "Change" ? say("You recorded a change of plan","Vous avez changé de plan") :
+            say("You recorded a decision","Vous avez pris une décision")) + dated + ".";
         }
       } else {
-        answer = q.why && causal.test(top[0].normalized) ? "I found a stated reason, without a confirmed user decision."
-          : "I found related passages, but no explicit user decision.";
+        answer = q.why && causal.test(top[0].normalized)
+          ? say("I found a stated reason, without a confirmed user decision.",
+              "Un motif est indiqué, sans confirmation de votre décision.")
+          : say("I found related passages, but no explicit user decision.",
+              "Ces passages ne confirment aucune décision explicite de votre part.");
       }
     } else if (q.done) {
-      answer = result.some(x=>x.kind === "Report" || x.kind === "Blocker")
-        ? "These passages report outcomes or constraints. A plan alone does not confirm completion."
-        : "I found related passages but no confirmation of completion.";
+      // A passing test does not establish a release. Require a report of
+      // the specific action when one is named, never an instruction or plan.
+      const reports = result.filter(item=>completion(item,q.action));
+      const blocked = result.filter(item=>item.kind==="Blocker" && !paired.has(item) &&
+        (!q.action || item.terms.has(q.action) || (q.action==="pass" && item.terms.has("fail"))));
+      if (reports.length) {
+        const outcomes = [...reports,...blocked].sort((a,b)=>b.time-a.time || ranked(a,b));
+        top = outcomes.slice(0,maxClaims);
+        answer = top[0].kind==="Blocker"
+          ? say("The latest matching update describes a problem. Check it against the earlier report.",
+            "La mise à jour la plus récente signale un problème. Comparez-la au compte rendu précédent.")
+          : say("These passages report an outcome. Check the source, date and scope before relying on it.",
+            "Ces passages signalent un résultat. Vérifiez la source, la date et la portée de cette information.");
+      } else {
+        answer = say("I found related passages but no confirmation of completion.",
+          "Je n’ai trouvé aucune confirmation de réalisation dans ces passages.");
+      }
     } else if (q.recent) {
-      answer = top.some(item => Number.isFinite(item.time)) ? "Here is recent matching evidence." :
-        "The matching passages are undated. I can’t establish which came last.";
+      top = result.filter(item=>!paired.has(item)).slice(0,maxClaims);
+      answer = say("Here are the latest matching updates.",
+        "Voici les dernières mises à jour correspondantes.");
     }
 
     if (newerChoices && decisions.length && validDate(top[0].time) && isDecision(top[0].kind)) {
       const first = decisions[0];
-      const keywords = [...first.terms].filter(t => !syntax.has(t) && !weak.has(t));
-      const related = newerChoices.list().find(item => {
-        if (item.time <= first.time || item.quote === first.quote) return false;
-        const hits = keywords.filter(t => item.terms.has(t)).length;
-        return hits >= 2 || (hits && item.kind === "Change" && conversationKey(item.record) === conversationKey(first.record));
-      });
-      if (related && !top.some(item => item.quote === related.quote)) {
-        top = [related,...top].slice(0,maxClaims);
-        answer = "A later choice may affect this plan. Compare the dated passages.";
+      const later = newerChoices.list().find(item => item.time>first.time && item.quote!==first.quote && related(first,item,name));
+      if (later && !top.some(item => item.quote === later.quote)) {
+        top = [later,...top].slice(0,maxClaims);
+        answer = say("A later choice may affect this plan. Compare the dated passages.",
+          "Une décision ultérieure peut modifier ce plan. Comparez les passages datés.");
       }
     }
     if (q.elaborate && q.inferred) {
       const others = result.filter(item=>!validDate(q.anchor) || item.time !== q.anchor);
       if (others.length) {
         top = others.slice(0,maxClaims);
-        answer = "Here is more evidence on the same subject.";
-      } else answer = "I found the same matching source, without further evidence.";
+        answer = say("Here is more evidence on the same subject.","Voici d’autres passages sur ce sujet.");
+      } else answer = say("I found the same matching source, without further evidence.","Je n’ai pas trouvé d’autre passage sur ce sujet.");
     }
     if (q.when && !q.since && validDate(top[0].time)) {
-      const date = "The first passage below was recorded on " + sourceDate(top[0].time) + ".";
+      const date = say("The first passage below was recorded on ","Le premier passage a été enregistré le ") + sourceDate(top[0].time,q.french) + ".";
       answer = (q.done || (q.decisions && !decisions.length)) ? date + " " + answer : date;
     }
     if ((q.recent || q.earlier || q.when) && !q.since && top.every(item => !validDate(item.time))) {
-      answer = "The matching passages are undated. I can’t establish which came last.";
+      answer = say("The matching passages are undated. I can’t establish which came last.",
+        "Les passages ne sont pas datés. Je ne peux pas établir leur ordre.");
     }
 
-    const subjects = q.subjects.length ? q.subjects : [...top[0].terms].filter(t =>
-      !weak.has(t) && !syntax.has(t) && !["because","instead","since","before","after","would","should","could"].includes(t));
-    const anchor = validDate(top[0].time) ? "#" + String(top[0].time) : "#?";
+    const subjects = explicit.length ? explicit.map(t=>"="+t) : required.length ? required : subjectKeys(top[0]);
+    const anchor = validDate(top[0].time) ? "#" + String(top[0].time) + (isDecision(top[0].kind)?":d":"") : "#?";
     // Only offer questions appropriate to the current evidence. The next
     // turn goes through the same retrieval and scope checks as typed input.
     const followUps = [];
     if (validDate(top[0].time) && firstChoice < top[0].time && !q.earlier)
-      followUps.push("What was the previous plan?");
+      followUps.push(say("What was the previous plan?","Quel était le plan précédent ?"));
     if (validDate(top[0].time) && lastEvent > top[0].time && !q.next)
-      followUps.push("What happened next?");
-    if (row && hasOpenItem && !q.pending) followUps.push("What is still open?");
-    if (!q.elaborate && subjects.length && result.length>1) followUps.push("Tell me more about that");
+      followUps.push(say("What happened next?","Et ensuite ?"));
+    if (row && hasOpenItem && !q.pending) followUps.push(say("What is still open?","Que reste-t-il à faire ?"));
+    if (!q.elaborate && subjects.length && result.length>1) followUps.push(say("Tell me more about that","En savoir plus"));
     return {answer:filter.prefix + answer, claims:claims(top), context:[scope,anchor,...subjects.slice(0,7)],
       followUps:followUps.slice(0,2)};
   }

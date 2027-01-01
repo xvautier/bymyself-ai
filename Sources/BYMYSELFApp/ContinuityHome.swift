@@ -4,6 +4,31 @@ import SwiftUI
 typealias ContinuityCompletion = @MainActor (UUID?, String?) -> Void
 typealias ContinuityWriter = @MainActor (ContinuityEdit, Int, @escaping ContinuityCompletion) -> Void
 
+private extension Continuity.Project {
+    var updateCount: Int { reviewedAt == nil ? 0 : added + changed + removed }
+
+    var updateLabel: String {
+        guard updateCount > 0 else { return "" }
+        let kind = updateCount == added ? "new" : updateCount == changed ? "edited" :
+            updateCount == removed ? "removed" : "updates"
+        return "\(updateCount.formatted()) \(kind)"
+    }
+}
+
+private enum ProjectFilter: String {
+    case all = "All projects"
+    case updated = "Changed"
+    case planned = "Next step"
+
+    func includes(_ project: Continuity.Project) -> Bool {
+        switch self {
+        case .all: true
+        case .updated: project.updateCount > 0
+        case .planned: !project.nextStep.isEmpty
+        }
+    }
+}
+
 enum ContinuityEdit: Sendable {
     case accept(Continuity.Suggestion, Set<String>, String)
     case dismiss(Continuity.Suggestion)
@@ -121,7 +146,8 @@ final class ContinuitySession: ObservableObject {
             }
             guard !Task.isCancelled, expected == revision else { return }
             if !choseScope || (projectID != nil && !result.projects.contains(where: { $0.id == projectID })) {
-                projectID = result.projects.first(where: { $0.messageCount > 0 })?.id ?? result.projects.first?.id
+                let preferred = result.projects.first { $0.updateCount > 0 && $0.messageCount > 0 }
+                projectID = preferred?.id ?? result.projects.first(where: { $0.messageCount > 0 })?.id ?? result.projects.first?.id
             }
             home = result
         } catch {
@@ -187,6 +213,7 @@ struct ContinuityHome: View {
     @State private var reviewing: ContinuityReview?
     @State private var stale = false
     @State private var projectFilter = ""
+    @State private var projectMode = ProjectFilter.all
     @State private var saveError: String?
     @FocusState private var focusQuestion: Bool
 
@@ -241,6 +268,7 @@ struct ContinuityHome: View {
             if !contents.records.isEmpty { await session.load(contents) }
         }
         .onChange(of: session.revision) { _, _ in
+            resetFilters()
             reviewing = nil
             saveError = nil
             stale = false
@@ -294,9 +322,9 @@ struct ContinuityHome: View {
         VStack(spacing: 14) {
             Image(systemName: "tray.and.arrow.down").font(.system(size: 27)).foregroundStyle(WorkbenchTheme.blue)
             Text("Start with a conversation").font(WorkbenchTheme.mono(21, bold: true))
-            Text("Choose the histories and notes you want to import. Home will suggest projects and let you ask questions with exact sources.")
+            Text("Choose a few chats or notes. Ask a question and check the exact source. Review suggested projects and save a next step for when you return.")
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: 410)
+                .frame(maxWidth: 430)
                 .foregroundStyle(WorkbenchTheme.muted)
             HStack(spacing: 10) {
                 if let reviewSources {
@@ -304,7 +332,7 @@ struct ContinuityHome: View {
                         .buttonStyle(WorkbenchButtonStyle(prominent: true))
                 }
                 if let importFolder { Button("Full Import…", action: importFolder) }
-                if refresh != nil { Button("Open connected sources", action: openRecords) }
+                if let refresh { Button("Refresh sources", action: refresh) }
             }
             .buttonStyle(WorkbenchButtonStyle())
             .disabled(busy)
@@ -314,71 +342,137 @@ struct ContinuityHome: View {
         .workbenchPanel()
     }
 
+    private func resetFilters() {
+        projectFilter = ""
+        projectMode = .all
+    }
+
     private func sidebar(_ home: Continuity.Home) -> some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                sidebarHeading("Projects", count: home.projects.count)
+        let query = projectFilter.trimmingCharacters(in: .whitespacesAndNewlines)
+        let projects = home.projects.filter { project in
+            projectMode.includes(project) && (query.isEmpty ||
+                project.name.localizedCaseInsensitiveContains(query) ||
+                project.nextStep.localizedCaseInsensitiveContains(query))
+        }
+        return ScrollViewReader { reader in
+            VStack(alignment: .leading, spacing: 0) {
                 scopeButton("All conversations", subtitle: "\(contents.records.count.formatted()) messages",
                             symbol: "tray.full", id: nil)
-                if home.projects.count > 6 {
-                    TextField("Find a project", text: $projectFilter)
-                        .textFieldStyle(.roundedBorder)
-                        .padding(10)
+                if !home.projects.isEmpty {
+                    sidebarHeading("Projects", count: projects.count)
+                    projectControls(home, reader: reader)
                 }
-                ForEach(home.projects.filter { home.projects.count <= 6 || projectFilter.isEmpty ||
-                    $0.name.localizedCaseInsensitiveContains(projectFilter) }) { project in
-                    let count = project.added + project.changed + project.removed
-                    let kind = count == project.added ? "new" : count == project.changed ? "edited" :
-                        count == project.removed ? "removed" : "updates"
-                    let change = project.reviewedAt != nil && count > 0 ? " · \(count.formatted()) \(kind)" : ""
-                    let chats = project.conversationCount
-                    scopeButton(project.name, subtitle: "\(chats) \(chats == 1 ? "conversation" : "conversations")\(change)",
-                                symbol: "folder", id: project.id)
-                }
-                if !sample {
-                    Button("Manage projects", systemImage: "folder.badge.gearshape", action: openProjects)
-                        .buttonStyle(.plain).foregroundStyle(WorkbenchTheme.blue)
-                        .font(WorkbenchTheme.mono(12, bold: true))
-                        .padding(13)
-                }
-                if !home.suggestions.isEmpty || Continuity.hasDismissed(in: contents) {
-                    Divider()
-                    sidebarHeading("Suggestions", count: home.suggestions.count)
-                    ForEach(home.suggestions) { suggestion in
-                        Button {
-                            reviewing = .suggestion(suggestion)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(verbatim: suggestion.name).font(.body.weight(.semibold)).lineLimit(2)
-                                Text(verbatim: suggestion.reason).font(.caption).lineLimit(2)
-                                    .foregroundStyle(WorkbenchTheme.muted)
-                                Label("Review \(suggestion.conversations.count.formatted())", systemImage: "arrow.right")
-                                    .font(WorkbenchTheme.mono(12, bold: true))
-                                    .foregroundStyle(WorkbenchTheme.blue)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        if projects.isEmpty && !home.projects.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("No projects match.").font(.callout)
+                                Button("Reset filters", action: resetFilters)
+                                    .buttonStyle(.plain).foregroundStyle(WorkbenchTheme.blue)
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 13).padding(.vertical, 10)
-                            .contentShape(Rectangle())
+                            .padding(12)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("continuity-suggestion")
-                        Divider()
-                    }
-                    if Continuity.hasDismissed(in: contents) {
-                        Button("Restore dismissed") {
-                            save(.restore, session.revision) { _, problem in saveError = problem }
+                        ForEach(projects) { project in
+                            projectRow(project).id(project.id)
                         }
-                        .buttonStyle(.plain)
-                        .font(WorkbenchTheme.mono(11, bold: true))
-                        .foregroundStyle(WorkbenchTheme.blue)
-                        .disabled(busy)
-                        .padding(13)
+                        projectActions(home)
                     }
+                }
+                .onChange(of: session.projectID, initial: true) { _, id in
+                    if let id { reader.scrollTo(id, anchor: .top) }
                 }
             }
         }
         .frame(maxHeight: .infinity)
         .workbenchPanel()
+    }
+
+    @ViewBuilder
+    private func projectControls(_ home: Continuity.Home, reader: ScrollViewProxy) -> some View {
+        let changed = home.projects.filter { $0.updateCount > 0 }.count
+        let planned = home.projects.filter { !$0.nextStep.isEmpty }.count
+        if home.projects.count > 6 {
+            HStack(spacing: 4) {
+                TextField("Project or next step", text: $projectFilter)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    .accessibilityLabel("Find a project or next step")
+                if !projectFilter.isEmpty {
+                    Button("Clear search", systemImage: "xmark.circle.fill") { projectFilter = "" }
+                        .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(WorkbenchTheme.muted)
+                }
+            }.padding(.horizontal, 10).padding(.bottom, 6)
+        }
+        if home.projects.count > 1 && (changed > 0 || planned > 0) {
+            Picker("Show projects", selection: $projectMode) {
+                Text("All projects (\(home.projects.count))").tag(ProjectFilter.all)
+                if changed > 0 { Text("Changed (\(changed))").tag(ProjectFilter.updated) }
+                if planned > 0 { Text("Next step (\(planned))").tag(ProjectFilter.planned) }
+            }
+            .labelsHidden()
+            .accessibilityIdentifier("continuity-project-filter")
+            .help("Find changes since your last review or projects with saved next steps.")
+            .padding(.horizontal, 10).padding(.bottom, 6)
+        }
+        if home.projects.count > 6 && (!home.suggestions.isEmpty || Continuity.hasDismissed(in: contents)) {
+            Button("Suggestions", systemImage: "arrow.down") { reader.scrollTo("suggestions", anchor: .top) }
+                .font(.callout.weight(.medium)).buttonStyle(.plain)
+                .foregroundStyle(WorkbenchTheme.blue).padding(.horizontal, 12).padding(.bottom, 8)
+        }
+        Divider()
+    }
+
+    private func projectRow(_ project: Continuity.Project) -> some View {
+        let chats = project.conversationCount
+        let count = "\(chats) \(chats == 1 ? "conversation" : "conversations")"
+        let detail = project.updateCount > 0 ? " · " + project.updateLabel : ""
+        return scopeButton(project.name, subtitle: count + detail,
+                           symbol: project.updateCount > 0 ? "folder.badge.plus" : "folder",
+                           id: project.id, step: project.nextStep)
+    }
+
+    @ViewBuilder
+    private func projectActions(_ home: Continuity.Home) -> some View {
+        if !sample {
+            Button("Manage projects", systemImage: "folder.badge.gearshape", action: openProjects)
+                .buttonStyle(.plain).foregroundStyle(WorkbenchTheme.blue)
+                .font(WorkbenchTheme.mono(12, bold: true))
+                .padding(13)
+        }
+        if !home.suggestions.isEmpty || Continuity.hasDismissed(in: contents) {
+            Divider()
+            sidebarHeading("Suggestions", count: home.suggestions.count).id("suggestions")
+            ForEach(home.suggestions) { suggestion in
+                Button {
+                    reviewing = .suggestion(suggestion)
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(verbatim: suggestion.name).font(.body.weight(.semibold)).lineLimit(2)
+                        Text(verbatim: suggestion.reason).font(.caption).lineLimit(2)
+                            .foregroundStyle(WorkbenchTheme.muted)
+                        Label("Review \(suggestion.conversations.count.formatted())", systemImage: "arrow.right")
+                            .font(WorkbenchTheme.mono(12, bold: true))
+                            .foregroundStyle(WorkbenchTheme.blue)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 13).padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("continuity-suggestion")
+                Divider()
+            }
+            if Continuity.hasDismissed(in: contents) {
+                Button("Restore dismissed") {
+                    save(.restore, session.revision) { _, problem in saveError = problem }
+                }
+                .buttonStyle(.plain)
+                .font(WorkbenchTheme.mono(11, bold: true))
+                .foregroundStyle(WorkbenchTheme.blue)
+                .disabled(busy)
+                .padding(13)
+            }
+        }
     }
 
     private func sidebarHeading(_ text: String, count: Int) -> some View {
@@ -392,7 +486,7 @@ struct ContinuityHome: View {
         .padding(.horizontal, 13).padding(.top, 12).padding(.bottom, 7)
     }
 
-    private func scopeButton(_ title: String, subtitle: String, symbol: String, id: UUID?) -> some View {
+    private func scopeButton(_ title: String, subtitle: String, symbol: String, id: UUID?, step: String = "") -> some View {
         let selected = session.projectID == id
         return Button {
             session.select(id)
@@ -403,6 +497,11 @@ struct ContinuityHome: View {
                     Text(verbatim: title).font(.body.weight(.semibold)).lineLimit(2)
                     Text(verbatim: subtitle).font(.caption)
                         .foregroundStyle(selected ? WorkbenchTheme.panel : WorkbenchTheme.muted)
+                    if !step.isEmpty {
+                        Text(verbatim: "Next · " + step)
+                            .font(.caption).lineLimit(1)
+                            .foregroundStyle(selected ? WorkbenchTheme.panel : WorkbenchTheme.muted)
+                    }
                 }
             }
             .padding(.horizontal, 13).padding(.vertical, 10)
@@ -491,7 +590,7 @@ struct ContinuityHome: View {
                     if let project = session.project {
                         Button("Save place…", systemImage: "bookmark") { reviewing = .checkpoint(project) }
                             .help("Save the next step and compare future messages against today")
-                            .disabled(project.messageCount == 0)
+                            .disabled(project.messageCount == 0 && project.updateCount == 0)
                     }
                     Spacer()
                     let action = session.staged.isEmpty ? "Review handoff…" : "Review handoff (\(session.staged.count))…"
@@ -568,7 +667,12 @@ struct ContinuityHome: View {
                 if total == 0 {
                     Text("No message changes since your checkpoint.").font(.callout)
                 } else {
-                    Text("\(project.added.formatted()) new · \(project.changed.formatted()) edited · \(project.removed.formatted()) removed")
+                    let counts = [
+                        project.added > 0 ? "\(project.added.formatted()) new" : nil,
+                        project.changed > 0 ? "\(project.changed.formatted()) edited" : nil,
+                        project.removed > 0 ? "\(project.removed.formatted()) removed" : nil
+                    ].compactMap { $0 }.joined(separator: " · ")
+                    Text(verbatim: counts)
                         .font(.callout)
                 }
                 if !project.nextStep.isEmpty {

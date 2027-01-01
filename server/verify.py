@@ -177,7 +177,7 @@ main().catch(error=>{console.error(error.message);process.exitCode=1});
 """
 
 
-def verify(archive, folder, ui=False):
+def verify(archive, folder, ui=False, previous=None):
     data = folder / "data"
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -201,8 +201,8 @@ def verify(archive, folder, ui=False):
         finally:
             connection.close()
 
-    def start():
-        process = subprocess.Popen([sys.executable, str(archive), "--data-dir", str(data), "--port", str(port)],
+    def start(package=archive):
+        process = subprocess.Popen([sys.executable, str(package), "--data-dir", str(data), "--port", str(port)],
                                    stdout=subprocess.DEVNULL)
         try:
             for _ in range(120):
@@ -228,8 +228,31 @@ def verify(archive, folder, ui=False):
             process.wait()
 
     version = subprocess.check_output([sys.executable, str(archive), "--version"], text=True).strip()
+    if previous:
+        previous_hash = hashlib.sha256(previous.read_bytes()).hexdigest()
+        if previous_hash != "22e4e784f0a42d005758e22e65bf589bebee0616230a053d663a319a5d52c7d9":
+            raise RuntimeError("Upgrade fixture requires the exact public Server 0.1.0 package.")
+        process = start(previous)
+        try:
+            original_owner = (data / "owner-token").read_text().strip()
+            project = request("POST", "/api/contexts", {"name": "Old notes", "level": "personal"},
+                              original_owner, 201)["context"]
+            old_route = "/api/contexts/" + project["id"]
+            request("POST", old_route + "/entries", {"text": "We chose to retain the archived plan."}, original_owner, 201)
+            old_reader = request("POST", "/api/users", {"name": "Original reader"}, original_owner, 201)
+            request("POST", old_route + "/grants", {"user_id": old_reader["user"]["id"], "role": "reader"},
+                    original_owner)
+        finally:
+            stop(process)
     process = start()
     try:
+        if previous:
+            request("GET", old_route, expected=404)
+            for token, author in [(old_reader["token"], 0), (original_owner, 1)]:
+                record = request("GET", old_route, token=token)["entries"][0]
+                if record["text"] != "We chose to retain the archived plan." or record["authored"] != author:
+                    raise RuntimeError("Record or authorship changed during the Server upgrade.")
+            request("POST", old_route + "/entries", {"text": "Still read-only"}, old_reader["token"], 403)
         for route in ("/", "/styles.css", "/app.js", "/icon.png", "/continuity.js", "/continuity.css"):
             if not request("GET", route):
                 raise RuntimeError("Missing packaged console resource " + route)
@@ -282,7 +305,7 @@ def verify(archive, folder, ui=False):
         stop(process)
     return {"version": version, "artifactSHA256": hashlib.sha256(archive.read_bytes()).hexdigest(),
             "system": platform.system(), "architecture": platform.machine(), "python": platform.python_version(),
-            "verified": ["console assets", "continuity resources", *(["isolated context home UI"] if ui else []),
+            "verified": [*(["0.1.0 upgrade, reader grants and author isolation"] if previous else []), "console assets", "continuity resources", *(["isolated context home UI"] if ui else []),
                          "blank offline classifier", "private context", "named reader", "source registration",
                          "JSONL ingestion and retry", "export provenance", "read-only permissions",
                          "explicit publication", "withdrawal", "restart persistence"]}
@@ -291,7 +314,8 @@ def verify(archive, folder, ui=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
+    parser.add_argument("--previous", type=Path, help="Exercise a synthetic upgrade from the verified Server 0.1.0 archive")
     parser.add_argument("--ui", action="store_true", help="Also run the isolated Playwright UI check with Node.js")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="bymyself-server-verify-") as directory:
-        print(json.dumps(verify(args.archive.resolve(), Path(directory), args.ui), indent=2))
+        print(json.dumps(verify(args.archive.resolve(), Path(directory), args.ui, args.previous), indent=2))

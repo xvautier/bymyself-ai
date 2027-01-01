@@ -29,6 +29,8 @@ function ContinuityView(host, actions) {
   const claimID = claim => JSON.stringify(claim.sources.map(c=>[c.recordID,c.start,c.end]));
   const buttonLabel = () => "Review AI handoff" + (pinned.size ? " ("+pinned.size+")" : "");
   const allLabel=actions.server?"Loaded entries":"All conversations";
+  const updated=p=>p.reviewedAt!=null && p.added+p.changed+p.removed>0;
+  const hasStep=p=>Boolean(p.nextStep?.trim());
   const project = () => overview?.projects.find(p=>p.id===selected);
   const displayed = () => turns.at(-1)?.answer.claims ?? project()?.claims ?? [];
   const valid = data => data && actions.get() === data && data === snapshot;
@@ -190,12 +192,19 @@ function ContinuityView(host, actions) {
     name.readOnly=Boolean(idea.projectID); name.autocomplete="off"; name.spellcheck=false;
     const title=el("label","","Project name");
     title.htmlFor=name.id;
-    body.append(title,name,hint(reason(idea)),hint("Select the conversations to include. You can change these choices later."));
+    body.append(title,name,hint(reason(idea)),hint(temporary()?
+      "Only the conversations you select will be included for this session.":
+      "Select the conversations to include. You can change these choices later in Projects."));
     const candidates = el("div","ct-options");
     const checks = new Map();
     const decision=btn(idea.projectID?"Add selected":"Create project",()=>commit(),"primary ct-accept");
     decision.disabled=true;
-    const update=()=>{ decision.disabled=![...checks.values()].some(c=>c.checked) || !name.value.trim(); };
+    const update=()=>{
+      const picked=[...checks.values()].filter(c=>c.checked).length;
+      decision.disabled=!picked || !name.value.trim();
+      all.textContent=picked===checks.size ? "Deselect all" : "Select all";
+      selectedCount.textContent=picked+" of "+checks.size+" selected";
+    };
     name.addEventListener("input",update);
     const threads=ProjectMembership.indexedConversations(data.records);
     for (const c of idea.conversations) {
@@ -229,13 +238,17 @@ function ContinuityView(host, actions) {
       });
       row.append(details); candidates.append(row);
     }
+    const selectedCount=hint("");
+    selectedCount.setAttribute("role","status");
     const all=btn("Select all",()=>{
       const every=[...checks.values()].every(c=>c.checked);
       for (const c of checks.values()) c.checked=!every;
-      all.textContent=every ? "Select all" : "Deselect all";
       update();
     });
-    body.append(candidates,line(decision,all));
+    const summary=line(selectedCount,all,decision);
+    summary.classList.add("ct-decide");
+    body.append(candidates,summary);
+    update();
     const commit=guarded(dialog,body,async()=>{
       const keys=[...checks].filter(([,box])=>box.checked).map(([key])=>key);
       const result=Continuity.accept(data,idea,keys,name.value);
@@ -260,7 +273,40 @@ function ContinuityView(host, actions) {
     const claims = [...new Map([...pinned, ...displayed().map(c=>[claimID(c),c])]).values()];
     const {dialog,body}=modal("Review AI handoff","ct-handoff");
     const choices=el("div","ct-options"), numbers=new Map();
-    body.append(hint("Choose what to include. Nothing goes to an assistant. Source links stay on this device."),choices);
+    const evidencePane=el("div","ct-collection");
+    const draftPane=el("div","ct-drafting");
+    const jump=btn("Go to draft",()=>{
+      const destination=requestBox.hidden ? text : request;
+      destination.focus({preventScroll:true});
+      draftPane.scrollIntoView({block:"start"});
+    },"ct-go-draft");
+    const back=btn("Review selection",()=>{
+      choices.querySelector("input")?.focus({preventScroll:true});
+      evidencePane.scrollIntoView({block:"start"});
+    },"ct-go-selection");
+    evidencePane.append(hint("Choose the evidence for a new chat. Nothing is sent. Source links stay here."),jump,choices);
+    body.append(evidencePane,draftPane);
+    const requestBox=el("div","ct-task");
+    const request=el("textarea");
+    request.id="ct-request";
+    request.rows=2; request.maxLength=1200;
+    request.autocomplete="off"; request.spellcheck=false;
+    request.setAttribute("autocorrect","off");
+    request.placeholder="What should the next assistant help with?";
+    const requestTitle=el("label","","Request for the next chat (optional)");
+    requestTitle.htmlFor=request.id;
+    const examples=line();
+    for (const [name,value] of [
+      ["Plan next steps","Propose the next three steps and flag anything I need to confirm first."],
+      ["Check a decision","Compare the decisions in the excerpts. Explain what changed and where the evidence is incomplete."],
+      ["Find risks","Identify the main risks and suggest a check for each one."]
+    ]) examples.append(btn(name,()=>{
+      request.value=value;
+      rebuild();
+      request.focus();
+    },"ct-task-example"));
+    requestBox.append(requestTitle,request,examples);
+    draftPane.append(back,requestBox);
     const approved = el("input");
     approved.type="checkbox";
     approved.id="ct-approved";
@@ -283,7 +329,10 @@ function ContinuityView(host, actions) {
       text.value=Continuity.mask(text.value,privateTerms.value.split(","));
       invalidate();
     },"ct-mask");
+    const size=hint("");
+    const custom=hint("You edited the draft. Make any further changes to your request in the draft below.");
     let reviewed = null, allowManualCopy = false, generated = "";
+    const reviewState=()=>JSON.stringify([text.value,request.value,privateTerms.value,options.map(o=>o.box.checked)]);
     function updateSelection(box) {
       if (text.value === generated) { rebuild(); return; }
       box.checked = !box.checked;
@@ -305,6 +354,15 @@ function ContinuityView(host, actions) {
     function invalidate() {
       reviewed=null; allowManualCopy=false;
       approved.checked=false;
+      const edited=text.value!==generated;
+      requestBox.hidden=edited;
+      custom.hidden=!edited;
+      const chosen=options.filter(o=>o.box.checked);
+      jump.disabled=!chosen.length;
+      jump.textContent=chosen.length?"Go to draft · "+count(chosen.length,"item"):"Go to draft";
+      const amount=count(chosen.filter(o=>o.claim).length,"excerpt")+
+        (chosen.some(o=>!o.claim)?" + next step":"");
+      size.textContent=amount+" · "+count(text.value.trim().split(/\s+/).filter(Boolean).length,"word");
       const flagged=needsMasking();
       approved.disabled=!text.value.trim() || flagged;
       submit.disabled=true;
@@ -317,7 +375,9 @@ function ContinuityView(host, actions) {
       const selected=options.filter(o=>o.box.checked);
       const included=selected.filter(o=>o.claim).map(o=>o.claim);
       const next=selected.some(o=>!o.claim)?p.nextStep:"";
-      text.value=selected.length?Continuity.mask(Continuity.handoff(p?.name || "Selected conversations",included,next),
+      const task=request.value.trim();
+      const brief=Continuity.handoff(p?.name || "Selected conversations",included,next);
+      text.value=selected.length?Continuity.mask((task?"Request — "+task+"\n\n":"")+brief,
         privateTerms.value.split(",")):"";
       generated=text.value;
       text.placeholder="Select evidence above to create a draft.";
@@ -339,14 +399,15 @@ function ContinuityView(host, actions) {
       if (claim) row.append(refs(claim,numbers));
       choices.append(row);
     }
+    request.addEventListener("input",rebuild);
     text.addEventListener("input",invalidate);
     privateTerms.addEventListener("input",invalidate);
     for (const event of ["copy","cut","dragstart"]) text.addEventListener(event,e=>{
-      if (!allowManualCopy || reviewed!==text.value) e.preventDefault();
+      if (!allowManualCopy || !approved.checked || reviewed!==reviewState() || !valid(data) || selected!==scope) e.preventDefault();
     });
     approved.addEventListener("change",()=>{
       allowManualCopy=false;
-      reviewed=approved.checked && text.value.trim() && !needsMasking() ? text.value : null;
+      reviewed=approved.checked && text.value.trim() && !needsMasking() ? reviewState() : null;
       submit.disabled=!reviewed;
     });
     async function copy() {
@@ -355,11 +416,11 @@ function ContinuityView(host, actions) {
           !chosen.every(o=>!o.claim || o.claim.sources.every(c=>Continuity.resolve(data,scope,c)))) {
         invalidate(); note.textContent="The evidence changed. Close this draft and review fresh sources."; return;
       }
-      if (!reviewed || !approved.checked || reviewed!==text.value || needsMasking()) { invalidate(); return; }
+      if (!reviewed || !approved.checked || reviewed!==reviewState() || needsMasking()) { invalidate(); return; }
       const confirmed=reviewed;
       submit.disabled=true;
       try {
-        await navigator.clipboard.writeText(confirmed);
+        await navigator.clipboard.writeText(text.value);
         if (!dialog.open || confirmed!==reviewed) return;
         approved.checked=false;
         reviewed=null;
@@ -372,42 +433,102 @@ function ContinuityView(host, actions) {
         submit.disabled=false;
       }
     }
-    body.append(title,text,line(privateTerms,mask),approvalLabel,line(submit),note);
+    const outline=line(title,size);
+    outline.classList.add("ct-draft-title");
+    draftPane.append(custom,outline,text,line(privateTerms,mask),approvalLabel,line(submit),note);
     rebuild();
   }
 
   function renderRail() {
     rail.replaceChildren();
+    if (!snapshot.records.length) return;
+    const projects=overview.projects;
     const list=el("div","ct-projects");
-    list.append(label("Projects"));
-    if (overview.projects.length > 6) {
-      const filter=el("input","ct-filter");
-      filter.type="search"; filter.placeholder="Find a project";
-      filter.setAttribute("aria-label","Find a project"); filter.autocomplete="off"; filter.spellcheck=false;
-      filter.addEventListener("input",()=>{
-        const query=filter.value.trim().toLocaleLowerCase();
-        for (const name of list.querySelectorAll(".ct-project strong")) {
-          name.parentElement.hidden=!name.textContent.toLocaleLowerCase().includes(query);
-        }
-      });
-      list.append(filter);
-    }
-    for (const project of overview.projects) {
-      const pick=btn("",()=>choose(project.id),"ct-project");
-      const changes = project.added + project.changed + project.removed;
-      const detail = project.reviewedAt!=null && changes
-        ? (project.added===changes ? changes+" new" : project.changed===changes ? changes+" edited" :
-            project.removed===changes ? changes+" removed" : count(changes,"update"))
-        : project.updatedAt!=null ? date(project.updatedAt) : "";
-      pick.append(el("strong","",project.name),el("small","",count(project.conversationCount,"conversation")+
-        (detail?" · "+detail:"")));
-      pick.setAttribute("aria-pressed",String(project.id===selected));
-      list.append(pick);
-    }
-    const all=btn(allLabel,()=>choose(null),"ct-project");
+    const all=btn(allLabel,()=>choose(null),"ct-project ct-all-conversations");
     all.setAttribute("aria-pressed",String(selected===null));
     list.append(all);
-    if (actions.projects) list.append(btn("Manage projects",actions.projects,"ct-link"));
+    if (projects.length) {
+      const title=line(label("Projects"));
+      title.classList.add("ct-project-count");
+      const total=el("span","ct-label");
+      total.setAttribute("role","status");
+      title.append(total);
+      list.append(title);
+      const filter=el("input","ct-filter");
+      filter.type="search"; filter.placeholder="Find a project or next step";
+      filter.setAttribute("aria-label",filter.placeholder);
+      filter.autocomplete="off"; filter.spellcheck=false;
+      filter.hidden=projects.length<=6;
+      filter.addEventListener("input",refresh);
+      const modes=line();
+      modes.classList.add("ct-scopes");
+      let mode="all";
+      for (const [id,text,value] of [["all","All",projects.length],
+          ["updated","Changed",projects.filter(updated).length],
+          ["with-step","Next step",projects.filter(hasStep).length]]) {
+        if (!value) continue;
+        const select=btn(text+(id==="all"?"":" "+value),()=>{
+          mode=id;
+          refresh();
+        },"ct-"+id);
+        select.dataset.mode=id;
+        select.title=id==="updated"?"Projects with changes since your last review":
+          id==="with-step"?"Projects with saved next steps":"All projects";
+        modes.append(select);
+      }
+      const results=el("div","ct-results");
+      results.setAttribute("role","group");
+      results.setAttribute("aria-label","Projects");
+      const empty=el("div","ct-no-matches");
+      empty.append(hint("No projects match."),btn("Reset filters",()=>{
+        mode="all"; filter.value=""; refresh(); filter.focus();
+      },"ct-link"));
+      const rows=projects.map(p=>{
+        const pick=btn("",()=>choose(p.id),"ct-project");
+        pick.dataset.project=p.id;
+        const changes=p.added+p.changed+p.removed;
+        const detail=updated(p)
+          ? (p.added===changes ? changes+" new" : p.changed===changes ? changes+" edited" :
+              p.removed===changes ? changes+" removed" : count(changes,"update"))
+          : p.updatedAt!=null ? date(p.updatedAt) : "";
+        const meta=el("small","",count(p.conversationCount,"conversation"));
+        if (detail) meta.append(" · ",el("span",updated(p)?"ct-change-count":"",detail));
+        pick.append(el("strong","",p.name),meta);
+        if (hasStep(p)) {
+          const step=el("small","ct-step-hint","Next · "+p.nextStep);
+          step.title=p.nextStep;
+          pick.append(step);
+        }
+        pick.setAttribute("aria-pressed",String(p.id===selected));
+        results.append(pick);
+        return {pick,p};
+      });
+      function refresh() {
+        const query=filter.value.trim().toLocaleLowerCase();
+        let visible=0;
+        for (const {pick,p} of rows) {
+          const included=mode==="updated"?updated(p):mode==="with-step"?hasStep(p):true;
+          pick.hidden=!included || (query && !p.name.toLocaleLowerCase().includes(query) &&
+            !p.nextStep.toLocaleLowerCase().includes(query));
+          if (!pick.hidden) visible++;
+        }
+        for (const item of modes.children) item.setAttribute("aria-pressed",String(mode===item.dataset.mode));
+        empty.hidden=Boolean(visible);
+        total.textContent=visible===projects.length?String(visible):visible+" of "+projects.length;
+        results.scrollTop=0;
+      }
+      list.append(filter);
+      if (modes.childElementCount>1 && projects.length>1) list.append(modes);
+      list.append(results,empty);
+      refresh();
+      const current=results.querySelector('[aria-pressed="true"]');
+      if (current) requestAnimationFrame(()=>{
+        if (current.isConnected && current.offsetTop+current.offsetHeight>results.clientHeight) {
+          results.scrollTop=current.offsetTop;
+        }
+      });
+    }
+    if (actions.projects) list.append(btn(projects.length?"Manage projects":"Create a project",actions.projects,"ct-link"));
     rail.append(list);
     if (overview.suggestions.length || Continuity.state(snapshot).dismissed.length) {
       const hints=el("div","ct-ideas");
@@ -432,22 +553,30 @@ function ContinuityView(host, actions) {
       }
       rail.append(hints);
     }
-    if (actions.library) {
-      rail.append(btn(snapshot.records.length?"View dataset":"Import conversations",actions.library,"ct-link ct-library"));
-    }
+    if (actions.library) rail.append(btn("View dataset",actions.library,"ct-link ct-library"));
   }
 
   function choose(id,reset=false) {
     rail.parentElement.classList.remove("ct-browsing");
     rail.previousElementSibling.setAttribute("aria-expanded","false");
-    if (id===selected && !reset) { field?.focus(); return; }
+    if (id===selected && !reset) { focusProject(); return; }
     if (job) job.abort();
     job=null;
     selected=id; turns=[]; context=[]; pinned.clear();
-    renderRail();
+    for (const node of rail.querySelectorAll(".ct-project")) {
+      node.setAttribute("aria-pressed",String((node.dataset.project ?? null)===id));
+    }
     renderProject();
     announce("");
-    field?.focus();
+    focusProject();
+  }
+
+  function focusProject() {
+    if (window.matchMedia("(max-width:48rem)").matches) {
+      focusPane.tabIndex=-1;
+      focusPane.focus({preventScroll:true});
+      focusPane.scrollIntoView({block:"start"});
+    } else field?.focus();
   }
 
   async function ask(question) {
@@ -502,13 +631,23 @@ function ContinuityView(host, actions) {
       stream.append(hint(p.conversationCount?"No clear decision yet. Ask about a detail in the conversations."
         :"Include a conversation to see evidence here."));
     } else if (!last) {
-      stream.append(hint("Ask about a phrase, a decision or something you tried. Answers quote your saved messages."));
+      stream.append(hint("Ask about a phrase, a decision or something you tried. Follow a numbered source to check the original words."));
+      if (overview.suggestions.length) {
+        const idea=overview.suggestions[0];
+        const first=el("div","ct-start-suggestion");
+        first.append(label(idea.projectID?"Related conversations":"Suggested project"),
+          el("strong","",idea.name),hint(reason(idea)),
+          btn("Review conversations",()=>reviewSuggestion(idea),"ct-start-review"));
+        stream.append(first);
+      } else if (!overview.projects.length && actions.projects) {
+        stream.append(hint("Create a project to save your next step and track future changes."));
+      }
     }
     const actionsRow=line();
     if (claims.length || pinned.size || p?.nextStep) actionsRow.append(btn(buttonLabel(),handoff,"primary ct-handoff-open"));
-    if (p && p.messageCount) {
+    if (p && (p.messageCount || updated(p))) {
       actionsRow.append(btn("Save your place",()=>reviewPlace(p),"ct-review-place"));
-      if (actions.brief) actionsRow.append(btn("Build brief",()=>actions.brief(snapshot,ProjectMembership.projectList(snapshot).find(item=>item.id===p.id)),"ct-brief"));
+      if (p.messageCount && actions.brief) actionsRow.append(btn("Build brief",()=>actions.brief(snapshot,ProjectMembership.projectList(snapshot).find(item=>item.id===p.id)),"ct-brief"));
     }
     if (last) actionsRow.append(btn("Clear conversation",()=>choose(selected,true),"ct-link ct-reset"));
     stream.append(actionsRow);
@@ -530,8 +669,19 @@ function ContinuityView(host, actions) {
         return;
       }
       focusPane.append(heading("Start here","Bring in your first conversation"),
-        hint("Choose just the chats or notes you want to use. Home looks for related conversations and suggests projects for you to review."));
+        hint("Choose the files you want to use. You can start with one conversation or a few notes. No model or account is required."));
       if (actions.library) focusPane.append(btn("Choose sources",actions.library,"primary ct-import"));
+      const trail=el("ol","ct-trail");
+      for (const [title,detail] of [
+        ["Ask a question","Check the exact passage behind each answer."],
+        ["Group related work","Review suggested projects and choose what belongs."],
+        ["Save your place","Leave a next step and see what changed when you return."]
+      ]) {
+        const step=el("li");
+        step.append(el("strong","",title),hint(detail));
+        trail.append(step);
+      }
+      focusPane.append(trail);
       return;
     }
     const meta = p ? (p.reviewedAt!=null ? "Reviewed "+date(p.reviewedAt) : "Recent work") : actions.server ? "This context" : "Search your vault";
@@ -591,17 +741,21 @@ function ContinuityView(host, actions) {
     const header=el("div","ct-homebar");
     const title=heading(actions.server?"Local session":actions.sample?"Sample · clears on exit":temporary()?"Reader · session only":"On this device","Pick up where you left off");
     header.append(title);
-    if (actions.refresh) header.append(btn(actions.refreshLabel || "Refresh sources",actions.refresh,"ct-refresh"));
+    if (actions.refresh && data.records.length) header.append(btn(actions.refreshLabel || "Refresh sources",actions.refresh,"ct-refresh"));
     alert=el("p","ct-alert");
     alert.setAttribute("role","status");
     const body=el("div","ct-layout");
+    if (!data.records.length) body.classList.add("ct-empty");
     rail=el("aside","ct-rail");
     rail.setAttribute("aria-label","Choose a project");
     focusPane=el("section","ct-content");
     const browse=btn("",()=>{
       const expanded=body.classList.toggle("ct-browsing");
       browse.setAttribute("aria-expanded",String(expanded));
-      if (!expanded) focusPane.scrollIntoView({block:"nearest"});
+      if (expanded) {
+        const current=rail.querySelector('.ct-results [aria-pressed="true"]:not([hidden])');
+        if (current) current.parentNode.scrollTop=current.offsetTop;
+      } else focusPane.scrollIntoView({block:"nearest"});
     },"ct-browse");
     browse.setAttribute("aria-expanded","false");
     body.append(browse,rail,focusPane);
@@ -613,8 +767,12 @@ function ContinuityView(host, actions) {
       Continuity.bindHome(data,result.projects);
       job=null;
       overview=result;
-      selected=overview.projects.some(p=>p.id===scope) || scope===null ? scope : overview.projects[0]?.id ?? null;
-      browse.textContent="Switch project" + (overview.suggestions.length ? " · "+count(overview.suggestions.length,"suggestion") : "");
+      const preferred=overview.projects.find(p=>updated(p) && p.messageCount) ||
+        overview.projects.find(p=>p.messageCount) || overview.projects[0];
+      selected=overview.projects.some(p=>p.id===scope) || scope===null ? scope : preferred?.id ?? null;
+      const changed=overview.projects.filter(updated).length;
+      browse.textContent=(overview.projects.length?"Switch project":"Projects") + (changed ? " · "+changed+" changed" : "") +
+        (overview.suggestions.length ? " · "+count(overview.suggestions.length,"suggestion") : "");
       renderRail();
       renderProject();
       const tip=actions.server?"Loaded entries only. Project choices and notes stay in this browser session.":actions.sample?"":temporary()?"Changes last until lock. This reader leaves the original file untouched.":"";

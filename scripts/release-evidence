@@ -91,6 +91,8 @@ def verify_mac(repo, archive, notary, model_log, tools):
     require(all(model.count(f"PASS {n} —") >= 2 for n in range(1, 6)) and
             model.count("PASS temporary vault removed.") >= 2 and "SKIP 4" not in model,
             "Two successful five-phase runs with staged local weights are required on the separate Mac QA copy.")
+    require(model.count("PASS continuity") == 2 and model.count("PASS Qwen classification") == 2,
+            "Both Mac architectures must exercise Home, reviewed handoffs and Qwen classification.")
     metadata = plistlib.loads((repo / "packaging/Info.plist").read_bytes())
     tools["verify_app"](archive.read_bytes(), metadata["CFBundleShortVersionString"], repo, archive.name)
     with TemporaryDirectory() as folder:
@@ -114,7 +116,7 @@ def verify_mac(repo, archive, notary, model_log, tools):
             command = ["arch", "-" + arch, executable]
             run(*command, "--verify-offline-boundary")
             result = run(*command, "--verify-project-phases")
-            require(all(f"PASS {n} —" in result for n in [1, 2, 3, 5]) and "PASS temporary vault removed." in result,
+            require(all(f"PASS {n} —" in result for n in [1, 2, 3, 5]) and "PASS temporary vault removed." in result and "PASS continuity" in result,
                     f"Offline project phases failed for {arch}.")
     return {"buildNumber": metadata["CFBundleVersion"], "signedTeamID": MAC_TEAM,
             "architectures": arches, "notarization": {"id": submission["id"], "status": submission["status"]},
@@ -127,12 +129,12 @@ def notes_for(repo, version, desktop, windows_browser):
     obj = load(repo / f"docs/releases/{version}.json")
     requirements = [
         "This beta includes a portable ZIP. Extract it and open BYMYSELF.ai.html from disk in a browser "
-        "that supports Web Crypto on local files. The optional narrative needs WebAssembly SIMD in the browser "
+        "that supports Web Crypto on local files. Optional classification and narratives with Qwen need WebAssembly SIMD in the browser "
         "and separate local Qwen2.5 1.5B Instruct Q4_K_M GGUF weights. No model weights are bundled."
     ]
     verification = [
         "The source ZIP reproduced byte for byte. It rebuilt the tested portable HTML. Offline Chromium "
-        "checks covered synthetic imports, updated briefs, exact citations, local model generation, "
+        "checks covered Home, reviewed handoffs, revised imports, updated briefs, exact citations, local model generation, "
         "cross-project discovery and the encrypted reader. Other browsers and extensions have their own permissions."
     ]
     if windows_browser:
@@ -148,7 +150,7 @@ def notes_for(repo, version, desktop, windows_browser):
         requirements.append("On Ubuntu 24.04 x64, extract with permissions intact and run ./bymyself as a regular "
                             "desktop user. The launcher requires Python 3, libseccomp2 and Chromium sandbox support.")
         verification.append("The Linux x64 package passed direct-launch rejection, kernel socket filtering, "
-                            "classification, encrypted export and all five project phases.")
+                            "classification, encrypted export, Home and all five project phases.")
     if "windows" in desktop:
         requirements.append("Windows 11 x64 needs Windows Sandbox. Follow the included README to launch "
                             "windows-sandbox.ps1 with a dedicated read-only input directory and an empty output directory.")
@@ -163,9 +165,20 @@ def notes_for(repo, version, desktop, windows_browser):
         "Test the update on a copy. To roll back, reopen the untouched backup with the previous version. "
         "Older writers may drop new analysis fields.")
     obj["effects"]["dependencies"] = ("The CPU kernel runs natively on Mac and as WebAssembly in the browser. "
-        "Linux and Windows desktop packages use pinned Electron runtimes. Model weights are optional and separate.")
+        "The Linux package and Windows candidate use pinned Electron runtimes. Model weights are optional and separate.")
     obj["verification"] = verification
     return obj
+
+
+def check_continuity(log, html):
+    lines = log.read_text(encoding="utf-8").splitlines()
+    require(f"{digest(html)}  portable.html" in lines, "Home verification needs the matching HTML digest.")
+    for edition in ("portable", "desktop"):
+        for step in ("sample home, scope, follow-up", "import, suggestions, selection",
+                     "sealed reopen, tracked new evidence", "360px reader, exact editable handoff",
+                     "320px, edited/removed messages", "import cancel, compare, retain, replace"):
+            require(any(line.startswith(f"PASS {edition} {step}") for line in lines),
+                    f"Incomplete Home verification for {edition} and {step}.")
 
 
 def prepare(args, output):
@@ -182,6 +195,9 @@ def prepare(args, output):
     record = {"version": version, "sourceCommit": args.head, "sourceURL": f"{GITHUB}/tree/{args.head}",
               "baselineCommit": base, "scope": "Desktop Vault beta", "independentAudit": False}
     source, portable = source_and_portable(repo, args.head, assets, args.portable_html, args.portable_log, tools)
+    check_continuity(args.continuity_log,args.portable_html)
+    record["continuity"] = {"scopedCitations": True, "reviewedHandoff": True, "encryptedCheckpoints": True,
+                            "revisionReview": True, "offlineBrowser": True}
     record["portable"] = {"htmlSHA256": digest(args.portable_html), "projectPhasesVerified": [1, 2, 3, 4, 5],
                           "host": "Chromium", "offlineReaderVerified": True, "modelWeightsIncluded": False}
     if args.windows_browser_log:
@@ -257,6 +273,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True, help="New directory outside the checkout")
     parser.add_argument("--manifest", type=Path, help="Previous reviewed release index, defaults to site/releases.json")
     parser.add_argument("--portable-html", type=Path, required=True, help="Exact HTML tested by verify-projects.cjs")
+    parser.add_argument("--continuity-log", type=Path, required=True, help="Digest and offline Home checks for both renderers")
     parser.add_argument("--portable-log", type=Path, required=True, help="Successful offline browser run with local model")
     parser.add_argument("--windows-browser-log", type=Path, help="Optional Windows browser run with portable.html digest")
     parser.add_argument("--macos", type=Path)

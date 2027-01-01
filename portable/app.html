@@ -10,7 +10,7 @@
 </head>
 <body>
   <header>
-    <div class="product"><p>{{APP_NAME}}</p><small id="version">Version {{VERSION}}</small> <small>Continuity preview</small></div>
+    <div class="product"><p>{{APP_NAME}}</p><small id="version">Version {{VERSION}}</small> <small>Beta</small></div>
     <div class="header-actions">
       <button id="lock" type="button" hidden>Lock vault</button>
     </div>
@@ -129,7 +129,7 @@
             </select>
             <label for="transcripts">Files to import</label>
             <input id="transcripts" type="file" multiple accept=".jsonl,.json,.txt,.md,.markdown" aria-describedby="transcript-formats" required>
-            <p class="hint" id="transcript-formats">Choose TXT, Markdown, JSON, or JSONL files. Full Import detects the format of each file.</p>
+            <p class="hint" id="transcript-formats">Choose TXT, Markdown, JSON, or JSONL files. Full Import detects each format. You can compare revised notes and messages with stable IDs before changing the vault.</p>
             <button id="import" type="submit">Import files</button>
           </form>
           <p class="hint">Save the encrypted index in a private local folder you control.</p>

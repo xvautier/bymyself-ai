@@ -706,3 +706,178 @@ test("a shared provider spans matching sources, duplicate custom names need disa
   assert.equal(narrowed.claims.length,1);
   assert.match(narrowed.claims[0].text,/Friday/);
 });
+
+function history(...sources) {
+  const project = {id:"p1",name:"Northwind",description:"Operations"};
+  const records = sources.map((source,index)=>{
+    const [text,options] = Array.isArray(source) ? source : [source];
+    return message("entry"+index,text,{timestamp:Date.UTC(2026,4,1+index,12),...options});
+  });
+  const data = {projects:[project],records,recordProjects:Object.fromEntries(records.map(r=>[r.id,[project.id]]))};
+  let context=[];
+  const ask = (question, follow=false) => {
+    const answer = api.ask(data,question,{projectID:project.id,context:follow?context:[]});
+    context = answer.context;
+    checkSources(answer,data);
+    reader.bind(data,project.id,answer.claims);
+    for (const claim of answer.claims) for (const source of claim.sources) {
+      assert.equal(reader.resolve(data,project.id,source).record.id,source.recordID);
+      assert.equal(reader.resolve(data,null,source),null);
+    }
+    return answer;
+  };
+  return {data,ask};
+}
+
+test("current, previous and next decisions stay on subject when another export changed later",()=>{
+  const {ask} = history(
+    "We originally decided to ship the invoice export on Friday.",
+    "We decided to ship the payroll export on Tuesday.",
+    "We moved the invoice export to Monday because validation failed.",
+    "We moved the payroll export to Wednesday because staffing changed.",
+    "We decided to ship the invoice export on Thursday.",
+    "We decided to ship the sales export on Tuesday."
+  );
+  const latest = ask("What is the current plan for the invoice export?");
+  assert.match(latest.claims[0].text,/Thursday/);
+  const previous = ask("What was the previous plan?",true);
+  assert.match(previous.claims[0].text,/Monday/);
+  const next = ask("What happened next?",true);
+  assert.match(next.claims[0].text,/Thursday/);
+  for (const result of [latest,previous,next,ask("What was the last decision about invoices?")]) {
+    assert.ok(result.claims.length);
+    assert.ok(result.claims.every(c=>c.text.includes("invoice export")));
+  }
+  assert.equal(ask("What did we decide about the budget export?").claims.length,0);
+  assert.match(ask("What was the original plan for the invoice export?").claims[0].text,/Friday/);
+  assert.match(ask("Why did we move the invoice export?").claims[0].text,/validation/);
+});
+
+test("outstanding work compares dated updates, keeps reopened items and never hides another device",()=>{
+  const {data,ask}=history(
+    "The mobile export test failed.",
+    "The desktop export test passed.",
+    "We fixed the mobile export test.",
+    "The payroll report is blocked.",
+    "The old phone test failed.",
+    "The new phone test passed.",
+  );
+  const home=api.home(data).projects[0];
+  assert.doesNotMatch(JSON.stringify(home.claims),/mobile export test failed/);
+  assert.match(JSON.stringify(home.claims),/fixed the mobile export test/);
+  const pending=ask("What is still open?");
+  assert.doesNotMatch(JSON.stringify(pending),/mobile export/);
+  assert.match(JSON.stringify(pending),/old phone/);
+  assert.match(JSON.stringify(pending),/payroll/);
+  const pair=ask("What is still blocking the mobile export test?");
+  assert.match(pair.answer,/later update/i);
+  assert.deepEqual(copy(pair.claims.map(c=>c.kind)),["Report","Blocker"]);
+  assert.match(pair.claims[0].text,/fixed/);
+  assert.doesNotMatch(JSON.stringify(ask("Where do we stand on the mobile export?")),/mobile export test failed/);
+  data.records.reverse();
+  assert.equal(ask("What is still blocking the mobile export test?").claims[0].text,pair.claims[0].text);
+  data.records.push(message("again","The mobile export test failed.",{timestamp:Date.UTC(2026,5,20)}));
+  data.recordProjects.again=["p1"];
+  assert.match(ask("What is still blocking the mobile export test?").claims[0].text,/failed/);
+});
+
+test("negatives, forecasts, uncertainty and unsupported sources cannot clear an issue",()=>{
+  for (const update of [
+    "We never fixed the passport renewal.", "We have not fixed the passport renewal.",
+    "We plan to have passport renewal fixed tomorrow.", "Passport renewal will be fixed.",
+    "If passport renewal is fixed, call me.", "Is passport renewal fixed?",
+    ["Passport renewal is fixed.",{timestamp:null}], ["Passport renewal is fixed.",{role:"assistant"}],
+    ["Passport renewal is fixed.",{timestamp:Date.UTC(2026,4,1,12)}]
+  ]) {
+    const {ask} = history("Passport renewal is blocked.",update);
+    const blocked = ask("What is still open?");
+    assert.ok(blocked.claims.some(c=>c.text==="Passport renewal is blocked."),String(update));
+  }
+  const {ask} = history("Ticket OPS-708 is blocked.","Ticket OPS-709 is fixed.");
+  assert.match(ask("What is still open?").claims[0].text,/OPS-708/);
+});
+
+test("a plan, a passing test and an unblocked step cannot confirm delivery",()=>{
+  const {ask}=history(
+    "We plan to ship the mobile export next week.",
+    "The mobile export test passed.",
+    "The mobile export is unblocked.",
+    "The desktop export shipped.",
+    "The mobile export has not shipped.",
+  );
+  assert.match(ask("Did the mobile export ship?").answer,/no confirmation/i);
+  assert.match(ask("Did the mobile export test pass?").claims[0].text,/passed/);
+  assert.match(ask("Did the desktop export ship?").claims[0].text,/desktop export shipped/);
+  assert.match(ask("When did the mobile export ship?").answer,/no confirmation/i);
+});
+
+test("an owner must be attributed, never inferred from an assistant, question or retracted promise",()=>{
+  for (const source of [
+    ["Lea owns the invoice export.",{role:"assistant"}],
+    "Does Lea own the invoice export?", "The invoice export will be ready tomorrow.",
+    "Lea will not own the invoice export.", "Lea could own the invoice export."
+  ]) {
+    const {ask}=history(source);
+    assert.match(ask("Who owns the invoice export?").answer,/can’t confirm who/);
+  }
+  const {ask}=history("Lea will publish the invoice export.","Ken owns the payroll export.");
+  const lead=ask("Who owns the invoice export?");
+  assert.match(lead.answer,/mentions an assignment/);
+  assert.match(lead.claims[0].text,/Lea/);
+  assert.doesNotMatch(JSON.stringify(lead),/Ken/);
+  const changed=history("Lea owns the invoice export.","Lea will not own the invoice export.");
+  const handoff=changed.ask("Who owns the invoice export?");
+  assert.match(handoff.answer,/can’t confirm who/);
+  assert.match(handoff.claims[0].text,/will not own/);
+});
+
+test("French questions return French context, chronology, blocked work, ownership and non-completion",()=>{
+  const {ask}=history(
+    "Nous avons choisi de publier le rapport vendredi.",
+    "Nous avons reporté la publication du rapport à lundi car la signature manquait.",
+    "La publication du rapport est débloquée.",
+    "Le rapport sera publié demain.",
+    "Louise est responsable du rapport.",
+    "Le paiement reste à vérifier.",
+    "Le paiement a été vérifié.",
+    "Il reste à envoyer le devis."
+  );
+  const why=ask("Pourquoi la publication du rapport a-t-elle changé ?");
+  assert.match(why.answer,/message enregistré/);
+  assert.match(why.claims[0].text,/signature/);
+  assert.equal(why.followUps[0],"Quel était le plan précédent ?");
+  assert.match(ask(why.followUps[0],true).claims[0].text,/vendredi/);
+  assert.match(ask("Et ensuite ?",true).claims[0].text,/lundi/);
+  assert.match(ask("Qui est responsable du rapport ?").claims[0].text,/Louise/);
+  assert.match(ask("Le rapport a-t-il été publié ?").answer,/aucune confirmation/);
+  assert.match(ask("Où en sommes-nous ?").answer,/mises à jour/);
+  for (const question of ["Qu'est-ce qui bloque encore ?", "Que reste-t-il à faire ?", "Quelle est la prochaine étape ?"]) {
+    const pending=ask(question);
+    assert.match(pending.claims[0].text,/devis/);
+    assert.doesNotMatch(JSON.stringify(pending.claims),/paiement/);
+  }
+  assert.match(ask("Le paiement est-il toujours en attente ?").answer,/mise à jour plus récente/);
+});
+
+test("a large backlog cannot displace newer fixes from Home and pending answers",()=>{
+  const lines=Array.from({length:3200},(_,i)=>i%2===0 ?
+    "The signing certificate "+i+" is blocked." : "The signing certificate "+(i-1)+" was verified.");
+  const {ask,data}=history(...lines);
+  const project=api.home(data).projects[0];
+  assert.ok(project.claims.length && project.claims.every(c=>c.kind==="Report"));
+  const result=ask("What is still open?");
+  assert.match(result.answer,/later update/);
+  assert.deepEqual(copy(result.claims.map(c=>c.text)),[lines[3199],lines[3198]]);
+});
+
+test("the same issue name in a different project cannot retire an open item",()=>{
+  const {data}=history("Passport renewal is blocked.","Passport renewal is fixed.");
+  data.projects.push({...garden});
+  data.recordProjects.entry1=[garden.id];
+  for (const projectID of [undefined,"p1"]) {
+    const question=api.ask(data,"What is still open?",{projectID});
+    assert.equal(question.claims.length,1);
+    assert.equal(question.claims[0].kind,"Blocker");
+    assert.match(question.claims[0].text,/blocked/);
+  }
+});

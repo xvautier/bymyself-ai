@@ -235,6 +235,7 @@
     pause.textContent = inferenceRun?.paused ? "Resume" : "Pause";
     byId("cancel-inference").hidden = !inferenceRun || inferenceRun.saving;
     byId("cancel-inference").disabled = inferenceRun?.canceled === true;
+    currentTopics.refresh();
     activity?.refresh();
   }
 
@@ -695,7 +696,7 @@
     list.replaceChildren(...conversation.messages.map((message, index) => {
       const item = document.createElement("li");
       const role = document.createElement("strong");
-      role.textContent = message.role;
+      role.textContent = DatasetSearch.speaker(pages.thread[pages.starts[page]+index]);
       if (fromSearch && index === conversation.selectedIndex) {
         item.setAttribute("aria-current", "true");
         item.tabIndex = -1;
@@ -1034,6 +1035,10 @@
     currentPage=currentPosition=0;
     renderLibrary();
   });
+  const currentTopics=activity.topicPanel(byId,name=>{
+    showWorkspaceTab("dataset");
+    datasetSearch.openTopic(name);
+  });
 
   function renderList() {
     const pages = Math.max(1, Math.ceil(filtered.length / perPage));
@@ -1044,7 +1049,7 @@
       button.type = "button";
       const meta = document.createElement("span");
       meta.className = "result-meta";
-      meta.textContent = [activity.topics.get(classificationData(),record)!==null ? "Corrected" : "", record.role,
+      meta.textContent = [activity.topics.get(classificationData(),record)!==null ? "Corrected" : "", DatasetSearch.speaker(record),
         record.relativePath || record.sourceName].filter(Boolean).join(" · ") + " · ";
       const snippet = document.createElement("span");
       snippet.className = "result-snippet";
@@ -1083,7 +1088,7 @@
       card.dataset.offset = index - currentPosition;
       const label = document.createElement("span");
       label.className = "spatial-card-role";
-      label.textContent = record.role;
+      label.textContent = DatasetSearch.speaker(record);
       const name = document.createElement("strong");
       name.textContent = record.relativePath;
       const snippet = document.createElement("span");
@@ -1147,9 +1152,16 @@
     }
     const count = records.length.toLocaleString() + (records.length === 1 ? " interaction" : " interactions");
     byId("summary").textContent = browsingSample ? count + " · Fictional conversations" : count;
-    byId("empty").textContent = !byId("clear-search").hidden ? (filtered.length
-      ? filtered.length.toLocaleString() + (filtered.length === 1 ? " matching interaction." : " matching interactions.")
-      : manualOnly ? "No corrections match. Clear My corrections to see other messages." : "No matches. Try another word or clear the search.") : records.length ? "" : "Import a transcript to see its messages here.";
+    const summary=byId("empty");
+    if (byId("clear-search").hidden) {
+      summary.textContent=records.length ? "" : "Import a transcript to see its messages here.";
+    } else if (filtered.length) {
+      summary.textContent=filtered.length.toLocaleString()+(filtered.length===1 ? " matching interaction." : " matching interactions.");
+    } else {
+      summary.textContent=datasetSearch.emptyHint || (manualOnly
+        ? "No corrections match. Clear My corrections to see other messages."
+        : "No matches. Try another word or clear the search.");
+    }
     updateView(view);
     if (view === "spatial") renderSpatial();
     else renderList();
@@ -1209,7 +1221,7 @@
   function showRecord(record, focus = true) {
     selectedRecord = record;
     byId("detail").hidden = !record;
-    byId("detail-title").textContent = record ? record.role + " · " + record.relativePath : "";
+    byId("detail-title").textContent = record ? DatasetSearch.speaker(record) + " · " + record.relativePath : "";
     datasetSearch.detail(record);
     if (view==="list") {
       const buttons=byId("results").querySelectorAll("button");
@@ -1610,6 +1622,7 @@
     byId("ai-history-status").textContent = "";
     cancelLocalInference();
     installer?.lock();
+    currentTopics.clear();
     activity?.clear();
     byId("model-activity").removeAttribute("data-live");
     byId("classification-engine").value = "statistical";
@@ -2330,6 +2343,7 @@
     run: () => inferenceRun,
     history: historyParts,
     data: classificationData,
+    labels: localInference.topicLabels(),
     onLogChange: () => { if (workspaceTab==="classification") renderCoverage(); },
     pause: toggleInferencePause,
     stop: cancelLocalInference,

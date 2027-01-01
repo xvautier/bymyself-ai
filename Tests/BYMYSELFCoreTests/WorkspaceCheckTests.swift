@@ -112,6 +112,8 @@ import Testing
     #expect(report.messages==3211 && report.conversations==107)
     #expect(report.projects==2 && report.assigned==15 && report.unfiled==92)
     #expect(report.withWorkspace==0 && report.wrappers==305)
+    #expect(report.userHistories==305 && report.otherUserMessages==760)
+    #expect(data.searchResults(LibraryQuery("role:user history:hide")).count==report.otherUserMessages)
     #expect(report.userMessages==1065 && report.senderMatches==1065)
     #expect(report.unclassifiedMatches==892 && report.unevaluated==0)
     #expect(report.builtInEvents==3211 && report.qwenEvents==2243 && report.pendingQwen==1562)
@@ -130,4 +132,38 @@ import Testing
         #expect((deep as NSString).substring(with:range)==phrase)
     }
     #expect(!report.text.contains(phrase))
+}
+
+@Test func currentTopicsMatchDatasetAndIgnoreHistoricalDuplicates() throws {
+    let source = UUID()
+    let records=(0..<7).map { i in InteractionRecord(id:"r\(i)",sourceID:source,sourceName:"Fixture",
+        relativePath:"r\(i).txt",role:"user",text:"Fictional record",timestamp:nil) }
+    var data=VaultContents(records: records,recordTags:[
+        "r0":["Finance"], "r1":["Data","Data","Engineering"], "r2":[], "r3":["Research"],
+        "r4":["Planning"], "r6":["Data"], "obsolete":["Finance"]])
+    data.manualTopics=["r0":["Engineering","Data"], "r3":[], "r6":["Planning"]]
+    data.inferenceEvents=Array(repeating:LocalInferenceEvent(recordID:"r0",inputTokens:1,tags:["Finance"],projectNames:[]),count:28)
+    let rows=CurrentTopic.counts(in:data)
+    #expect(rows.map(\.name) == ["Data","Engineering","Planning","Unclassified","Not evaluated"])
+    #expect(rows.map(\.count) == [2,2,2,2,1])
+    for row in rows {
+        #expect(data.searchResults(LibraryQuery(row.query)).count == row.count)
+    }
+    let restored=data.setManualTopics(nil,for:records[0])
+    #expect(restored)
+    #expect(CurrentTopic.counts(in:data).first(where:{$0.name=="Finance"})?.count==1)
+}
+
+@Test func aggregateReviewFiltersCountAuthoredAndWrappedRecordsSeparately() throws {
+    let source=UUID()
+    let approval="The following is the Codex agent history added since your last approval assessment.\n>>> ROOT CONVERSATION START\nuser: Please update the Calendar view."
+    let rows=["A plain user request","A message mentioning >>> ROOT CONVERSATION START in prose",approval,approval]
+    let records=rows.enumerated().map { i,text in InteractionRecord(id:"n\(i)",sourceID:source,sourceName:"Local",
+        relativePath:"n\(i).txt",role:i==3 ? "assistant" : "user",text:text,timestamp:nil) }
+    let data=VaultContents(records:records)
+    let r=try WorkspaceCheck.run(data)
+    #expect(r.wrappers==2 && r.userHistories==1 && r.otherUserMessages==2)
+    #expect(r.senderMatches == r.otherUserMessages+r.userHistories)
+    #expect(data.searchResults(LibraryQuery("history:only")).count == r.wrappers)
+    #expect(data.searchResults(LibraryQuery("role:user history:hide")).count == r.otherUserMessages)
 }

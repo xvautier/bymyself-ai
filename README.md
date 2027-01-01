@@ -2,6 +2,14 @@
 
 bymyself.ai helps you resume a project across AI tools. Import selected chats and notes into an encrypted vault on your computer. Home shows recent decisions, questions and your saved next step. This local preview builds on 0.9.0 beta. The public downloads predate the updates described below.
 
+## Find the original message in local Build 23
+
+A message marked as user can be an imported Codex approval history quoting several speakers. In **Dataset**, combine **Role → User** with **Record type → Hide review histories** or type `role:user history:hide`. Try `history:only` to inspect the histories themselves. This recognizes specific Codex headers. Other pasted conversations can still contain quotations. Filters change the matching messages while the original conversation remains available for context. Keep one value for each filter. Conflicting values show no results until you remove the conflict or reset.
+
+In **Classification → Current topics**, select a label to see the corresponding messages in Dataset. Current counts include corrections. Each message contributes once per assigned topic. Unclassified and Not evaluated are separate. The history counts every evaluation, including retries.
+
+In the separate Mac **Read-only review**, the Overview links to filtered messages. **Ask & verify** searches across projects or within one project. Select a numbered source to inspect the original words. It cannot save, import, run a model, or prepare a clipboard handoff. Lock to clear the snapshot. The regular Mac application still supports editing.
+
 ## Start with conversations you already have
 
 - **From Home**, choose **All conversations → Choose conversations…** to combine recent unfiled chats. The chooser shows up to 120 recent conversations at a time. Nothing is preselected.

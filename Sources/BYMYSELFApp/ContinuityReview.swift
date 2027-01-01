@@ -96,7 +96,7 @@ struct SuggestionReview: View {
     let revision: Int
     let sample: Bool
     let busy: Bool
-    let save: ContinuityWriter
+    let save: ContinuityWriter?
 
     @Environment(\.dismiss) private var dismiss
     @State private var selected: Set<String> = []
@@ -120,16 +120,16 @@ struct SuggestionReview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(suggestion.name.isEmpty ? "Start a project" : isNew ? "Review suggested project" : "Review related conversations")
+            Text(suggestion.name.isEmpty ? (save == nil ? "Unfiled conversations" : "Start a project") : isNew ? "Review suggested project" : "Review related conversations")
                 .font(WorkbenchTheme.mono(20, bold: true))
-            Text(verbatim: suggestion.reason)
+            Text(verbatim: save == nil && suggestion.name.isEmpty ? "Browse recent conversations without changing project membership." : suggestion.reason)
                 .foregroundStyle(WorkbenchTheme.muted).lineLimit(2)
-            if isNew {
+            if isNew && save != nil {
                 TextField("Project name", text: $title)
                     .textFieldStyle(.plain)
                     .workbenchField()
                     .accessibilityLabel("Project name")
-            } else {
+            } else if !suggestion.name.isEmpty {
                 Text(verbatim: suggestion.name).font(.headline)
             }
             if suggestion.conversations.count > 6 {
@@ -138,40 +138,43 @@ struct SuggestionReview: View {
                         .textFieldStyle(.roundedBorder).autocorrectionDisabled()
                         .accessibilityIdentifier("filter-choices")
                         .disabled(onlySelected)
-                    Button(onlySelected ? "All choices" : "Show selected") { onlySelected.toggle() }
-                        .disabled(selected.isEmpty && !onlySelected)
+                    if save != nil {
+                        Button(onlySelected ? "All choices" : "Show selected") { onlySelected.toggle() }
+                            .disabled(selected.isEmpty && !onlySelected)
+                    }
                 }
             }
-            let keys = visibleKeys
-            let hidden = selected.subtracting(keys).count
-            HStack {
-                Text("\(selected.count) of \(suggestion.conversations.count) selected").font(.callout)
-                if hidden > 0 {
-                    Text("\(hidden) outside filter").font(.caption).foregroundStyle(WorkbenchTheme.muted)
+            if save != nil {
+                let keys = visibleKeys
+                let hidden = selected.subtracting(keys).count
+                HStack {
+                    Text("\(selected.count) of \(suggestion.conversations.count) selected").font(.callout)
+                    if hidden > 0 {
+                        Text("\(hidden) outside filter").font(.caption).foregroundStyle(WorkbenchTheme.muted)
+                    }
+                    Spacer()
+                    Button(keys.isSubset(of:selected) ? "Clear visible" :
+                           (keys.count == suggestion.conversations.count ? "Select all" : "Select visible")) {
+                        if keys.isSubset(of:selected) { selected.subtract(keys) } else { selected.formUnion(keys) }
+                    }
+                    .disabled(keys.isEmpty).buttonStyle(.plain).foregroundStyle(WorkbenchTheme.blue)
                 }
-                Spacer()
-                Button(keys.isSubset(of:selected) ? "Clear visible" :
-                       (keys.count == suggestion.conversations.count ? "Select all" : "Select visible")) {
-                    if keys.isSubset(of:selected) { selected.subtract(keys) } else { selected.formUnion(keys) }
-                }
-                .disabled(keys.isEmpty).buttonStyle(.plain).foregroundStyle(WorkbenchTheme.blue)
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if visible.isEmpty { Text("No conversations match this filter.").padding(12) }
                     ForEach(visible) { item in
                         HStack(spacing: 12) {
-                            Toggle(isOn: Binding(get: { selected.contains(item.key) }, set: { included in
-                                if included { selected.insert(item.key) } else { selected.remove(item.key) }
-                            })) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(verbatim: item.title).lineLimit(2)
-                                    let when = item.lastActivity.map { " · " + $0.formatted(date: .abbreviated, time: .omitted) } ?? ""
-                                    Text("\(item.sourceName) · \(item.messageCount) \(item.messageCount == 1 ? "message" : "messages")\(when)")
-                                        .font(.caption).foregroundStyle(WorkbenchTheme.muted)
+                            if save == nil {
+                                rowLabel(item)
+                            } else {
+                                Toggle(isOn: Binding(get: { selected.contains(item.key) }, set: { included in
+                                    if included { selected.insert(item.key) } else { selected.remove(item.key) }
+                                })) {
+                                    rowLabel(item)
                                 }
+                                .toggleStyle(.checkbox)
                             }
-                            .toggleStyle(.checkbox)
                             Spacer()
                             Button("Read") {
                                 record = contents.records.first { $0.id == item.recordID }
@@ -186,19 +189,27 @@ struct SuggestionReview: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .workbenchPanel(shadow: false)
-            Text(issue ?? (sample ? "Changes last for this sample only." : "Only the conversations you select will be included."))
-                .font(.callout).foregroundStyle(issue == nil ? WorkbenchTheme.muted : WorkbenchTheme.error)
-            HStack {
-                if !suggestion.name.isEmpty { Button("Dismiss suggestion") { submit(.dismiss(suggestion)) } }
-                Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(isNew ? "Create project" : "Add to project") {
-                    submit(.accept(suggestion, selected, title))
+            if save == nil {
+                HStack {
+                    Text(issue ?? "Read-only · no changes to your projects").font(.callout)
+                    Spacer()
+                    Button("Done") { dismiss() }.buttonStyle(WorkbenchButtonStyle()).keyboardShortcut(.cancelAction)
                 }
-                .buttonStyle(WorkbenchButtonStyle(prominent: true))
-                .disabled(selected.isEmpty || (isNew && title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+            } else {
+                Text(issue ?? (sample ? "Changes last for this sample only." : "Only the conversations you select will be included."))
+                    .font(.callout).foregroundStyle(issue == nil ? WorkbenchTheme.muted : WorkbenchTheme.error)
+                HStack {
+                    if !suggestion.name.isEmpty { Button("Dismiss suggestion") { submit(.dismiss(suggestion)) } }
+                    Spacer()
+                    Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button(isNew ? "Create project" : "Add to project") {
+                        submit(.accept(suggestion, selected, title))
+                    }
+                    .buttonStyle(WorkbenchButtonStyle(prominent: true))
+                    .disabled(selected.isEmpty || (isNew && title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                }
+                .buttonStyle(WorkbenchButtonStyle())
             }
-            .buttonStyle(WorkbenchButtonStyle())
         }
         .task { title = suggestion.name }
         .disabled(busy || saving)
@@ -208,7 +219,17 @@ struct SuggestionReview: View {
         .sheet(item: $record) { ConversationView(contents: contents, record: $0) }
     }
 
+    private func rowLabel(_ item: Continuity.Conversation) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: item.title).lineLimit(2)
+            let when = item.lastActivity.map { " · " + $0.formatted(date: .abbreviated, time: .omitted) } ?? ""
+            Text("\(item.sourceName) · \(item.messageCount) \(item.messageCount == 1 ? "message" : "messages")\(when)")
+                .font(.caption).foregroundStyle(WorkbenchTheme.muted)
+        }
+    }
+
     private func submit(_ edit: ContinuityEdit) {
+        guard let save else { return }
         saving = true
         save(edit, revision) { _, problem in
             saving = false

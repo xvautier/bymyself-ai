@@ -44,39 +44,106 @@ public struct LibraryQuery: Equatable, Sendable {
 
     public enum Scope: Sendable { case allFields, messages }
 
+    public enum History: String, CaseIterable, Sendable {
+        case any, hide, only
+
+        public var label: String {
+            switch self {
+            case .any: "All records"
+            case .hide: "Hide review histories"
+            case .only: "Review histories only"
+            }
+        }
+
+        fileprivate func includes(_ isReview: Bool) -> Bool {
+            self == .any || (self == .only) == isReview
+        }
+    }
+
+    // Keep in sync with ProjectBriefEngine.isReview. Inspect only the first
+    // 1,024 UTF-16 units unless a Codex header needs a later root marker.
+    // ECMAScript trimStart includes BOM and its word boundaries are ASCII.
+    private static let headingSpace = #"\A[\p{Zs}\t-\r\u2028\u2029\uFEFF]*"#
+    private static let rootHeading = try! NSRegularExpression(
+        pattern: headingSpace + #">>> ROOT CONVERSATION START[ \t]*(?:[\r\n]|\z)"#, options: .caseInsensitive)
+    private static let reviewHeading = try! NSRegularExpression(
+        pattern: headingSpace + #"The following is the Codex agent (?:conversation )?history(?![a-z0-9_])"#,
+        options: .caseInsensitive)
+    private static let assessment = try! NSRegularExpression(
+        pattern: #"(?<![a-z0-9_])history added since your last approval assessment(?![a-z0-9_])"#,
+        options: .caseInsensitive)
+    private static let rootLine = try! NSRegularExpression(
+        pattern: #"(?:\A|[\r\n\u2028\u2029])>>> ROOT CONVERSATION START[ \t]*(?=[\r\n\u2028\u2029]|\z)"#,
+        options: .caseInsensitive)
+
+    public static func isReviewHistory(_ text: String) -> Bool {
+        if let first = text.utf8.first, first > 32, first < 128,
+           first != 62, first != 84, first != 116 { return false } // Only >, T, t or whitespace can start a header.
+        let head = String(decoding: text.utf16.prefix(1_024), as: UTF16.self)
+        let range = NSRange(location: 0, length: head.utf16.count)
+        if rootHeading.firstMatch(in: head, range: range) != nil { return true }
+        guard reviewHeading.firstMatch(in: head, range: range) != nil else { return false }
+        return assessment.firstMatch(in: head, range: range) != nil ||
+            rootLine.firstMatch(in: text, range: NSRange(location: 0, length: text.utf16.count)) != nil
+    }
+
     public let sourceID: UUID?
     public let role: Role
     public let topic: Topic
+    public let history: History
     public let correctionsOnly: Bool
     public let scope: Scope
     public let term: String
     public let quoted: Bool
-    public private(set) var typedRole: Role = .any
-    public private(set) var typedTopic: Topic = .any
+    public let typedRole: Role
+    public let typedTopic: Topic
+    public let typedHistory: History
+    public let typedConflict: String?
+    public var effectiveHistory: History { typedHistory == .any ? history : typedHistory }
     public var messagesOnly: Bool { quoted || scope == .messages }
     public var conflictingFilters: Bool {
+        typedConflict != nil ||
         (role != .any && typedRole != .any && role != typedRole) ||
-        (topic != .any && typedTopic != .any && topic != typedTopic)
+        (topic != .any && typedTopic != .any && topic != typedTopic) ||
+        (history != .any && typedHistory != .any && history != typedHistory)
     }
 
     public init(_ text: String, sourceID: UUID? = nil, role: Role = .any, topic: Topic = .any,
-                scope: Scope = .allFields, correctionsOnly: Bool = false) {
+                history: History = .any, scope: Scope = .allFields, correctionsOnly: Bool = false) {
         self.sourceID = sourceID
         self.role = role
         self.topic = topic
+        self.history = history
         self.scope = scope
         self.correctionsOnly = correctionsOnly
+        // Selectors intersect. A repeated restriction is harmless, while
+        // silently replacing an earlier restriction can change the speaker.
+        var speaker = Role.any, subject = Topic.any, reviews = History.any
+        var conflict: String?
+        func restrict<T: Equatable>(_ current: inout T, to next: T, any: T, field: String) {
+            if next == any || next == current { return }
+            if current == any { current = next }
+            else if conflict == nil { conflict = field }
+        }
         var rest = text.trimmingCharacters(in: .whitespacesAndNewlines)[...]
         while !rest.isEmpty {
             let end = rest.firstIndex(where: \.isWhitespace) ?? rest.endIndex
             let token = rest[..<end].lowercased().folding(options: .diacriticInsensitive, locale: .current)
             if token.hasPrefix("role:"), let value = Role(rawValue: String(token.dropFirst(5))) {
-                typedRole = value
+                restrict(&speaker, to: value, any: .any, field: "role")
             } else if token.hasPrefix("topic:"), let value = Topic.parse(String(token.dropFirst(6))) {
-                typedTopic = value
+                restrict(&subject, to: value, any: .any, field: "topic")
+            } else if token == "history:hide" {
+                restrict(&reviews, to: .hide, any: .any, field: "record type")
+            } else if token == "history:only" {
+                restrict(&reviews, to: .only, any: .any, field: "record type")
             } else { break }
             rest = rest[end...].drop(while: \.isWhitespace)
         }
+        self.typedRole = speaker
+        self.typedTopic = subject
+        self.typedHistory = reviews
+        self.typedConflict = conflict
         let pairs: [Character: Character] = ["\"": "\"", "'": "'", "“": "”", "‘": "’", "«": "»"]
         if let first = rest.first, let last = pairs[first], rest.last == last, rest.dropFirst().first != nil {
             quoted = true
@@ -87,7 +154,7 @@ public struct LibraryQuery: Equatable, Sendable {
         }
     }
 
-    fileprivate func includes(_ record: InteractionRecord, in vault: VaultContents) -> Bool {
+    fileprivate func matchesMetadata(_ record: InteractionRecord, in vault: VaultContents) -> Bool {
         guard !conflictingFilters, sourceID == nil || sourceID == record.sourceID,
               role.includes(record.role), typedRole.includes(record.role),
               !correctionsOnly || vault.manualTopics?[record.id] != nil else { return false }
@@ -111,6 +178,7 @@ public struct LibraryResult: Identifiable, Sendable, Equatable {
     public let id: String
     public let recordIndex: Int
     public let field: Field
+    public let isReviewHistory: Bool
     public let value: String?
     public let range: NSRange?
 
@@ -175,7 +243,9 @@ public struct LibraryOccurrences: Sendable {
         guard !query.term.isEmpty else { return }
         for (index, record) in messages.enumerated() {
             if Task.isCancelled { return }
-            guard query.includes(record, in: vault) else { continue }
+            guard query.matchesMetadata(record, in: vault) else { continue }
+            if query.effectiveHistory != .any,
+               !query.effectiveHistory.includes(LibraryQuery.isReviewHistory(record.text)) { continue }
             let text = record.text as NSString
             var cursor = 0
             let start = count
@@ -225,17 +295,28 @@ public extension VaultContents {
     }
 
     func searchResults(_ query: LibraryQuery) -> [LibraryResult] {
-        if query.conflictingFilters || (query.quoted && query.term.isEmpty) { return [] }
+        libraryMatches(query).rows
+    }
+
+    /// Count matching review histories before applying the record-type
+    /// filter, with all other query restrictions in effect.
+    func libraryMatches(_ query: LibraryQuery) -> (rows: [LibraryResult], reviewCount: Int) {
+        if query.conflictingFilters || (query.quoted && query.term.isEmpty) { return ([], 0) }
         func contains(_ candidate: String) -> Bool { candidate.localizedStandardContains(query.term) }
         let metadata = !query.term.isEmpty && !query.messagesOnly
         let namedProjects = metadata ? (projects ?? []).filter { contains($0.name) } : []
         let assignments = namedProjects.isEmpty ? [:] : ProjectEvidence.effectiveProjectAssignments(in: self)
         var matches: [LibraryResult] = []
+        var reviewCount = 0
         for (index, record) in records.enumerated() {
-            if index.isMultiple(of: 16) && Task.isCancelled { return [] }
-            guard query.includes(record, in: self) else { continue }
+            if index.isMultiple(of: 16) && Task.isCancelled { return ([], 0) }
+            guard query.matchesMetadata(record, in: self) else { continue }
             func append(_ field: LibraryResult.Field, _ value: String? = nil, range: NSRange? = nil) {
-                matches.append(LibraryResult(id: record.id, recordIndex: index, field: field, value: value, range: range))
+                let review = LibraryQuery.isReviewHistory(record.text)
+                if review { reviewCount += 1 }
+                guard query.effectiveHistory.includes(review) else { return }
+                matches.append(LibraryResult(id: record.id, recordIndex: index, field: field,
+                                             isReviewHistory: review, value: value, range: range))
             }
             if query.term.isEmpty {
                 append(.filters)
@@ -253,12 +334,13 @@ public extension VaultContents {
                 }
             }
         }
-        return matches.sorted { lhs, rhs in
+        matches.sort { lhs, rhs in
             if (lhs.field == .message) != (rhs.field == .message) { return lhs.field == .message }
             let left = records[lhs.recordIndex].timestamp ?? .distantPast
             let right = records[rhs.recordIndex].timestamp ?? .distantPast
             return left == right ? lhs.id < rhs.id : left > right
         }
+        return (matches, reviewCount)
     }
 
     /// Keep the import order when opening the file that contains a search result.

@@ -420,17 +420,32 @@ const ModelActivity = (() => {
   const coverageMemo=new WeakMap();
   function coverage(data,temporary) {
     const saved=data && coverageMemo.get(data);
-    if (saved) return saved;
+    if (saved) return saved.result;
     const result={total:0,manual:0,qwen:0,builtin:0,unchecked:0,unclassified:0,skipped:0,pending:0};
     if (!data) return result;
+    // Use the fixed topic list, never free-form strings or counts from the
+    // evaluation history. A corrected multi-topic record can occupy several
+    // categories, but can only add one to any individual count.
+    const labels=new Map((options.labels ?? []).map(name=>[name.toLowerCase(),name]));
+    const byTopic=new Map();
     for (const record of data.records) {
       result.total++;
       const id=record.id;
       const manual=TopicCorrections.get(data,record);
       const temporaryResult=temporary?.get(id);
-      const tags=manual ?? temporaryResult ?? data.recordTags?.[id];
+      const tags=manual ?? temporaryResult ?? (data.recordTags && Object.hasOwn(data.recordTags,id)
+        ? data.recordTags[id] : undefined);
       const engine=temporaryResult ? "qwen" : data.recordTagEngines?.[id];
       if (Array.isArray(tags) && !tags.length) result.unclassified++;
+      if (Array.isArray(tags) && tags.length) {
+        const seen=tags.length>1 ? new Set() : null;
+        for (const tag of tags) {
+          const name=typeof tag==="string" && labels.get(tag.toLowerCase());
+          if (!name || seen?.has(name)) continue;
+          seen?.add(name);
+          byTopic.set(name,(byTopic.get(name) ?? 0)+1);
+        }
+      }
       if (manual!==null) { result.manual++; continue; }
       if (engine==="qwen-skipped") result.skipped++;
       if (!Array.isArray(tags)) result.unchecked++;
@@ -438,8 +453,57 @@ const ModelActivity = (() => {
       else result.builtin++;
     }
     result.pending=result.total-result.manual-result.qwen-result.skipped;
-    coverageMemo.set(data,result);
+    byTopic.set("Unclassified",result.unclassified);
+    byTopic.set("Not evaluated",result.unchecked);
+    coverageMemo.set(data,{result,byTopic});
     return result;
+  }
+  // Build the small set of links only on demand. Keep no message references
+  // on controls, and wait for the batch snapshot before offering navigation.
+  function topicPanel(byId,select) {
+    const panel=byId("current-topics"), list=byId("current-topic-grid"), note=byId("current-topic-note");
+    let shown;
+    function clear() {
+      shown=null;
+      panel.open=false;
+      list.replaceChildren();
+      note.textContent="";
+    }
+    function refresh() {
+      const data=options.data?.();
+      panel.hidden=!data?.records?.length;
+      if (panel.hidden || !panel.open) { if (shown) clear(); return; }
+      if (options.run?.()) {
+        if (shown!==true) {
+          shown=true;
+          list.replaceChildren();
+          note.textContent="Current topics will refresh when this run ends.";
+        }
+        return;
+      }
+      coverage(data,options.temporary?.());
+      const {byTopic}=coverageMemo.get(data);
+      if (shown===byTopic) return;
+      shown=byTopic;
+      note.textContent="Choose a topic to replace the Dataset filters. Corrections take priority. "+
+        "A message can count in several topics. Unclassified means no topic was assigned. Not evaluated means no result yet.";
+      const rows=[...byTopic].sort(([a,n],[b,m])=>m-n || a.localeCompare(b));
+      list.replaceChildren(...rows.map(([name,n])=>{
+        const count=n.toLocaleString();
+        const link=button(name,()=>{
+          if (!panel.open || shown!==byTopic || options.run?.() || !list.contains(link)) return;
+          panel.open=false;
+          select(name);
+        });
+        link.dataset.topic=name;
+        link.disabled=n===0;
+        link.setAttribute("aria-label",name+" · "+count+(n===1 ? " message" : " messages")+" · Show in Dataset");
+        link.append(el("strong",count));
+        return link;
+      }));
+    }
+    panel.addEventListener("toggle",refresh);
+    return {refresh,clear};
   }
   function describe(data,history,run,reader=false,temporary=null) {
     const n=coverage(data,temporary);
@@ -858,7 +922,7 @@ const ModelActivity = (() => {
       previous.dialog.remove();
     }
   }
-  return {start,open,clear,closeBrief,summary,estimate,coverage,describe,invalidateCoverage:data=>coverageMemo.delete(data),
+  return {start,open,clear,closeBrief,summary,estimate,coverage,topicPanel,describe,invalidateCoverage:data=>coverageMemo.delete(data),
     topics:TopicCorrections,refresh:()=>render(),
     configure(action,host={}) { choose=action; options=host; },
     loading(message) { issue=""; state=message || "Loading model"; render(); },

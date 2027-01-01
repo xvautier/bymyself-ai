@@ -287,7 +287,8 @@ enum OfflineProjectCheck {
               ActivityCount.label(1, "Qwen call") == "1 Qwen call",
               ActivityCount.label(1, "output token") == "1 output token",
               ActivityCount.label(19, "message") == "19 messages",
-              VaultWindowIdentity.title(review: true, version: "1.0", build: "42") == "bymyself.ai · Read-only review",
+              VaultWindowIdentity.title(review: true, version: "1.0", build: "42") == "bymyself.ai · Read-only review · Build 42",
+              VaultWindowIdentity.title(review: true, version: nil, build: nil) == "bymyself.ai · Read-only review",
               VaultWindowIdentity.title(review: false, version: "1.0", build: "42").contains("Build 42")
         else { throw Failure.activity }
         let ledger = log.evaluations

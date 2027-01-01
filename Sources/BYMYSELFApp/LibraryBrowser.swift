@@ -30,6 +30,11 @@ private struct LibraryRequest: Equatable, Sendable {
 }
 
 private extension LibraryResult {
+    func sourceLabel(_ record: InteractionRecord) -> String {
+        let role = record.role.capitalized + (isReviewHistory ? " · Review history" : "")
+        return role + " · " + record.sourceName
+    }
+
     func explanation(for query: LibraryQuery) -> AttributedString? {
         let name: String
         switch field {
@@ -82,6 +87,7 @@ struct LibraryBrowser: View {
     @State private var correctionsOnly = false
     @State private var role = LibraryQuery.Role.any
     @State private var topic = LibraryQuery.Topic.any
+    @State private var history = LibraryQuery.History.any
     @State private var scope = LibraryQuery.Scope.allFields
     @State private var showHelp = false
     @State private var showMetadata = false
@@ -90,39 +96,49 @@ struct LibraryBrowser: View {
     @State private var results: [LibraryResult] = []
     @State private var textMatchCount = 0
     @State private var chatCount = 0
+    @State private var reviewCount = 0
     @State private var revision = UUID()
     @FocusState private var searchFocused: Bool
 
     private var hasCorrections: Bool { contents.manualTopics?.isEmpty == false }
 
     private var filtering: Bool {
-        role != .any || topic != .any || scope != .allFields || correctionsOnly || !search.isEmpty
+        role != .any || topic != .any || history != .any || scope != .allFields || correctionsOnly || !search.isEmpty
     }
 
     private func resetFilters() {
         search = ""
         role = .any
         topic = .any
+        history = .any
         scope = .allFields
         correctionsOnly = false
         searchFocused = true
     }
 
     var body: some View {
-        let query = LibraryQuery(search, sourceID: sourceID, role: role, topic: topic, scope: scope,
+        let query = LibraryQuery(search, sourceID: sourceID, role: role, topic: topic, history: history, scope: scope,
                                  correctionsOnly: correctionsOnly && hasCorrections)
         let request = LibraryRequest(query: query, in: contents)
         GeometryReader { size in
             let compact = size.size.height < 375
             VStack(spacing: 0) {
-                searchControls(query, compact: compact)
+                searchControls(query, compact: compact, narrow: size.size.width < 560)
                 Divider()
                 if delivered != request {
                     ProgressView("Searching on this Mac…")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if query.conflictingFilters {
                     WorkbenchEmpty(title: "Filters disagree",
-                                   message: "Change the role or topic in your search or use Reset to start again.",
+                                   message: query.typedConflict.map {
+                                       "Keep one \($0) filter in your search or use Reset to start again."
+                                   } ?? "Match the role, topic or record type in your search to the menus, or use Reset.",
+                                   symbol: "line.3.horizontal.decrease.circle")
+                } else if results.isEmpty && query.effectiveHistory == .hide && reviewCount > 0 {
+                    WorkbenchEmpty(title: "Only review histories matched",
+                                   message: reviewSummary(query) + ". " + (query.typedHistory == .hide
+                                    ? "Remove history:hide or use Reset to see these records."
+                                    : "Choose All records to see these matches."),
                                    symbol: "line.3.horizontal.decrease.circle")
                 } else if results.isEmpty {
                     WorkbenchEmpty(title: filtering ? "No matching messages" : "No messages in this source",
@@ -143,15 +159,15 @@ struct LibraryBrowser: View {
             }
             guard !Task.isCancelled else { return }
             let worker = Task.detached(priority: .userInitiated) {
-                let rows = request.snapshot.searchResults(query)
+                let (rows, reviews) = request.snapshot.libraryMatches(query)
                 var chats = Set<String>()
                 for row in rows {
                     if Task.isCancelled { break }
                     chats.insert(ProjectEvidence.conversationKey(for: request.snapshot.records[row.recordIndex]))
                 }
-                return (rows, rows.prefix(while: { $0.field == .message }).count, chats.count)
+                return (rows, rows.prefix(while: { $0.field == .message }).count, chats.count, reviews)
             }
-            let (rows, textRows, conversations) = await withTaskCancellationHandler {
+            let (rows, textRows, conversations, reviews) = await withTaskCancellationHandler {
                 await worker.value
             } onCancel: { worker.cancel() }
             guard !Task.isCancelled else { return }
@@ -159,6 +175,7 @@ struct LibraryBrowser: View {
             results = rows
             textMatchCount = textRows
             chatCount = conversations
+            reviewCount = reviews
             delivered = request
         }
         .onDisappear {
@@ -186,10 +203,28 @@ struct LibraryBrowser: View {
         }
     }
 
-    private func searchControls(_ query: LibraryQuery, compact: Bool) -> some View {
+    private func reviewSummary(_ query: LibraryQuery) -> String {
+        let number = reviewCount.formatted() + (reviewCount == 1 ? " review history" : " review histories")
+        return query.effectiveHistory == .hide ? number + " hidden" : number
+    }
+
+    private var resetButton: some View {
+        Button("Reset", action: resetFilters)
+            .disabled(!filtering)
+            .help("Clear search text and filters within this source")
+            .accessibilityIdentifier("search-reset")
+    }
+
+    private func searchControls(_ query: LibraryQuery, compact: Bool, narrow: Bool) -> some View {
         VStack(alignment: .leading, spacing: compact ? 5 : 8) {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(WorkbenchTheme.muted).accessibilityHidden(true)
+                Button { searchFocused = true } label: {
+                    Label("Find in Dataset", systemImage: "magnifyingglass").labelStyle(.iconOnly)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(WorkbenchTheme.muted)
+                .keyboardShortcut("f", modifiers: .command)
+                .help("Focus search (⌘F)")
                 TextField("Search messages or metadata", text: $search)
                     .textFieldStyle(.plain)
                     .focused($searchFocused)
@@ -212,6 +247,7 @@ struct LibraryBrowser: View {
                         .help("Show only messages with topics you set")
                         .accessibilityIdentifier("filter-topic-corrections")
                 }
+                if narrow { resetButton.controlSize(.small) }
                 Button { showHelp.toggle() } label: {
                     Label("Search tips", systemImage: "questionmark.circle").labelStyle(.iconOnly)
                 }
@@ -221,19 +257,21 @@ struct LibraryBrowser: View {
                     VStack(alignment: .leading, spacing: 9) {
                         Text("Search tips").font(.headline)
                         Text("Use quotes to find a phrase in messages only. For example, “offline sync” ignores matching file names.")
-                        Text(verbatim: "role:user topic:Unclassified “release date”")
+                        Text(verbatim: "role:user history:hide “release date”")
                             .font(WorkbenchTheme.mono(12, bold: true))
-                        Text("Typed filters combine with the menus. Unclassified means the result has no topic. Not evaluated means no result has been saved.")
-                        Text("Use ⌘G for the next match and ⌥⌘G for the previous one.")
+                        Text("Role uses the recorded sender. A user record can be a Codex approval review that repeats earlier messages. Use history:hide to skip these records or history:only to inspect them.")
+                        Text("Open conversation keeps the surrounding messages. Match navigation follows your filters.")
+                        Text("Use one value per filter. Typed filters combine with menus. Unclassified means the result has no topic. Not evaluated means no result has been saved.")
+                        Text("Use ⌘F to focus search, ⌘G for the next match and ⌥⌘G for the previous one.")
                     }
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: 295).padding(15)
+                    .frame(width: 332).padding(15)
                 }
             }
             .padding(compact ? 4 : 8)
             .background(WorkbenchTheme.panel)
             .overlay { Rectangle().strokeBorder(WorkbenchTheme.edge).allowsHitTesting(false) }
-            HStack(alignment: .bottom, spacing: 7) {
+            HStack(alignment: .bottom, spacing: narrow ? 5 : 7) {
                 VStack(alignment: .leading, spacing: 2) {
                     if !compact { Text("Role").font(.caption) }
                     Picker("Role", selection: $role) {
@@ -242,6 +280,7 @@ struct LibraryBrowser: View {
                         }
                     }
                     .labelsHidden().accessibilityIdentifier("search-role")
+                    .help("The recorded sender. User records can include Codex approval reviews.")
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     if !compact { Text("Topic").font(.caption) }
@@ -254,6 +293,18 @@ struct LibraryBrowser: View {
                     }
                     .labelsHidden().accessibilityIdentifier("search-topic")
                 }
+                .layoutPriority(1)
+                VStack(alignment: .leading, spacing: 2) {
+                    if !compact { Text("Record type").font(.caption) }
+                    Picker("Record type", selection: $history) {
+                        ForEach(LibraryQuery.History.allCases, id: \.self) { item in
+                            Text(item.label).tag(item)
+                        }
+                    }
+                    .labelsHidden().accessibilityIdentifier("search-history")
+                    .help("Codex approval reviews can repeat earlier messages. Hide them in search or show just those records.")
+                }
+                .layoutPriority(1)
                 VStack(alignment: .leading, spacing: 2) {
                     if !compact { Text("Search in").font(.caption) }
                     Picker("Search in", selection: $scope) {
@@ -262,23 +313,23 @@ struct LibraryBrowser: View {
                     }
                     .labelsHidden().accessibilityIdentifier("search-scope")
                 }
-                Button("Reset", action: resetFilters)
-                    .disabled(!filtering)
-                    .help("Clear search text and filters within this source")
-                    .accessibilityIdentifier("search-reset")
+                if !narrow { resetButton }
             }
             .controlSize(.small)
-            if query.quoted || query.typedTopic != .any || query.typedRole != .any {
+            if !query.conflictingFilters && (query.quoted || query.typedTopic != .any || query.typedRole != .any || query.typedHistory != .any) {
                 let labels = [
                     query.typedRole != .any ? "Role · " + query.typedRole.rawValue.capitalized : nil,
                     query.typedTopic != .any ? "Topic · " + query.typedTopic.label : nil,
+                    query.typedHistory != .any ? query.typedHistory.label : nil,
                     query.quoted ? "Quoted phrase · messages only" : nil
                 ].compactMap { $0 }
                 Text(labels.joined(separator: "   ")).font(.caption).foregroundStyle(WorkbenchTheme.muted)
+                    .help(labels.joined(separator: "   "))
                     .lineLimit(1).accessibilityIdentifier("search-applied-filters")
             }
         }
-        .padding(compact ? 6 : 11)
+        .padding(.horizontal, compact || narrow ? 6 : 11)
+        .padding(.vertical, compact ? 6 : 11)
     }
 
     private func resultList(_ query: LibraryQuery, compact: Bool) -> some View {
@@ -292,6 +343,12 @@ struct LibraryBrowser: View {
                     Text(verbatim: total + " · " + chats)
                         .font(.caption.weight(.semibold)).lineLimit(2)
                         .accessibilityIdentifier("search-summary")
+                    if reviewCount > 0 {
+                        Text(verbatim: reviewSummary(query))
+                            .font(.caption).lineLimit(2)
+                            .accessibilityIdentifier("search-review-count")
+                            .help("Review histories matching this search before the record type filter. The chat keeps all messages for context.")
+                    }
                     if !query.term.isEmpty && textMatchCount != results.count {
                         Text("\(textMatchCount.formatted()) in text · \((results.count - textMatchCount).formatted()) in metadata")
                             .font(.caption).lineLimit(2)
@@ -308,9 +365,10 @@ struct LibraryBrowser: View {
                                 Text(reason).font(.caption.bold()).lineLimit(1).help(result.value ?? "")
                             }
                             Text(result.snippet(in: record.text).highlighted).lineLimit(3)
-                            Text(verbatim: "\(record.role.capitalized) · \(record.sourceName)")
+                            Text(verbatim: result.sourceLabel(record))
                                 .font(WorkbenchTheme.mono(11))
                                 .lineLimit(1)
+                                .help(result.sourceLabel(record))
                         }
                         .padding(.vertical, 4)
                         .tag(result.id)
@@ -344,8 +402,8 @@ struct LibraryBrowser: View {
     private func metadata(_ record: InteractionRecord, result: LibraryResult, query: LibraryQuery) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                Text(verbatim: "\(record.role.capitalized) · \(record.sourceName)")
-                    .font(.headline).lineLimit(1).help(record.sourceName)
+                Text(verbatim: result.sourceLabel(record))
+                    .font(.headline).lineLimit(1).help(result.sourceLabel(record))
                 Spacer(minLength: 0)
                 if let date = record.timestamp {
                     Text(date.formatted(date: .abbreviated, time: .omitted))
@@ -397,9 +455,9 @@ struct LibraryBrowser: View {
         VStack(alignment: .leading, spacing: compact ? 4 : 7) {
             if compact {
                 HStack {
-                    let label = result.explanation(for: query) ?? AttributedString("\(record.role.capitalized) · \(record.sourceName)")
+                    let label = result.explanation(for: query) ?? AttributedString(result.sourceLabel(record))
                     Text(label).font(.caption.weight(.semibold))
-                        .lineLimit(1).help(result.value ?? record.sourceName)
+                        .lineLimit(1).help(result.value ?? result.sourceLabel(record))
                     Spacer(minLength: 0)
                     Button("Details", systemImage: "info.circle") { showMetadata.toggle() }
                         .controlSize(.small).fixedSize()
@@ -585,6 +643,9 @@ struct ConversationView: View {
                                 VStack(alignment: .leading, spacing: 6) {
                                     HStack {
                                         Text(message.role.capitalized).font(WorkbenchTheme.mono(13, bold: true))
+                                        if LibraryQuery.isReviewHistory(message.text) {
+                                            Text("Review history").font(.caption).foregroundStyle(WorkbenchTheme.muted)
+                                        }
                                         if isMatch {
                                             Text("Selected message").font(.callout).foregroundStyle(WorkbenchTheme.blue)
                                         }
@@ -797,7 +858,8 @@ private struct SearchPassageText: NSViewRepresentable {
             let record = page[index]
             if inConversation {
                 let date = record.timestamp?.formatted(date: .abbreviated, time: .shortened) ?? "Undated"
-                let title = "\(index+1) · \(record.role.capitalized) · \(date)\n"
+                let review = LibraryQuery.isReviewHistory(record.text) ? " · Review history" : ""
+                let title = "\(index+1) · \(record.role.capitalized)\(review) · \(date)\n"
                 text.append(NSAttributedString(string: title, attributes: heading))
             }
             context.coordinator.offsets[index] = NSRange(location: text.length, length: record.text.utf16.count)

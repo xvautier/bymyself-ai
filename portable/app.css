@@ -437,11 +437,6 @@ footer { text-align: center; padding: .65rem var(--gutter) 1.35rem; }
 }
 #results .result-snippet { font-weight: 400; font-family: Tahoma,Verdana,sans-serif; color: var(--ink); }
 #results button[aria-pressed=true] { background: var(--sky); box-shadow: inset 3px 0 var(--accent); }
-@media (max-width: 35rem) {
-  .ds-filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .ds-filters select { padding-inline: .3rem; }
-}
-
 #project-conversation[open] { display: flex; flex-direction: column; }
 #project-conversation > * { flex: none; }
 #project-conversation #project-conversation-messages {

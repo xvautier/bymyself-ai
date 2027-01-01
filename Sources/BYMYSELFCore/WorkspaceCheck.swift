@@ -7,6 +7,7 @@ public enum WorkspaceCheck {
         public let messages, conversations, sources, projects, assigned: Int
         public let withWorkspace, userMessages, veryLong, repeatedPrefix, wrappers: Int
         public let unfiled, senderMatches, unclassifiedMatches, unevaluated: Int
+        public let userHistories, otherUserMessages: Int
         public let builtInEvents, qwenEvents, invalidResults, skippedResults, taggedMessages: Int
         public let dominantTagCount, blankTags, distinctLabels, pendingQwen, corrections: Int
         public let suggestions, proposedConversations, duplicateTitles, homeMilliseconds: Int
@@ -22,7 +23,7 @@ public enum WorkspaceCheck {
                 "\(reviewedProjects) review points · \(changedProjects) with changes",
                 "\(userMessages) user messages · \(veryLong) over 12 KiB · \(wrappers) review histories · \(repeatedPrefix) repeated long starts",
                 "\(builtInEvents) built-in evaluations · \(qwenEvents) Qwen events · \(pendingQwen) remaining",
-                "\(invalidResults) invalid results · \(skippedResults) skipped · \(blankTags) model abstentions",
+                "\(invalidResults) invalid results · \(skippedResults) skipped · \(blankTags) empty model topic lists",
                 "Dataset filters · \(senderMatches) user · \(unclassifiedMatches) unclassified · \(unevaluated) not evaluated",
                 "\(distinctLabels) model labels across \(taggedMessages) evaluated messages · most frequent on \(dominantTagCount) · \(corrections) manual corrections",
                 "\(simulatedProjectMessages) messages in the test project · \(briefHighlights) highlights · \(timelineItems) timeline items",
@@ -54,7 +55,7 @@ public enum WorkspaceCheck {
             if r.role == "user" { user += 1 }
             if r.text.utf8.count > 12_288 { long += 1 }
             if r.text.utf8.count >= 400, !prefixes.insert(String(r.text.prefix(320))).inserted { repeats += 1 }
-            if r.text.hasPrefix("The following is the Codex agent history") || r.text.contains(">>> ROOT CONVERSATION START") { wrappers += 1 }
+            if LibraryQuery.isReviewHistory(r.text) { wrappers += 1 }
             if data.needsQwen(r) { pending += 1 }
             if let labels = data.recordTags?[r.id] {
                 evaluated += 1
@@ -69,7 +70,8 @@ public enum WorkspaceCheck {
         let repeatTitles = proposed.count - Set(proposed.map {
             $0.title.replacingOccurrences(of: #" · \d+$"#, with: "", options: .regularExpression)
         }).count
-        let role = data.searchResults(LibraryQuery("role:user")).count
+        let senders = data.libraryMatches(LibraryQuery("role:user"))
+        let role = senders.rows.count
         let unlabeled = data.searchResults(LibraryQuery("topic:Unclassified")).count
         let unseen = data.searchResults(LibraryQuery("", topic: .unevaluated)).count
         try Task.checkCancellation()
@@ -132,7 +134,8 @@ public enum WorkspaceCheck {
         return Report(messages:data.records.count, conversations:conversations.count, sources:data.sources.count,
             projects:home.projects.count, assigned:linked.count, withWorkspace:workspace.count, userMessages:user,
             veryLong:long, repeatedPrefix:repeats, wrappers:wrappers, unfiled:home.unfiledCount ?? 0,
-            senderMatches:role, unclassifiedMatches:unlabeled, unevaluated:unseen, builtInEvents:events.count-qwen,
+            senderMatches:role, unclassifiedMatches:unlabeled, unevaluated:unseen,
+            userHistories:senders.reviewCount, otherUserMessages:role-senders.reviewCount, builtInEvents:events.count-qwen,
             qwenEvents:qwen, invalidResults:events.filter { $0.invalidOutput == true }.count,
             skippedResults:events.filter { $0.skipped == true }.count, taggedMessages:evaluated,
             dominantTagCount:tags.values.max() ?? 0, blankTags:blanks, distinctLabels:tags.count, pendingQwen:pending, corrections:data.manualTopics?.count ?? 0,
@@ -141,5 +144,33 @@ public enum WorkspaceCheck {
             reviewedProjects:reviewed.count, changedProjects:reviewed.filter { $0.added+$0.changed+$0.removed>0 }.count,
             simulatedProjectMessages:messages, questions:asked, answers:answers, citations:citations, invalidCitations:invalid,
             briefHighlights:highlights, timelineItems:timeline, handoffReady:handoff, totalMilliseconds:elapsed())
+    }
+}
+
+/// A distribution of the current, visible topics. Historical retries and
+/// stale records have no effect. Keep these counts out of the review export.
+public struct CurrentTopic: Identifiable, Sendable, Equatable {
+    public let name: String
+    public let count: Int
+    public var id: String { name }
+    public var query: String { name == "Not evaluated" ? "topic:unevaluated" : "topic:" + name }
+
+    public static func counts(in data: VaultContents) -> [CurrentTopic] {
+        let labels = LocalTagger.availableTags
+        let allowed = Dictionary(uniqueKeysWithValues: labels.map { ($0.lowercased(), $0) })
+        var totals: [String:Int] = [:]
+        for record in data.records {
+            guard let tags = data.topics(for: record) else {
+                totals["Not evaluated",default:0] += 1
+                continue
+            }
+            if tags.isEmpty { totals["Unclassified",default:0] += 1 }
+            for name in Set(tags.compactMap({ allowed[$0.lowercased()] })) {
+                totals[name,default:0] += 1
+            }
+        }
+        return totals.map { CurrentTopic(name:$0.key,count:$0.value) }.sorted {
+            $0.count == $1.count ? $0.name < $1.name : $0.count > $1.count
+        }
     }
 }

@@ -351,6 +351,10 @@ async function verifyActivityHistory(page, url, folder, edition) {
   await page.click("#import");
   await page.locator("#status").filter({hasText:/Imported 3,?211/}).waitFor();
   await page.click("#classification-tab");
+  const unchecked=page.locator('#current-topic-grid button[data-topic="Not evaluated"]');
+  await page.locator("#current-topics summary").click();
+  await unchecked.filter({hasText:"3,211"}).waitFor();
+  assert.ok(await page.isDisabled('#current-topic-grid button[data-topic="Unclassified"]'));
   // Open the modal on the same event loop turn, before the first scheduled chunk.
   await page.evaluate(()=>{
     document.querySelector("#enable-inference").click();
@@ -358,6 +362,8 @@ async function verifyActivityHistory(page, url, folder, edition) {
     document.querySelector(".ma-pause").click();
   });
   assert.equal(await dialog.locator(".ma-pause").textContent(),"Resume");
+  assert.equal(await page.locator("#current-topic-grid button").count(),0);
+  assert.match(await page.textContent("#current-topic-note"),/refresh when this run ends/);
   assert.match(await dialog.locator(".ma-run").textContent(),/Built-in.*Paused/);
   assert.equal(await dialog.locator(".ma-call").count(),0);
   await dialog.locator(".ma-stop").click();
@@ -382,6 +388,9 @@ async function verifyActivityHistory(page, url, folder, edition) {
   await shot("built-in");
   await dialog.locator(".ma-evaluations").click();
   await page.locator("#inference-log-entries").waitFor();
+  assert.equal(await unchecked.locator("strong").textContent(),"0");
+  assert.ok(await unchecked.isDisabled());
+  await page.locator("#current-topics summary").click();
   assert.equal(await page.textContent("#inference-log-count"),"3,211");
   assert.match(await page.textContent("#coverage-history"),/3,211 evaluations.*3,211 built-in/);
   assert.match(await page.textContent("#coverage-log"),/0 Qwen calls in this log/);
@@ -566,6 +575,10 @@ async function verifyCorrections(page,url,folder,edition) {
   await page.fill("#search","Finance");
   assert.equal(await page.locator("#record-list button").count(),1);
   assert.match(await page.textContent("#message-meta"),/Your correction.*Finance/);
+  await page.click("#current-topics summary");
+  const correctedCount=page.locator('#current-topic-grid button[data-topic="Unclassified"] strong');
+  await correctedCount.waitFor();
+  const unclassifiedBefore=Number(await correctedCount.textContent());
   assert.ok(await page.isDisabled("#reader-one") && await page.isDisabled("#reader-batch"));
   assert.match(await page.textContent("#reader-batch"),/\(0\)/);
   await page.click("#reader-edit-topics");
@@ -580,12 +593,16 @@ async function verifyCorrections(page,url,folder,edition) {
   await choice("Unclassified").check();
   await apply();
   assert.equal(await page.locator("#record-list button").count(),0);
+  assert.equal(Number(await correctedCount.textContent()),unclassifiedBefore+1);
   assert.match(await page.textContent("#reader-topic-status"),/no longer matches/);
   await page.fill("#search","Unclassified");
   assert.equal(await page.locator("#record-list button").count(),2);
   await page.click("#reader-edit-topics");
   await page.dispatchEvent("#lock","click");
   assert.equal(await dialog.count(),0);
+  assert.equal(await page.textContent("#current-topic-grid"),"");
+  assert.equal(await page.textContent("#current-topic-note"),"");
+  assert.equal(await page.locator("#current-topics[open]").count(),0);
   assert.ok(!await page.locator("body").innerText().then(t=>t.includes(first.text)));
   await unlock();
   assert.match(await page.textContent("#message-meta"),/Your correction.*Finance/);
@@ -816,18 +833,30 @@ async function verifyDatasetSearch(page,url,folder,edition) {
     data.recordProjects={"row-4":[id]};
     data.recordTags={"row-891":["Finance"]};
     data.manualTopics={"row-891":[]};
+    data.inferenceEvents=Array.from({length:4},()=>({
+      id:crypto.randomUUID(),recordID:"row-891",projectNames:[],tags:["Design"],
+      inputTokens:12,timestamp:Date.UTC(2026,5,1)
+    }));
     data.records=Array.from({length:3211},(_,i)=>{
       if (i<891) data.recordTags["row-"+i]=[];
       else if (i>=892 && i<2000) data.recordTags["row-"+i]=["Finance"];
+      if (i===892) data.recordTags["row-"+i]=["Finance","Finance","Learning"];
       const thread=i<=60 || [1000,1100,1300].includes(i);
       const prefix=[1,2,53,1000,1100,1300].includes(i) ? "Ember ledger "+i+". " : "";
+      let text=prefix+(i===0 ? deep : i<117 ? phrase+" note "+i+"." :
+        i>=1700 && i<1817 ? "User feedback "+i : "Fixture "+i+".");
+      if ((i>=300 && i<599) || [5,52,117,118,891,1000].includes(i)) {
+        const header=i===5 ? "  " : i===52 ? "The following is the Codex agent conversation history.\n"+"x".repeat(1110)+"\n" :
+          "The following is the Codex agent history added since your last approval assessment.\n";
+        text=header+">>> ROOT CONVERSATION START\r\nuser: "+text+"\r\nassistant: Understood.\r\n<<< ROOT CONVERSATION END";
+      }
+      if (i===119) text="Instructions for history:hide or history:notes.\n>>> ROOT CONVERSATION START\nLiteral marker.";
       return {id:"row-"+i,sourceID:i===2 ? secondary : sourceID,
         sourceName:i===2 ? "Synthetic Codex alternate" : "Synthetic Codex",
         role:i<1065 ? "user" : i<3210 ? "assistant" : "transcript",
         relativePath:i===117 ? pathName : i===118 ? "Alder Café.md" : i===4 ? "plan.md" :
           thread ? "thread.jsonl" : "note-"+(i%102)+".jsonl",
-        timestamp:Date.UTC(2026,5,1,12,i),text:prefix+(i===0 ? deep : i<117 ? phrase+" note "+i+"." :
-          i>=1700 && i<1817 ? "User feedback "+i : "Fixture "+i+".")};
+        timestamp:Date.UTC(2026,5,1,12,i),text};
     });
     return vaultCore.sealVault(data,key,salt,'<template id="vault-payload"></template>');
   },{pass,pathName,phrase,deep});
@@ -857,9 +886,134 @@ async function verifyDatasetSearch(page,url,folder,edition) {
         await page.screenshot({path:path.join(process.env.BYMYSELF_DATASET_SCREENS,(reader?"reader-":"app-")+name+".png")});
     };
     assert.equal(await page.textContent("#matching-conversations"),"107 conversations");
+    // The current distribution counts the latest effective tags in the
+    // whole Dataset, ignoring stale evaluations and the active filters.
+    const card=topic=>page.locator('#current-topic-grid button[data-topic="'+topic+'"]');
+    const openTopics=async()=>{
+      if (!reader) await page.click("#classification-tab");
+      await page.locator("#current-topics summary").press("Enter");
+      await card("Finance").waitFor();
+    };
+    await page.fill("#search","history:only role:assistant");
+    await page.selectOption("#search-topic","Unclassified");
+    await page.selectOption("#search-scope","messages");
+    await page.check("#only-corrections");
+    if (reader) await page.selectOption("#source",{index:2});
+    await openTopics();
+    assert.equal(await page.locator("#current-topic-grid button").count(),4);
+    assert.equal(await card("Design").count(),0);
+    assert.equal(await card("Finance").locator("strong").textContent(),"1,108");
+    assert.equal(await card("Learning").locator("strong").textContent(),"1");
+    assert.equal(await card("Unclassified").locator("strong").textContent(),"892");
+    assert.equal(await card("Not evaluated").locator("strong").textContent(),"1,211");
+    await shot("topics");
+    await page.setViewportSize({width:320,height:720});
+    await page.locator("#current-topics").scrollIntoViewIfNeeded();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await shot("topic-narrow");
+    await card("Finance").press("Enter");
+    assert.equal(await page.evaluate(()=>document.activeElement.id),"search-topic");
+    assert.equal(await page.getAttribute("#dataset-tab","aria-pressed"),"true");
+    assert.equal(await page.inputValue("#search-topic"),"Finance");
+    assert.equal(await page.inputValue("#search"),"");
+    assert.equal(await page.inputValue("#search-scope"),"all");
+    assert.ok(!(await page.isChecked("#only-corrections")));
+    if (reader) assert.equal(await page.inputValue("#source"),"");
+    await count(1108);
+    await page.setViewportSize({width:1180,height:810});
+    await openTopics();
+    await card("Unclassified").click();
+    await count(892);
+    await openTopics();
+    await card("Not evaluated").click();
+    await count(1211);
+    await page.click("#clear-search");
+    const historyTally=()=>page.textContent("#matching-histories");
+    assert.equal(await historyTally(),"305 review histories");
+    await page.selectOption("#search-history","only");
+    await count(305);
+    assert.match(await first.innerText(),/Review history/);
+    await first.click();
+    assert.match(await page.textContent(reader ? "#message-title" : "#detail-title"),/Review history/);
+    assert.match(await page.textContent(detail),/>>> ROOT CONVERSATION START/);
+    await page.fill("#search",'role:user history:only topic:Unclassified “alder café”');
+    await count(2);
+    assert.equal(await historyTally(),"2 review histories");
+    await first.click();
+    await page.click(reader ? "#open-conversation" : "#read-conversation");
+    assert.equal(await page.textContent("#conversation-hit-position"),"Conversation hit 1 of 2");
+    await page.click("#conversation-hit-next");
+    assert.equal(await page.textContent("#conversation-hit-position"),"Conversation hit 2 of 2");
+    assert.ok(await page.locator((reader ? "#thread-messages" : "#project-conversation-messages")+" mark").evaluate(
+      m=>m.nextSibling.textContent.startsWith(" note 52.") && m.closest("li").textContent.includes("Review history")));
+    await page.click(reader ? "#close-thread" : "#project-conversation-close");
+    await page.fill("#search","history:hide");
+    assert.equal(await results.count(),0);
+    assert.match(await page.textContent("#search-applied"),/conflict/);
+    await page.click("#clear-search");
+    assert.equal(await page.inputValue("#search-history"),"any");
+    for (const [field,left,right] of [
+      ["Role","role:assistant","role:user"],
+      ["Topic","topic:Finance","topic:Unclassified"],
+      ["Record type","history:hide","history:only"]
+    ]) {
+      for (const query of [left+" "+right,right+" "+left+" "+right]) {
+        await page.fill("#search",query);
+        assert.equal(await results.count(),0);
+        assert.ok((await page.textContent("#search-applied")).startsWith(field+" filters conflict"));
+        assert.equal(await historyTally(),"");
+        assert.equal(await page.textContent(detail),"");
+      }
+    }
+    await page.fill("#search","role:user role:any role:USER history:only history:ONLY topic:any");
+    await count(305);
+    assert.equal(await historyTally(),"305 review histories");
+    await page.fill("#search","topic:unevaluated topic:not-evaluated topic:any");
+    await count(1211);
+    await page.fill("#search","history:notes");
+    await count(1);
+    await page.fill("#search",'history:hide "history:hide"');
+    await count(1);
+    assert.equal(await historyTally(),"0 review histories hidden");
+    await page.fill("#search","history:only source-only");
+    await count(1);
+    assert.equal(await historyTally(),"1 review history");
+    assert.match(await first.innerText(),/File · source-only/);
+    await page.fill("#search","history:hide source-only");
+    assert.equal(await results.count(),0);
+    assert.equal(await historyTally(),"1 review history hidden");
+    assert.match(await page.textContent("#empty"),/Remove history:hide/);
+    await page.fill("#search","source-only");
+    await page.selectOption("#search-history","hide");
+    assert.equal(await results.count(),0);
+    assert.match(await page.textContent("#empty"),/Choose All records/);
+    await page.selectOption("#search-history","any");
+    await count(1);
+    await page.fill("#search","role:user History:Hide");
+    await count(760);
+    assert.equal(await historyTally(),"305 review histories hidden");
+    await page.fill("#search","history:hide topic:Unclassified role:user");
+    await count(588);
+    assert.equal(await historyTally(),"304 review histories hidden");
+    await page.setViewportSize({width:320,height:720});
+    await page.click("#clear-search");
+    await page.selectOption("#search-history","hide");
+    await count(2906);
+    await page.locator("#search-role").scrollIntoViewIfNeeded();
+    await shot("history-filter");
+    await page.locator("#search-tips summary").press("Enter");
+    assert.ok(await page.isVisible("#history-help"));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await page.locator("#matching-histories").scrollIntoViewIfNeeded();
+    await shot("history");
+    await page.click("#clear-search");
+    assert.ok(!(await page.isVisible("#history-help")));
+    await page.setViewportSize({width:1180,height:810});
     await page.fill("#search","user");
     await count(1182);
     await page.selectOption("#search-scope","messages");
+    await count(422);
+    await page.selectOption("#search-history","hide");
     await count(117);
     await page.click("#clear-search");
     await page.selectOption("#search-role","user");
@@ -869,6 +1023,7 @@ async function verifyDatasetSearch(page,url,folder,edition) {
     await count(892);
     await page.check("#only-corrections");
     await count(1);
+    assert.equal(await historyTally(),"1 review history");
     assert.equal(await page.textContent("#matching-conversations"),"1 conversation");
     await page.click("#clear-search");
     assert.ok(!(await page.isChecked("#only-corrections")));
@@ -893,8 +1048,11 @@ async function verifyDatasetSearch(page,url,folder,edition) {
     await count(3211);
     assert.match(await first.innerText(),/Source · Synthetic Codex/);
     await page.fill("#search","assistant");
+    await count(2450);
+    await page.selectOption("#search-history","hide");
     await count(2145);
     assert.match(await first.innerText(),/Role · assistant/);
+    await page.click("#clear-search");
     await page.fill("#search","alder cafe");
     await count(118);
     await page.selectOption("#search-scope","messages");
@@ -986,8 +1144,12 @@ async function verifyDatasetSearch(page,url,folder,edition) {
     await page.fill("#search","topic:unclassified");
     await count(892);
     await page.fill("#search","role:user “Ember ledger”");
+    await page.selectOption("#search-history","hide");
+    await count(3);
+    assert.equal(await historyTally(),"1 review history hidden");
     await first.click();
     await page.click(openThread);
+    assert.equal(await page.textContent("#conversation-hit-position"),"Conversation hit 1 of 2");
     await page.dispatchEvent("#lock","click");
     assert.equal(await marker.count(),0);
     assert.equal(await source.textContent(),"");
@@ -995,13 +1157,18 @@ async function verifyDatasetSearch(page,url,folder,edition) {
     assert.equal(await page.inputValue("#search"),"");
     assert.equal(await page.inputValue("#search-role"),"any");
     assert.equal(await page.inputValue("#search-topic"),"any");
+    assert.equal(await page.inputValue("#search-history"),"any");
+    assert.equal(await historyTally(),"");
     assert.equal(await page.textContent("#search-applied"),"");
     assert.equal(await page.textContent("#matching-conversations"),"");
+    assert.equal(await page.textContent("#current-topic-grid"),"");
+    assert.equal(await page.textContent("#current-topic-note"),"");
+    assert.equal(await page.locator("#current-topics[open]").count(),0);
     assert.equal(await page.textContent("#search-hit-position"),"");
     assert.equal(await page.locator(detail+" mark").count(),0);
     assert.equal(await results.count(),0);
   }
-  console.log("PASS",edition,"and saved reader, 3,211 fictional rows, exact roles and topics, 117 phrase matches, 17 deep passages and scoped cross-page conversation hits.");
+  console.log("PASS",edition,"and saved reader, 3,211 fictional rows, exact roles and topics, 305 review histories, conflicting selectors, 117 phrase matches, 17 deep passages and scoped cross-page conversation hits.");
 }
 
 async function verify(browser, filename, edition, folder) {

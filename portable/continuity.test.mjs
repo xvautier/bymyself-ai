@@ -1070,3 +1070,44 @@ test("bare continuations are searchable transcripts, never the next task on Home
   assert.deepEqual(Array.from(claims,c=>c.text),[rows[0]]);
   assert.equal(data.records.length,rows.length);
 });
+
+test("repeated suggestion titles use different authored details without moving conversations", () => {
+  const data={records:[]};
+  const intro="We should review the calendar, deliveries, transport, seating, programs, reservations and invitations for the Lantern Festival on the island.";
+  const lines=["Update the lighthouse placards.","Prepare the school choir schedule.","Arrange the ferry tickets."];
+  for(let i=0;i<lines.length;i++){
+    const f={relativePath:"rollout-10000"+i+".jsonl",projectHint:"Lantern Festival",timestamp:i+1};
+    data.records.push(message("a"+i,intro,f),message("b"+i,lines[i],f),
+      message("c"+i,"The agent proposed replacing all signs before Thursday.",{...f,role:"assistant"}),
+      message("d"+i,"The password is mock"+i+" for our project.",f));
+  }
+  const home=api.home(data);
+  const offer=home.suggestions[0];
+  assert.equal(offer.name,"Lantern Festival");
+  assert.equal(offer.conversations.length,lines.length);
+  for (const [i,row] of offer.conversations.entries()){
+    assert.equal(row.title,lines[lines.length-i-1]);
+    assert.equal(home.unfiled.conversations.find(c=>c.key===row.key).title,(i+1)+". "+row.title);
+  }
+  const choice=offer.conversations[1];
+  const made=reader.accept(data,offer,[choice.key],"Island festival");
+  assert.equal(api.home(made.data).projects[0].messageCount,4);
+  const duplicate={records:data.records.filter(r=>!r.id.startsWith("b"))};
+  const same=api.home(duplicate).suggestions[0].conversations;
+  assert.equal(new Set(same.map(c=>c.title.replace(/ · \d+$/,""))).size,1);
+  assert.ok(same.every(c=>!/(mock|password|agent|replacing)/.test(c.title)));
+});
+
+test("when two long openings differ only near the end, show distinguishing words from the same chat", () => {
+  const lead="The orchestra needs a revised itinerary for this concert with multiple buses and the final stop at ";
+  const records=["Willow Hill","Cedar Forest","Birch Harbour"].map((place,i)=>message(
+    "item"+i,lead+place+".",{relativePath:"rollout-10000"+i+".jsonl",projectHint:"Orchestra",timestamp:i+1}));
+  const before=api.home({records}).suggestions[0];
+  const after=api.home({records:[...records].reverse()}).suggestions[0];
+  assert.equal(before.id,after.id);
+  for (const row of before.conversations) {
+    const source=records.find(r=>r.id===row.recordID);
+    assert.ok(row.title.startsWith("…") && source.text.endsWith(row.title.slice(1)));
+    assert.equal(after.conversations.find(c=>c.key===row.key).title,row.title);
+  }
+});

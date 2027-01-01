@@ -162,7 +162,9 @@ async function checkGuide(page) {
     await layout(page);
     await page.locator("#local-build summary").click();
     await page.locator("#search-tips summary").click();
-    assert.equal(await page.locator("#search-tips code").count(),3);
+    assert.equal(await page.locator(".search-examples code").count(),3);
+    assert.match(await page.locator("#record-guide").innerText(),/Hide review histories/);
+    assert.match(await page.locator("#record-examples").innerText(),/role:user history:hide/);
     await layout(page);
     await page.locator("#search-tips summary").click();
     if ((key==="portable" && page.viewportSize().width===390) || (mac && page.viewportSize().width===1440))
@@ -210,6 +212,11 @@ async function checkGuide(page) {
       assert.match(body,/Model Activity/);
       assert.match(body,/Comparing repeated labels/);
       assert.match(body,/New in local preview 22/);
+      assert.match(body,/Local preview 23 adds Record type/);
+      assert.match(body,/role:user history:hide “ship the mobile app on Friday”/);
+      assert.match(body,/history:only/);
+      assert.match(body,/Classification → Current topics/);
+      assert.equal(body.includes("Ask & verify"),mac);
       assert.match(body,/role:user “offline sync”/);
       assert.match(body,/Edit topics/);
       assert.equal(body.includes("Use less CPU"),mac);
@@ -242,6 +249,9 @@ async function checkGuide(page) {
   await anchor("new-vault");
   await page.goto(home+"#first-project");
   await anchor("first-project");
+  await checkTrace(page);
+  await page.goBack();
+  await anchor("first-project");
   await page.locator('.journey-tip a[href="#suggestion"]').click();
   await page.locator("#review-actions:visible").waitFor();
   assert.match(await page.locator("#evidence").innerText(), /outside project/i);
@@ -251,6 +261,73 @@ async function checkGuide(page) {
   await page.goto(home+"#model-activity");
   await anchor("model-activity");
   await page.goto(home);
+}
+
+// A review can have the same role as the original author. Practice filtering
+// the dataset without admitting a third source into the project or the draft.
+async function checkTrace(page) {
+  const role = page.locator("#trace-role");
+  const type = page.locator("#trace-record");
+  const hits = page.locator("#trace-hits li:visible");
+  const citation = page.locator("#passages mark:visible");
+  const link = page.locator('.journey-tip a[href="#trace-plan"]');
+  await link.press("Enter");
+  await page.waitForURL(home+"#trace-plan");
+  await page.locator("#trace-plan[open]").waitFor();
+  assert.ok(await page.locator("#trace-plan summary:focus").count());
+  assert.equal(await hits.count(),3);
+  assert.deepEqual(await page.locator("#trace-hits mark").allTextContents(),["Friday","Friday","Friday"]);
+  assert.equal(await hits.last().locator("p").innerText(),passages[0]);
+  assert.ok((await hits.first().innerText()).includes(passages[0]));
+  await page.keyboard.press("Tab");
+  assert.ok(await role.evaluate(el=>el===document.activeElement));
+  await page.keyboard.press("u");
+  assert.equal(await role.inputValue(),"user");
+  assert.equal(await hits.count(),2);
+  assert.match(await hits.first().innerText(),/review history/);
+  await page.keyboard.press("Tab");
+  assert.ok(await type.evaluate(el=>el===document.activeElement));
+  await page.keyboard.press("h");
+  assert.equal(await hits.count(),1);
+  assert.equal(await hits.first().locator("p").innerText(),passages[0]);
+  assert.equal(await page.locator("#trace-query").innerText(),"role:user history:hide “Friday”");
+  await layout(page);
+  if ([320,1440].includes(page.viewportSize().width))
+    await screenshot(page,"original-"+page.viewportSize().width,"#trace-plan");
+  await page.locator("#changes").click();
+  for (const id of [1,2]) {
+    const button = page.locator('[data-original="'+id+'"]');
+    await button.press("Enter");
+    assert.equal(await citation.innerText(),passages[id-1]);
+    assert.equal(await page.locator("#evidence:focus").count(),1);
+    assert.equal(await page.locator("#scope").innerText(),"2 sources included");
+    assert.match(await page.locator("#source-return").innerText(),/Back to the search/);
+    if (id === 2) await page.locator("#trace-plan summary").press("Enter");
+    await page.locator("#source-return").press("Enter");
+    assert.ok(await button.evaluate(el=>el===document.activeElement));
+    assert.equal(await hits.count(),1);
+  }
+  assert.ok(await page.locator("[data-before-review]").isVisible());
+  await type.selectOption("only");
+  assert.equal(await hits.count(),1);
+  assert.match(await hits.first().innerText(),/review history/);
+  await role.selectOption("assistant");
+  assert.match(await page.locator("#trace-status").innerText(),/No matching messages/);
+  assert.equal(await hits.count(),0);
+  await layout(page);
+  await type.selectOption("hide");
+  assert.equal(await hits.count(),1);
+  assert.match(await hits.first().innerText(),/Assistant/);
+  await page.locator("#trace-reset").click();
+  assert.equal(await hits.count(),3);
+  await layout(page);
+  await role.selectOption("user");
+  await page.locator("#handoff-tab").click();
+  assert.ok(!await page.locator("#trace-plan").isVisible());
+  assert.doesNotMatch(await page.locator("#draft-text").innerText(),/Friday|review history/);
+  await page.locator("#restart").click();
+  assert.ok(!await role.isVisible());
+  assert.equal(await role.inputValue(),"any");
 }
 
 async function exercise(page) {
@@ -379,8 +456,9 @@ async function exercise(page) {
 }
 
 async function checkStaticGuide(browser) {
-  const context = await browser.newContext({offline:true,javaScriptEnabled:false,serviceWorkers:"block"});
+  const context = await browser.newContext({offline:true,javaScriptEnabled:false,reducedMotion:"reduce",serviceWorkers:"block"});
   const page = await context.newPage();
+  page.setDefaultTimeout(4500);
   try {
     await page.goto(home+"#first-project");
     assert.equal(await page.locator(".journey:visible").count(),5);
@@ -391,6 +469,11 @@ async function checkStaticGuide(browser) {
     assert.doesNotMatch(await page.locator("#first-project").innerText(),/New Project/);
     assert.equal(await page.locator("a.download:visible").count(),5);
     await page.setViewportSize({width:320, height:800});
+    await page.locator("#trace-plan summary").press("Enter");
+    assert.deepEqual(await page.locator("#passages mark:visible").allTextContents(),passages.slice(0,2));
+    assert.equal(await page.locator("#trace-hits li:visible").count(),3);
+    assert.equal(await page.locator(".sample button:visible,.sample select:visible").count(),0);
+    assert.match(await page.locator("#trace-plan").innerText(),/first decision/);
     await layout(page);
   } finally {
     await context.close();
@@ -428,6 +511,19 @@ async function checkTouchAndHeaders(browser) {
     await page.locator(".guide-ready").waitFor();
     await page.locator("#first-project:visible").waitFor();
     await page.selectOption("#guide-edition","linux");
+    await page.locator('.journey-tip a[href="#trace-plan"]').tap();
+    await page.locator("#trace-plan[open]").waitFor();
+    await screenshot(page,"trace-touch","#trace-plan");
+    await page.selectOption("#trace-role","user");
+    await page.selectOption("#trace-record","hide");
+    await page.locator('[data-original="2"]').tap();
+    assert.equal(await page.locator("#passages mark:visible").innerText(),passages[1]);
+    await page.locator("#source-return").tap();
+    await layout(page);
+    await page.locator("#trace-reset").tap();
+    await page.locator("#restart").tap();
+    await page.goBack();
+    await page.locator("#first-project:visible").waitFor();
     await page.locator('.journey-nav a[href="#prepare-handoff"]').tap();
     await page.locator("#prepare-handoff:visible").waitFor();
     await page.locator("#saved-reader summary").tap();
@@ -507,7 +603,7 @@ async function main() {
     assert.deepEqual(errors, []);
     await checkStaticGuide(browser);
     await checkTouchAndHeaders(browser);
-    console.log("PASS local touch and header checks, static and offline guide export, project routes, reader recovery, Orchard demo, changes, citations, follow-ups, exact reviewed handoff, model setup, editions, support and responsive layout");
+    console.log("PASS local touch and header checks, static and offline guide export, project routes, reader recovery, Orchard demo, role and review filters, changes, citations, follow-ups, exact reviewed handoff, model setup, editions, support and responsive layout");
   } finally {
     await browser.close();
   }

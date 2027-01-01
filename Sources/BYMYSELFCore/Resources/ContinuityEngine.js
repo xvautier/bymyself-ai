@@ -623,7 +623,7 @@ const ContinuityEngine = (() => {
     const terms=new Map(), frequency=new Map(), support=new Map(), interior=new Set();
     const named = usable(filename) && !privateDetail.test(fold(filename));
     if (named) samples.unshift(filename);
-    let best=0, phrase="";
+    const descriptions=[];
     for (const sample of samples) {
       const words = titleTerms(sample);
       let score=0;
@@ -635,19 +635,60 @@ const ContinuityEngine = (() => {
         if (!fold(sample).startsWith(term)) interior.add(term);
         score+=term.includes(" ") ? (proper ? 5:2) : (proper ? 2:1);
       }
-      if (score>best && sample.length>=9 && !opaque.test(sample) && !/[={}]/.test(sample)) {
-        best=score; phrase=sample;
+      if (score>0 && sample.length>=9 && !opaque.test(sample) && !/[={}]/.test(sample)) {
+        const chars=Array.from(sample);
+        const head=chars.slice(0,75).join("") + (chars.length>75 ? "…" : "");
+        descriptions.push({score,head});
+        // Different requests can share the first 75 characters. Keep a
+        // complete trailing phrase, with an omission mark, as a last resort.
+        if (chars.length>75) {
+          const suffix=chars.slice(-74).join("").replace(/^\S+\s+/u,"");
+          if (suffix.length>=12 && titleTerms(suffix).size) descriptions.push({score:0,head:"…"+suffix});
+        }
       }
     }
-    const short=phrase && Array.from(phrase);
-    row.title = named ? filename : short ?
-        short.slice(0,75).join("") + (short.length>75 ? "…" : "") : sourceName+" conversation";
+    descriptions.sort((a,b)=>b.score-a.score);
+    row.title = named ? filename : descriptions[0]?.head || sourceName+" conversation";
+    const alternateTitles=[...new Set(descriptions.map(d=>d.head))]
+      .filter(title=>title!==row.title).slice(0,6);
     row.dismissalKey="thread-"+fingerprint([thread.key]);
-    return {row,hint,time,terms,frequency,support,interior,samples,ordinal:thread.index};
+    return {row,hint,time,terms,frequency,support,interior,samples,alternateTitles,ordinal:thread.index};
   }
+  // Choose a distinguishing line only after deciding which chats to show.
+  // Titles must never strengthen the evidence for a suggested group. Use
+  // the same safe authored candidates as the original title, not tool output
+  // or the archived path. A duplicate without useful context stays a duplicate.
+  function distinguishTitles(ideas, recent, alternatives) {
+    const shown = new Map();
+    for (const idea of ideas) for (const row of idea.conversations) shown.set(row.key,row);
+    for (const item of recent) shown.set(item.row.key,item.row);
+    const primary = new Map(), options = new Map();
+    for (const row of shown.values()) {
+      const title = fold(row.title);
+      primary.set(title,(primary.get(title)||0)+1);
+      for (const other of alternatives.get(row) || []) {
+        const key = fold(other);
+        options.set(key,(options.get(key)||0)+1);
+      }
+    }
+    for (const row of shown.values()) {
+      if (primary.get(fold(row.title)) < 2) continue;
+      const specific = (alternatives.get(row)||[]).find(other => {
+        const key = fold(other);
+        return !primary.has(key) && options.get(key)===1;
+      });
+      if (specific) row.title=specific;
+    }
+    for (const idea of ideas) {
+      const counts=new Map();
+      for (const c of idea.conversations) counts.set(c.title,(counts.get(c.title)||0)+1);
+      idea.conversations=idea.conversations.map((c,i)=>counts.get(c.title)===1 ? c : {...c,title:c.title+" · "+(i+1)});
+    }
+  }
+
   const ideaKey = text => fold(text).replace(/[_.\s-]+/g," ");
   function* suggest(free, listing, dismissed, recent) {
-    const groups = new Map(), existing = new Map();
+    const groups = new Map(), existing = new Map(), alternatives = new WeakMap();
     const seen = new Set(Array.isArray(dismissed) ? dismissed : []);
     function group(key, name, source, priority, projectID) {
       if (!groups.has(key)) groups.set(key,{key, name, source, priority, projectID, threads:[], last:-Infinity});
@@ -684,7 +725,8 @@ const ContinuityEngine = (() => {
       if (!(i % 32)) yield;
       // Retain only the small review row, not the conversation's full
       // vocabulary. Most arbitrary two-word fragments occur only once.
-      const {terms, frequency, support, interior, samples, ...item} = yield* threadInfo(free[i]);
+      const {terms, frequency, support, interior, samples, alternateTitles, ...item} = yield* threadInfo(free[i]);
+      if (alternateTitles.length) alternatives.set(item.row,alternateTitles);
       // The first-project picker is user initiated, separate from suggestions.
       // Bound the list even for a vault with tens of thousands of sessions.
       recent.push(item);
@@ -784,14 +826,12 @@ const ContinuityEngine = (() => {
         break;
       }
       if (!conversations) continue;
-      const counts=new Map();
-      for (const c of conversations) counts.set(c.title,(counts.get(c.title)||0)+1);
-      conversations=conversations.map((c,i)=>counts.get(c.title)===1 ? c : {...c,title:c.title+" · "+(i+1)});
       const reason = (group.source === "existing" ? "Matches a saved project by name or workspace." :
         group.source === "folder" ? "Local workspace name matches." : "Shared wording in separate conversations.") +
         (threads.length > maxThreads ? " Showing " + conversations.length + " of " + threads.length + "." : "");
       ideas.push({id, name:group.name, reason, ...(group.projectID ? {projectID:group.projectID} : {}), conversations});
     }
+    distinguishTitles(ideas,recent,alternatives);
     return ideas;
   }
 

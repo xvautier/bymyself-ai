@@ -206,10 +206,11 @@ struct ContinuityHome: View {
     let busy: Bool
     let status: String?
     let failed: Bool
-    let save: ContinuityWriter
-    let openBrief: (UUID) -> Void
+    /// Without a writer, Home only reads the snapshot and resolves sources.
+    let save: ContinuityWriter?
+    let openBrief: ((UUID) -> Void)?
     let openRecords: () -> Void
-    let openProjects: () -> Void
+    let openProjects: (() -> Void)?
     var reviewSources: (() -> Void)?
     var importFolder: (() -> Void)?
     var refresh: (() -> Void)?
@@ -299,10 +300,10 @@ struct ContinuityHome: View {
     private var header: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Pick up where you left off")
+                Text(save == nil ? "Ask your snapshot" : "Pick up where you left off")
                     .font(WorkbenchTheme.mono(23, bold: true))
                     .accessibilityAddTraits(.isHeader)
-                Text(sample ? "Fictional sample · changes last until you exit." :
+                Text(save == nil ? "Select a project or All conversations. Open a numbered source to check the original words." : sample ? "Fictional sample · changes last until you exit." :
                     "\(contents.records.count.formatted()) interactions · on this Mac")
                     .font(.callout)
                     .foregroundStyle(WorkbenchTheme.muted)
@@ -423,7 +424,7 @@ struct ContinuityHome: View {
             .help("Find changes since your last review or projects with saved next steps.")
             .padding(.horizontal, 10).padding(.bottom, 6)
         }
-        if home.projects.count > 6 && (!home.suggestions.isEmpty || Continuity.hasDismissed(in: contents)) {
+        if home.projects.count > 6 && (!home.suggestions.isEmpty || (save != nil && Continuity.hasDismissed(in: contents))) {
             Button("Suggestions", systemImage: "arrow.down") { reader.scrollTo("suggestions", anchor: .top) }
                 .font(.callout.weight(.medium)).buttonStyle(.plain)
                 .foregroundStyle(WorkbenchTheme.blue).padding(.horizontal, 12).padding(.bottom, 8)
@@ -450,13 +451,13 @@ struct ContinuityHome: View {
             .font(WorkbenchTheme.mono(12, bold: true))
             .padding(.horizontal, 13).padding(.top, 9)
         }
-        if !sample {
+        if !sample, let openProjects {
             Button("Manage projects", systemImage: "folder.badge.gearshape", action: openProjects)
                 .buttonStyle(.plain).foregroundStyle(WorkbenchTheme.blue)
                 .font(WorkbenchTheme.mono(12, bold: true))
                 .padding(13)
         }
-        if !home.suggestions.isEmpty || Continuity.hasDismissed(in: contents) {
+        if !home.suggestions.isEmpty || (save != nil && Continuity.hasDismissed(in: contents)) {
             Divider()
             sidebarHeading("Suggestions", count: home.suggestions.count).id("suggestions")
             ForEach(home.suggestions) { suggestion in
@@ -479,7 +480,7 @@ struct ContinuityHome: View {
                 .accessibilityIdentifier("continuity-suggestion")
                 Divider()
             }
-            if Continuity.hasDismissed(in: contents) {
+            if let save, Continuity.hasDismissed(in: contents) {
                 Button("Restore dismissed") {
                     save(.restore, session.revision) { _, problem in saveError = problem }
                 }
@@ -554,7 +555,7 @@ struct ContinuityHome: View {
                 Spacer()
                 if session.showingThread {
                     Button("New question", systemImage: "plus") { session.clear(); focusQuestion = true }
-                } else if let project = session.project, project.messageCount > 0 {
+                } else if let openBrief, let project = session.project, project.messageCount > 0 {
                     Button("Build Brief", systemImage: "doc.text") { openBrief(project.id) }
                         .disabled(busy)
                 } else {
@@ -601,7 +602,7 @@ struct ContinuityHome: View {
                 }
                 .id(session.projectID)
             }
-            if session.showingThread || session.project != nil || !session.staged.isEmpty {
+            if save != nil && (session.showingThread || session.project != nil || !session.staged.isEmpty) {
                 Divider()
                 HStack {
                     if let project = session.project {
@@ -717,11 +718,11 @@ struct ContinuityHome: View {
         if project.claims.isEmpty {
             if project.messageCount == 0 {
                 Text("No conversations in this project yet.").font(.headline)
-                Text("Use Add to project in Dataset to choose which conversations belong here.")
+                Text(save == nil ? "Choose another project or browse all conversations." : "Use Add to project in Dataset to choose which conversations belong here.")
                     .foregroundStyle(WorkbenchTheme.muted)
                 Button("Browse records", action: openRecords).buttonStyle(WorkbenchButtonStyle())
             } else {
-                Text("No highlights to show yet. Ask about a phrase you remember or open the full brief.")
+                Text("No highlights to show yet. Ask about a phrase you remember.")
                     .foregroundStyle(WorkbenchTheme.muted)
             }
         } else {
@@ -747,16 +748,16 @@ struct ContinuityHome: View {
             }
             if let recent = session.home?.unfiled, let total = session.home?.unfiledCount {
                 Divider()
-                Text("Start with your own selection").font(WorkbenchTheme.mono(14, bold: true))
+                Text(save == nil ? "Unfiled conversations" : "Start with your own selection").font(WorkbenchTheme.mono(14, bold: true))
                 Text("\(total.formatted()) \(total == 1 ? "conversation is" : "conversations are") outside your projects. Review recent ones together or find a specific message in Dataset.")
                     .foregroundStyle(WorkbenchTheme.muted).fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    Button("Choose conversations…") { reviewing = .suggestion(recent) }
+                    Button(save == nil ? "View unfiled…" : "Choose conversations…") { reviewing = .suggestion(recent) }
                         .buttonStyle(WorkbenchButtonStyle(prominent: session.home?.suggestions.isEmpty == true))
                         .accessibilityIdentifier("home-choose-unfiled")
                     Button("Browse Dataset", action: openRecords).buttonStyle(WorkbenchButtonStyle())
                 }
-            } else if !sample {
+            } else if !sample, let openProjects {
                 Button("Open Projects", action: openProjects).buttonStyle(WorkbenchButtonStyle())
             }
         }
@@ -777,7 +778,7 @@ struct ContinuityHome: View {
             ForEach(turn.result.claims) { claim in
                 claimRow(claim, in: turn.result.claims)
             }
-            if let sources = turn.result.selection {
+            if let sources = turn.result.selection, save != nil {
                 Button("Start project from results…", systemImage: "folder.badge.plus") {
                     reviewing = .suggestion(sources)
                 }
@@ -785,7 +786,7 @@ struct ContinuityHome: View {
                 .accessibilityIdentifier("project-from-answers")
                 .disabled(busy || session.searching)
             }
-            if !turn.result.claims.isEmpty && turn.id != session.turns.last?.id {
+            if save != nil && !turn.result.claims.isEmpty && turn.id != session.turns.last?.id {
                 Button("Review this answer for handoff…") {
                     prepare(turn.result.claims)
                 }
@@ -800,7 +801,7 @@ struct ContinuityHome: View {
         let staged = Binding<Bool>(
             get: { session.staged.contains { $0.id == claim.id } },
             set: { value in session.include(claim, value: value) })
-        return ContinuityClaim(claim: claim, claims: group, staged: staged, open: showSource)
+        return ContinuityClaim(claim: claim, claims: group, staged: save == nil ? nil : staged, open: showSource)
     }
 
     private func prepare(_ claims: [Continuity.Claim]) {
@@ -827,13 +828,15 @@ struct ContinuityHome: View {
         case .passage(let passage):
             ProjectSourceSheet(source: passage, backLabel: "Back to Home")
         case .checkpoint(let project):
-            CheckpointReview(project: project, revision: session.revision, sample: sample, busy: busy,
-                             save: save, sources: session.staged + session.claims)
+            if let save {
+                CheckpointReview(project: project, revision: session.revision, sample: sample, busy: busy,
+                                 save: save, sources: session.staged + session.claims)
+            }
         case .suggestion(let suggestion):
             SuggestionReview(suggestion: suggestion, contents: contents, revision: session.revision,
                              sample: sample, busy: busy, save: save)
         case .handoff(let selection):
-            HandoffReview(selection: selection, data: contents, session: session)
+            if save != nil { HandoffReview(selection: selection, data: contents, session: session) }
         }
     }
 }

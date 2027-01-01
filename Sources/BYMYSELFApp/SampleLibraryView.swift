@@ -19,6 +19,7 @@ struct SampleLibraryView: View {
     @State private var sampleEvents: [LocalInferenceEvent] = []
     @State private var selectedEvent: UUID?
     @State private var sampleData = Self.completeSample
+    @State private var datasetFilterSession = UUID()
 
     private var briefProject: LocalProject {
         homeData.projects?.first { $0.id == briefID } ?? Self.project
@@ -58,6 +59,7 @@ struct SampleLibraryView: View {
                     LibraryBrowser(contents: homeData, selectedRecord: $selectedRecord, search: $search,
                                    canEditProjects: activity.qwen.progress == nil,
                                    editTopics: setTopics, temporaryTopics: true)
+                        .id(datasetFilterSession)
                         .workbenchPanel()
                 case .brief:
                     VStack(spacing: 0) {
@@ -112,8 +114,14 @@ struct SampleLibraryView: View {
                             .disabled(!LocalTagger.isAvailable || activity.qwen.progress != nil ||
                                       sampleData.manualTopics?.count == sampleData.records.count)
                         }
-                        ClassifierHistory(contents: sampleData, events: sampleEvents, active: false,
-                                          selectedEventID: $selectedEvent)
+                        ClassifierHistory(contents: sampleData, events: sampleEvents, active: activity.qwen.progress != nil,
+                                          selectedEventID: $selectedEvent) { query in
+                            selectedRecord = nil
+                            search = query
+                            datasetFilterSession = UUID()
+                            screen = .records
+                            showingActivity = false
+                        }
                     }
                 }
             }

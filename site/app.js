@@ -87,6 +87,8 @@ function wireGuide() {
       "When saving a next step, choose Return to a passage to keep an exact source on Home.",
       "Edit topics lets you correct a model result. Both classifiers skip corrected records.",
       ...(edition.value==="mac" ? ["Use less CPU slows down long classification runs so you can use your Mac for other work."] : []),
+      "",text(one("#record-guide")),text(one("#record-examples")),text(one("#topics-guide")),
+      ...(edition.value==="mac" ? [text(one("#readonly-guide"))] : []),
       "", "Privacy", "Other apps can read your clipboard. Check the privacy rules of the destination before pasting.",
       "", "The website’s demo uses fictional conversations. It cannot open your vault.");
     download.download = "bymyself-guide-" + edition.value + ".txt";
@@ -249,6 +251,10 @@ function wireOrchard() {
   const evidence = one("#evidence");
   const selections = all("input[name=include]");
   const previousQuestion = one("#previous-question");
+  const trace = one("#trace-plan");
+  const role = one("#trace-role");
+  const record = one("#trace-record");
+  const matches = all("#trace-hits li");
   const history = [];
   const reviewNote = one("#review-note");
   const askReview = one("#ask-review");
@@ -274,6 +280,7 @@ function wireOrchard() {
   });
   one("#delta").hidden = false;
   backToSource.addEventListener("click", () => {
+    if (origin?.dataset.original) trace.open = true;
     if (origin && origin.getClientRects().length) reveal(origin);
   });
   const included = () => scope === "included";
@@ -289,6 +296,7 @@ function wireOrchard() {
   function showSource(id, move = false, from = null) {
     origin = from;
     backToSource.hidden = !origin;
+    backToSource.textContent = from?.dataset.original ? "← Back to the search" : "← Back to the citation";
     const reviewing = id === 3 && !included();
     all("[data-passage]").forEach(article => { article.hidden = Number(article.dataset.passage) !== id; });
     all("[data-source]").forEach(button => {
@@ -299,6 +307,42 @@ function wireOrchard() {
     one("#source-kind").textContent = reviewing ? "Suggested note · outside project" : "Original passage";
     if (move) reveal(evidence);
   }
+
+  // This is a fixed search across a fictional dataset. Review rows can have
+  // a user role. They are never cited or added to project or handoff scope.
+  function filterMatches() {
+    let count = 0;
+    for (const row of matches) {
+      const review = row.hasAttribute("data-review");
+      row.hidden = (role.value !== "any" && role.value !== row.dataset.role) ||
+        (record.value === "hide" && review) || (record.value === "only" && !review);
+      if (!row.hidden) count++;
+    }
+    one("#trace-query").textContent = [
+      role.value === "any" ? "" : "role:" + role.value,
+      record.value === "all" ? "" : "history:" + record.value,
+      "“Friday”"
+    ].filter(Boolean).join(" ");
+    one("#trace-status").textContent = count ? count + (count === 1 ? " matching message" : " matches · Newest first") :
+      "No matching messages. Reset the filters to see all three.";
+  }
+  function resetMatches() {
+    role.value = "any";
+    record.value = "all";
+    filterMatches();
+  }
+  for (const select of [role,record]) select.addEventListener("change",filterMatches);
+  one("#trace-reset").addEventListener("click",resetMatches);
+  for (const button of all("[data-original]")) {
+    button.addEventListener("click", () => {
+      const id = Number(button.dataset.original);
+      if (id === 1 && changesOnly) filterChanges(false);
+      showSource(id,true,button);
+    });
+  }
+  window.addEventListener("pageshow",filterMatches);
+  resetMatches();
+  one("#trace-tools").hidden = one("#trace-actions").hidden = false;
 
   function ask(index) {
     question = index;
@@ -405,6 +449,7 @@ function wireOrchard() {
     }
     one("#handoff-draft").hidden = view !== "handoff";
     evidence.hidden = view === "handoff";
+    trace.hidden = view === "handoff";
     if (view === "ask") ask(question);
     if (view === "home") showSource(included() ? 3 : 2);
     updateDraft();
@@ -415,6 +460,8 @@ function wireOrchard() {
     question = 0;
     for (const box of [...selections,...requests]) box.checked = box.defaultChecked;
     filterChanges(false);
+    trace.open = false;
+    resetMatches();
     one("#handoff-sources").open = false;
     updateScope("suggested");
     selectTab("home", true);
@@ -498,7 +545,7 @@ function wireOrchard() {
   one("#show-draft").addEventListener("click", () => reveal(draft));
   one("#show-selection").addEventListener("click", () => reveal(selections[0]));
   one("#restart").addEventListener("click", restart);
-  for (const el of [one("#restart"), one(".sample-nav"), one("#suggestion")]) el.hidden = false;
+  for (const el of [one("#restart"), one(".sample-nav"), one("#suggestion"), ...all(".timeline .cite")]) el.hidden = false;
   updateScope("suggested");
   selectTab("home");
 
@@ -506,7 +553,12 @@ function wireOrchard() {
     const hash = location.hash.slice(1);
     const legacy = ["sample", "demo", "highlights", "timeline", "related", "continuity"];
     const downloads = ["download", "software", "updates", "release", "vault"];
-    if (hash === "suggestion") {
+    if (hash === "trace-plan") {
+      selectTab("home");
+      trace.open = true;
+      trace.querySelector("summary").focus({preventScroll:true});
+      trace.scrollIntoView({block:"start"});
+    } else if (hash === "suggestion") {
       selectTab("home");
       if (included()) showSource(3,true,reviewNote);
       else review();

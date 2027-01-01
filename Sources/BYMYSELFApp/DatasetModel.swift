@@ -1091,13 +1091,13 @@ private actor VaultSession {
 
     func save(_ contents: VaultContents, generation: Int) throws {
         try Task.checkCancellation()
-        guard generation == self.generation else { throw CancellationError() }
+        guard !ReviewMode.enabled, generation == self.generation else { throw CancellationError() }
         try vault.save(contents)
     }
 
     func saveInferenceHistory(_ contents: VaultContents, generation: Int) throws {
         // A completed evaluation still belongs in the audit trail if the run is canceled.
-        guard generation == self.generation else { throw CancellationError() }
+        guard !ReviewMode.enabled, generation == self.generation else { throw CancellationError() }
         try vault.save(contents)
     }
 

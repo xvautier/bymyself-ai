@@ -7,6 +7,7 @@ struct ClassificationView: View {
     let contents: VaultContents
 
     @ObservedObject var ledger: EvaluationLedger
+    let browseTopic: (String) -> Void
     let showQwen: () -> Void
     @State private var showMap = false
 
@@ -18,7 +19,7 @@ struct ClassificationView: View {
             ClassifierHistory(contents: contents, events: ledger.visible,
                               active: progress != nil || model.activity.qwen.progress != nil,
                               selectedEventID: $ledger.selection, showMap: model.hasAppliedTags ? { showMap = true } : nil,
-                              counts: ledger.counts, retainedPage: $ledger.page)
+                              counts: ledger.counts, retainedPage: $ledger.page, browseTopic: browseTopic)
             if let message = model.failure ?? model.status {
                 Text(message)
                     .font(.callout)
@@ -146,6 +147,7 @@ struct ClassifierHistory: View {
     // plus the ledger's incremental counts and session-scoped position.
     var counts: EvaluationCounts?
     var retainedPage: Binding<ActivityPage>?
+    let browseTopic: (String) -> Void
     // Keep positions only while this panel is mounted. Never hold original
     // message bodies in a second long-lived lookup table.
     @State private var positions: [String: Int] = [:]
@@ -187,6 +189,7 @@ struct ClassifierHistory: View {
                     .font(WorkbenchTheme.mono(11)).foregroundStyle(WorkbenchTheme.muted)
                     .accessibilityLabel("\(ActivityCount.label(total, "evaluation")), \(totals)")
                 Spacer(minLength: 0)
+                CurrentTopicsButton(contents: contents, browse: browseTopic).disabled(active)
                 if let showMap {
                     Button("Data Map", action: showMap)
                         .buttonStyle(WorkbenchButtonStyle())
@@ -450,5 +453,78 @@ struct ClassificationProgressView: View {
                 .disabled(progress.phase == .saving || progress.phase == .stopping)
         }
         .buttonStyle(WorkbenchButtonStyle())
+    }
+}
+
+/// Gather current labels only when the person opens the sheet. Do not
+/// rebuild the distribution on every token or retain a second message list.
+struct CurrentTopicsButton: View {
+    let contents: VaultContents
+    let browse: (String) -> Void
+    @State private var topics: [CurrentTopic] = []
+    @State private var showing = false
+
+    var body: some View {
+        Button("Current topics") {
+            topics = CurrentTopic.counts(in: contents)
+            showing = true
+        }
+        .buttonStyle(WorkbenchButtonStyle())
+        .disabled(contents.records.isEmpty)
+        .help("Count messages by their current topic, including your corrections")
+        .accessibilityIdentifier("browse-current-topics")
+        .sheet(isPresented: $showing, onDismiss: { topics = [] }) {
+            CurrentTopicsView(topics: topics, total: contents.records.count) { query in
+                showing = false
+                if let query { browse(query) }
+            }
+            .background { WindowProtection().frame(width: 0, height: 0) }
+        }
+    }
+}
+
+struct CurrentTopicsView: View {
+    let topics: [CurrentTopic]
+    let total: Int
+    let select: (String?) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Current topics").font(WorkbenchTheme.mono(18,bold:true))
+                Spacer()
+                Button("Done") { select(nil) }.buttonStyle(WorkbenchButtonStyle()).keyboardShortcut(.cancelAction)
+            }
+            Text("\(ActivityCount.label(total, "message")) · Includes your corrections. A message with several topics counts once in each. Choose a row to open those messages in Dataset.")
+                .font(.callout).foregroundStyle(WorkbenchTheme.muted).fixedSize(horizontal:false,vertical:true)
+            ScrollView {
+                VStack(spacing:0) {
+                    ForEach(topics) { item in
+                        Button {
+                            select(item.query)
+                        } label: {
+                            HStack(spacing:10) {
+                                Text(verbatim: item.name).frame(width:112,alignment:.leading)
+                                GeometryReader { size in
+                                    Rectangle().fill(WorkbenchTheme.sky)
+                                    Rectangle().fill(WorkbenchTheme.blue)
+                                        .frame(width:max(1,size.size.width * CGFloat(item.count) / CGFloat(max(1,total))))
+                                }
+                                .frame(height:7)
+                                Text(item.count.formatted()).monospacedDigit().frame(minWidth:54,alignment:.trailing)
+                                Image(systemName:"chevron.right").foregroundStyle(WorkbenchTheme.blue)
+                            }
+                            .padding(.vertical,8).padding(.horizontal,10).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Show \(item.name), \(ActivityCount.label(item.count, "message"))")
+                        Divider()
+                    }
+                    if topics.isEmpty { Text("No recognized topics.").padding() }
+                }
+            }.workbenchPanel(shadow:false)
+        }
+        .padding(18).frame(width:466,height:402)
+        .foregroundStyle(WorkbenchTheme.ink).background(WorkbenchTheme.paper)
     }
 }

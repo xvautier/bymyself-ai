@@ -50,10 +50,6 @@
     .filters { display: grid; grid-template-columns: 1fr minmax(11rem, 1fr); gap: .75rem; margin-bottom: 1.25rem; max-width: 41rem; }
     .reader-search { max-width: 41rem; margin-bottom: .9rem; }
     .reader-search p:empty { display: none; }
-    @media (max-width: 35rem) {
-      .reader-search .ds-filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
-      .reader-search .ds-filters select { padding-inline: .28rem; }
-    }
     .workspace { display: grid; grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.4fr); gap: 1rem; align-items: start; }
     .library, .detail, details { padding: 1rem; min-width: 0; }
     .library h2, .detail h2 { margin-bottom: .65rem; }
@@ -138,6 +134,11 @@
         <p id="reader-corrected" class="note" hidden></p>
         <p id="reader-llm-state" class="note" role="status">Idle · choose a local model to start.</p>
       </details>
+      <details id="current-topics" hidden>
+        <summary>Current topics</summary>
+        <p id="current-topic-note"></p>
+        <div id="current-topic-grid"></div>
+      </details>
       <section id="brief-panel" class="panel" aria-labelledby="brief-title" hidden>
         <div class="discovery-heading">
           <h2 id="brief-title">Project briefs</h2>
@@ -181,13 +182,27 @@
                 <option value="all">All fields</option><option value="messages">Messages only</option>
               </select>
             </label>
+            <label>Record type
+              <select id="search-history" aria-describedby="history-help">
+                <option value="any">All records</option>
+                <option value="hide">Hide review histories</option>
+                <option value="only">Review histories only</option>
+              </select>
+            </label>
+          </div>
+          <div class="ds-tools">
+            <details id="search-tips">
+              <summary>Search tips</summary>
+              <p id="search-help" class="ds-help">Quote a phrase to search only message text. Try <code>role:user</code> or <code>topic:Unclassified</code>.</p>
+              <p id="history-help" class="ds-help">Codex approval reviews can repeat earlier messages from several speakers in a single record. Use <code>history:hide</code> to skip those records or <code>history:only</code> to inspect them. Open a conversation to see the full context.</p>
+            </details>
             <button id="clear-search" type="button" hidden>Clear filters</button>
           </div>
-          <p id="search-help" class="ds-help">Quote a phrase to search only message text. Try <code>role:user</code> or <code>topic:Unclassified</code>.</p>
           <p id="search-applied" class="ds-applied" role="status" hidden></p>
           <div class="ds-tallies" role="status">
             <p id="search-count"></p>
             <span id="matching-conversations"></span>
+            <span id="matching-histories"></span>
           </div>
       </div>
       <div class="workspace">
@@ -267,6 +282,7 @@
         if (reset) byId("source").value="";
         if (contents) filterRecords();
       });
+      const currentTopics=ModelActivity.topicPanel(byId,name=>datasetSearch.openTopic(name));
       const conversations = new Map();
       const threadPageSize = 8;
       let threadPage = 0;
@@ -300,6 +316,7 @@
       let batch;
       function readerButtons() {
         const busy = Boolean(batch);
+        currentTopics.refresh();
         const hasFile = Boolean(localFile.files[0] || ModelInstaller.file);
         localFile.disabled = byId('reader-installer').disabled = busy;
         byId('reader-edit-topics').disabled = busy;
@@ -339,6 +356,7 @@
         batch = null;
         localFile.value = '';
         transient.clear();
+        currentTopics.clear();
         ModelInstaller.lock();
         ModelActivity.clear();
         readerState.textContent = 'Idle · choose a local model to start.';
@@ -407,6 +425,7 @@
         (target.disabled ? localFile : target).focus();
       }, {
         reader: true,
+        labels: ProjectNarrative.topicLabels(),
         data: () => contents,
         temporary: () => transient,
         history: () => [contents?.inferenceEvents],
@@ -473,7 +492,7 @@
           const current = record === selection;
           if (current) row.setAttribute('aria-current', 'true');
           row.tabIndex = -1;
-          const label = [record.role || 'Message', formattedDate(record.timestamp), current ? 'Selected message' : ''];
+          const label = [DatasetSearch.speaker(record) || 'Message', formattedDate(record.timestamp), current ? 'Selected message' : ''];
           const text=textElement('pre','thread-text','');
           if (!datasetSearch.paintThread(record,text)) text.textContent=record.text;
           row.append(textElement('h3', '', label.filter(Boolean).join(' · ')),text);
@@ -504,7 +523,7 @@
         const title = byId('message-title');
         const metadata = byId('message-meta');
         const text = byId('message-text');
-        title.textContent = record?.role || 'Message';
+        title.textContent = record && DatasetSearch.speaker(record) || 'Message';
         metadata.textContent = record
           ? [record.sourceName, record.relativePath, formattedDate(record.timestamp)].filter(Boolean).join(' · ')
           : 'Select a message to read it.';
@@ -538,7 +557,7 @@
           if (reason) button.append(textElement('span','ds-reason',reason));
           button.append(snippet);
           button.append(textElement('span', 'metadata', [
-            TopicCorrections.get(contents,record)!==null ? 'Corrected' : '', record.role, record.sourceName
+            TopicCorrections.get(contents,record)!==null ? 'Corrected' : '', DatasetSearch.speaker(record), record.sourceName
           ].filter(Boolean).join(' · ')));
           button.addEventListener('click', () => {
             list.querySelector('[aria-current="true"]')?.setAttribute('aria-current', 'false');
@@ -555,8 +574,8 @@
         list.replaceChildren(...items);
         const empty = byId('empty');
         empty.hidden = records.length !== 0;
-        empty.textContent = !contents?.records.length ? 'Your vault has no messages yet. Import a transcript in the app to get started.' :
-          byId('only-corrections').checked ? 'Clear My corrections to see other messages.' : 'No matches. Try another word or source.';
+        empty.textContent = datasetSearch.emptyHint || (!contents?.records.length ? 'Your vault has no messages yet. Import a transcript in the app to get started.' :
+          byId('only-corrections').checked ? 'Clear My corrections to see other messages.' : 'No matches. Try another word or source.');
         const pageCount = Math.ceil(results.length / pageSize);
         byId('paging').hidden = pageCount < 2;
         byId('previous').disabled = page === 0;

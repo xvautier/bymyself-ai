@@ -156,7 +156,7 @@ private struct SearchFixture {
     #expect(vault.searchRecords("topic:unclassified").map(\.id) == ["b","d"])
     #expect(vault.searchRecords("topic:unevaluated").map(\.id) == ["c","e"])
     #expect(vault.searchRecords("topic:not-evaluated role:transcript").map(\.id) == ["c"])
-    #expect(vault.searchRecords("role:user role:assistant topic:Unclassified bridge") == [assistant])
+    #expect(vault.searchRecords("role:user role:assistant topic:Unclassified bridge").isEmpty)
     #expect(vault.searchRecords("ROLE:any topic:any topic:wRitIng") == [user])
     #expect(vault.searchRecords("role:visitor") == [odd])
     #expect(vault.searchRecords("topic:Unknown") == [odd])
@@ -256,4 +256,120 @@ private struct SearchFixture {
         let range = try #require(Range(hit.range,in:text))
         #expect(text[range].utf16.elementsEqual(phrase.utf16))
     }
+}
+
+@Test func libraryReviewHistoryRequiresARecognizedEnvelope() {
+    let root = ">>> ROOT CONVERSATION START"
+    let heading = "The following is the Codex agent history"
+    let assessment = heading + " added since your last approval assessment."
+    let padding = String(repeating: "🌱", count: 600)
+    for sample in [
+        root, "\u{feff}\n   \(root.lowercased())\t\r\nuser: Hello",
+        assessment, "\t\(assessment.uppercased())\nassistant: Hello",
+        "The following is the Codex agent conversation history added since your last approval assessment",
+        heading + "\n" + padding + "\r\n" + root + "\t \r\nuser: Hello",
+        heading + "\u{2028}" + root + "\u{2029}user: Hello",
+        String(repeating: " ", count: 1_024 - root.utf16.count) + root + " ignored outside the prefix"
+    ] {
+        #expect(LibraryQuery.isReviewHistory(sample))
+    }
+    for sample in [
+        "", root + " in a sentence.", "user: " + root, "\u{85}" + root,
+        "Explain this marker.\n" + root + "\nuser: Hello",
+        "“" + assessment + "”", "The following is a copy of the Codex agent history\n" + root,
+        heading, heading + " mentioned " + root, heading + "\n  " + root,
+        heading + "book\n" + root, heading + " added since your last approval assessments",
+        heading + "\n" + padding + "\nhistory added since your last approval assessment.",
+        String(repeating: " ", count: 1_025 - root.utf16.count) + root
+    ] {
+        #expect(!LibraryQuery.isReviewHistory(sample))
+    }
+}
+
+@Test func libraryHistoryCountRespectsSpeakerTopicScopeAndTextBeforeHidingRows() {
+    let fixture = SearchFixture()
+    let header = ">>> ROOT CONVERSATION START\nuser: "
+    let request = fixture.record("a", "Move the Spring Fair. Try history:excerpt or history:only.")
+    let review = fixture.record("b", header + "Move the Spring Fair.")
+    let reply = fixture.record("c", "Spring Fair details", role: "assistant")
+    let other = fixture.record("d", header + "Move the Spring Fair.", source: fixture.elsewhere)
+    let metadata = fixture.record("e", header + "Unrelated.", path: "Spring Fair")
+    let corrected = fixture.record("f", header + "Move the Spring Fair.")
+    let vault = VaultContents(records: [request, review, reply, other, metadata, corrected],
+                              recordTags: ["a": [], "b": [], "c": [], "d": [], "e": [], "f": []],
+                              manualTopics: ["f": ["Planning"]])
+    let all = vault.libraryMatches(.init("role:user topic:unclassified Spring Fair", sourceID: fixture.chosen))
+    #expect(all.rows.map(\.id) == ["a", "b", "e"])
+    #expect(all.rows.map(\.isReviewHistory) == [false, true, true])
+    #expect(all.reviewCount == 2)
+    let hidden = vault.libraryMatches(.init("HISTORY:HIDE topic:Unclassified “Spring Fair”",
+                                            sourceID: fixture.chosen, role: .user))
+    #expect(hidden.rows.map(\.id) == ["a"])
+    #expect(hidden.reviewCount == 1)
+    let menu = vault.libraryMatches(.init("Spring Fair", sourceID: fixture.chosen,
+                                          role: .user, topic: .unclassified, history: .hide, scope: .messages))
+    #expect(menu.rows == hidden.rows)
+    #expect(menu.reviewCount == hidden.reviewCount)
+    let only = vault.libraryMatches(.init("history:only Spring Fair", sourceID: fixture.chosen))
+    #expect(only.rows.map(\.id) == ["b", "f", "e"])
+    #expect(only.rows.last?.field == .path)
+    #expect(only.reviewCount == 3)
+    let none = vault.libraryMatches(.init("history:hide", correctionsOnly: true))
+    #expect(none.rows.isEmpty && none.reviewCount == 1)
+    #expect(vault.searchRecords("history:hide").map(\.id) == ["a", "c"])
+    #expect(vault.searchRecords("history:only topic:Planning") == [corrected])
+    #expect(vault.searchRecords("history:hide history:only topic:Planning").isEmpty)
+    #expect(vault.searchRecords("history:excerpt") == [request])
+    #expect(vault.searchRecords("“history:only”") == [request])
+    let conflict = LibraryQuery("history:hide", history: .only)
+    #expect(conflict.conflictingFilters)
+    #expect(vault.searchResults(conflict).isEmpty)
+}
+
+@Test func libraryRepeatedFiltersCannotSilentlyChangeSenderTopicOrRecordType() {
+    let fixture = SearchFixture()
+    let user = fixture.record("a", "Review the garden.")
+    let review = fixture.record("b", ">>> ROOT CONVERSATION START\nuser: Review the garden.")
+    let reply = fixture.record("c", "About the garden.", role: "assistant")
+    let vault = VaultContents(records: [user, review, reply],
+                              recordTags: ["a": ["Design", "Planning"], "b": [], "c": ["Research"]])
+    for (first, second, detail) in [
+        ("role:user", "ROLE:ASSISTANT", "role"),
+        ("topic:Planning", "topic:Design", "topic"),
+        ("topic:unclassified", "TOPIC:unevaluated", "topic"),
+        ("history:only", "history:hide", "record type")
+    ] {
+        for input in ["\(first) \(second) garden", "\(second) \(first) garden"] {
+            let query = LibraryQuery(input)
+            #expect(query.conflictingFilters)
+            #expect(query.typedConflict == detail)
+            #expect(query.term == "garden")
+            #expect(vault.searchResults(query).isEmpty)
+            #expect(LibraryOccurrences(messages: vault.records, query: query, in: vault).count == 0)
+        }
+    }
+    #expect(vault.searchRecords("role:USER role:user role:any history:hide history:hide garden") == [user])
+    #expect(vault.searchRecords("topic:Design topic:any topic:design") == [user])
+    #expect(vault.searchRecords("role:any role:assistant role:assistant") == [reply])
+    #expect(!LibraryQuery("topic:unevaluated topic:not-evaluated").conflictingFilters)
+}
+
+@Test func libraryReviewFiltersPreserveThreadContextAndExactOriginalOffsets() throws {
+    let fixture = SearchFixture()
+    let first = fixture.record("a", "🌿 Café, Café.")
+    let review = fixture.record("b", ">>> ROOT CONVERSATION START\r\nuser: 🌿 Café\r\n<<< ROOT CONVERSATION END")
+    let reply = fixture.record("c", "Café", role: "assistant")
+    let last = fixture.record("d", "Stop at the Café.")
+    let vault = VaultContents(records: [first, review, reply, last])
+    let context = vault.conversation(containing: last)
+    #expect(context == [first, review, reply, last])
+    let direct = LibraryOccurrences(messages: context, query: .init("role:user history:hide “cafe”"), in: vault)
+    #expect(direct.count == 3)
+    #expect(direct.position(in: 1) == nil && direct.position(in: 2) == nil)
+    #expect(direct.hit(at: 2)?.messageIndex == 3)
+    let archived = LibraryOccurrences(messages: context, query: .init("role:user cafe", history: .only), in: vault)
+    #expect(archived.count == 1)
+    let match = try #require(archived.hit(at: 0))
+    #expect(match.messageIndex == 1)
+    #expect((review.text as NSString).substring(with: match.range) == "Café")
 }

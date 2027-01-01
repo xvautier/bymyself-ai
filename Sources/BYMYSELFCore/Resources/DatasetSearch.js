@@ -8,37 +8,53 @@ const DatasetSearch = (() => {
   const quotes = new Map([['"','"'],["“","”"],["«","»"],["‘","’"],["'","'"]]);
   const plain = value => !value || value==="any" ? "" : value;
   const title = value => value[0].toUpperCase()+value.slice(1);
-  function parse(value,role,topic,scope,labels) {
-    let text=value.trim(), typedRole="", typedTopic="";
+  // A speaker describes the outer record. A Codex approval history may
+  // contain many quoted turns. Only recognize the same envelopes as Home.
+  const isReview = record => typeof ProjectBriefEngine!=="undefined" &&
+    typeof record.text==="string" && ProjectBriefEngine.isReview(record.text);
+  const speaker = record => [record.role,isReview(record) && "Review history"].filter(Boolean).join(" · ");
+  function parse(value,role,topic,scope,labels,history) {
+    let text=value.trim(), conflictField="";
+    const typed={role:"",topic:"",history:""};
     while (text) {
-      const part=/^(role|topic):(\S+)(?:\s+|$)/i.exec(text);
+      const part=/^(role|topic|history):(\S+)(?:\s+|$)/i.exec(text);
       if (!part) break;
       const key=fold(part[2]);
-      if (part[1].toLowerCase()==="role") {
+      const field=part[1].toLowerCase();
+      let choice=key;
+      if (field==="role") {
         if (!roles.includes(key) && key!=="any") break;
-        typedRole=plain(key);
+      } else if (field==="history") {
+        if (key!=="hide" && key!=="only") break;
       } else {
-        const choice=key==="any" ? "any" : key==="unclassified" ? "Unclassified" :
+        choice=key==="any" ? "any" : key==="unclassified" ? "Unclassified" :
           key==="not-evaluated" || key==="unevaluated" ? "Not evaluated" :
             labels.find(label=>fold(label)===key);
         if (!choice) break;
-        typedTopic=plain(choice);
+      }
+      // A repeated selector cannot silently replace the earlier one.
+      // "Any" adds no restriction, regardless of its position.
+      if (choice!=="any") {
+        if (typed[field] && typed[field]!==choice) conflictField ||= field;
+        else typed[field]=choice;
       }
       text=text.slice(part[0].length);
     }
-    const conflict=Boolean(typedRole && plain(role) && typedRole!==role ||
-      typedTopic && plain(topic) && typedTopic!==topic);
+    for (const [field,value] of Object.entries({role,topic,history})) {
+      if (typed[field] && plain(value) && typed[field]!==value) conflictField ||= field;
+    }
+    const {role:typedRole,topic:typedTopic,history:typedHistory}=typed;
     const quoted=text.length>1 && quotes.get(text[0])===text.at(-1);
     if (quoted) text=text.slice(1,-1);
     const needle=fold(text);
-    return {role:typedRole || plain(role),topic:typedTopic || plain(topic),
+    return {role:typedRole || plain(role),topic:typedTopic || plain(topic),history:typedHistory || plain(history),typedHistory,
       messages:scope==="messages" || quoted,quoted,typedRole,typedTopic,needle,
-      conflict,empty:Boolean(!needle && (quoted || text))};
+      conflict:Boolean(conflictField),conflictField,empty:Boolean(!needle && (quoted || text))};
   }
   function topicNames(tags) {
     return !Array.isArray(tags) ? ["Not evaluated"] : tags.length ? tags : ["Unclassified"];
   }
-  function match(record, query, tags, projects, foldedText) {
+  function matchValue(record, query, tags, projects, foldedText) {
     if (query.conflict || query.empty || (query.role && query.role!==record.role?.toLowerCase())) return null;
     const topics=topicNames(tags);
     if (query.topic && !topics.some(name=>typeof name==="string" && name.toLowerCase()===query.topic.toLowerCase())) return null;
@@ -53,6 +69,15 @@ const DatasetSearch = (() => {
       if (hit) return {index:-1,reason:label+" · "+hit};
     }
     return null;
+  }
+  function match(record,query,tags,projects,foldedText,tally) {
+    const found=matchValue(record,query,tags,projects,foldedText);
+    if (!found) return null;
+    // Count after all other filters, so a hidden history is counted only
+    // when switching back to All records would actually bring it back.
+    const review=isReview(record);
+    if (review && tally) tally.histories++;
+    return query.history && review!==(query.history==="only") ? null : found;
   }
 
   // Decomposed accents and composed Hangul can change the number of code
@@ -113,10 +138,11 @@ const DatasetSearch = (() => {
 
   function attach(byId,textID,labels,conversationKey,onChange) {
     const search=byId("search"), role=byId("search-role"), topic=byId("search-topic"), scope=byId("search-scope");
+    const history=byId("search-history"), histories=byId("matching-histories");
     const reset=byId("clear-search"), info=byId("search-applied"), conversations=byId("matching-conversations");
     const message=byId(textID), bar=byId("search-hits"), label=byId("search-hit-position");
     const prev=byId("search-hit-prev"), next=byId("search-hit-next");
-    let query, matches=new WeakMap(), cache=new WeakMap(), used=0, selection=null;
+    let query, matches=new WeakMap(), cache=new WeakMap(), used=0, selection=null, emptyHint="";
     for (const name of labels) {
       const option=topic.ownerDocument.createElement("option");
       option.textContent=option.value=name;
@@ -124,11 +150,12 @@ const DatasetSearch = (() => {
     }
     function clear() {
       closeThread();
-      search.value="";
-      role.value=topic.value="any";
+      emptyHint=search.value="";
+      role.value=topic.value=history.value="any";
       scope.value="all";
+      byId("search-tips").open=false;
       byId("only-corrections").checked=false;
-      info.textContent=label.textContent=message.textContent=conversations.textContent="";
+      info.textContent=label.textContent=message.textContent=conversations.textContent=histories.textContent="";
       info.hidden=bar.hidden=reset.hidden=true;
       query=selection=null;
       matches=new WeakMap();
@@ -146,23 +173,40 @@ const DatasetSearch = (() => {
       return text;
     }
     function filter(records,tags,projects,admit,extra=false) {
-      query=parse(search.value,role.value,topic.value,scope.value,labels);
+      query=parse(search.value,role.value,topic.value,scope.value,labels,history.value);
       matches=new WeakMap();
-      const active=Boolean(search.value.trim() || query.role || query.topic || extra);
+      const active=Boolean(search.value.trim() || query.role || query.topic || query.history || extra);
       reset.hidden=!active && !query.messages;
       const implied=[query.typedRole && "Role · "+title(query.typedRole),query.typedTopic && "Topic · "+query.typedTopic,
+        query.typedHistory && (query.typedHistory==="hide" ? "Hide review histories" : "Review histories only"),
         query.quoted && "Quoted phrase · messages only"].filter(Boolean);
-      info.textContent=query.conflict ? "The typed filter conflicts with your selection. Clear one to search." :
-        query.empty ? "Enter text between the quotes." : implied.join(" · ");
+      if (query.conflict) {
+        const field=query.conflictField==="history" ? "Record type" : title(query.conflictField);
+        info.textContent=field+" filters conflict. Keep one value or clear the filters.";
+      } else info.textContent=query.empty ? "Enter text between the quotes." : implied.join(" · ");
       info.hidden=!info.textContent;
+      const tally={histories:0};
       const rows=!active ? records : records.filter(record=>{
         if (!admit(record)) return false;
-        const found=match(record,query,tags(record),projects,normalized);
+        const found=match(record,query,tags(record),projects,normalized,tally);
         if (found) matches.set(record,found);
         return Boolean(found);
       });
-      const total=new Set(rows.map(conversationKey)).size;
+      const keys=new Set();
+      for (const row of rows) {
+        keys.add(conversationKey(row));
+        if (!active && isReview(row)) tally.histories++;
+      }
+      const total=keys.size;
       conversations.textContent=!total ? "" : total.toLocaleString()+(total===1?" conversation":" conversations");
+      histories.textContent=query.conflict || query.empty || (!query.history && !tally.histories) ? "" :
+        tally.histories.toLocaleString()+(tally.histories===1 ? " review history" : " review histories")+
+          (query.history==="hide" ? " hidden" : "");
+      emptyHint="";
+      if (!rows.length && query.history==="hide" && tally.histories) {
+        emptyHint="Only review histories matched. "+(query.typedHistory==="hide" ?
+          "Remove history:hide or clear the filters to see them." : "Choose All records to see them.");
+      }
       return rows;
     }
     function snippet(record,node,limit=160) {
@@ -219,12 +263,19 @@ const DatasetSearch = (() => {
       draw();
       reveal();
     });
-    for (const select of [role,topic,scope]) select.addEventListener("change",()=>onChange(false));
+    for (const select of [role,topic,scope,history]) select.addEventListener("change",()=>onChange(false));
     reset.addEventListener("click",()=>{
       clear();
       onChange(true);
       search.focus();
     });
+    function openTopic(name) {
+      clear();
+      topic.value=name;
+      onChange(true);
+      topic.focus({preventScroll:true});
+      topic.scrollIntoView({block:"center"});
+    }
     // Build a sparse index only when the user opens a conversation. The
     // paragraph remains exactly where it was in Dataset when they return.
     const threadBar=byId("conversation-hits"), threadLabel=byId("conversation-hit-position");
@@ -288,7 +339,8 @@ const DatasetSearch = (() => {
       updateThread();
       thread.goTo(thread.members[thread.group].index);
     });
-    return {filter,snippet,detail,reveal,clear,openThread,closeThread,paintThread,revealThread};
+    return {filter,snippet,detail,reveal,clear,openTopic,openThread,closeThread,paintThread,revealThread,
+      get emptyHint() { return emptyHint; }};
   }
-  return {parse,match,sourceRange,occurrences,attach};
+  return {parse,match,speaker,sourceRange,occurrences,attach};
 })();

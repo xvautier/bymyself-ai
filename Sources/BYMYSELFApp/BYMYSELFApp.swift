@@ -7,7 +7,7 @@ import SwiftUI
 /// Identify this copy and warn, without taking control of another process.
 enum VaultWindowIdentity {
     static func title(review: Bool, version: String?, build: String?) -> String {
-        if review { return "bymyself.ai · Read-only review" }
+        if review { return "bymyself.ai · Read-only review" + (build.map { " · Build " + $0 } ?? "") }
         guard let version, let build else { return "bymyself.ai" }
         return "bymyself.ai · \(version) · Build \(build)"
     }
@@ -71,6 +71,7 @@ private struct DatasetWindow: View {
     }
 
     @ObservedObject var model: DatasetModel
+    @StateObject private var reviewNavigation = ReviewNavigation()
     @State private var manuallyCovered = false
     @State private var exploringSample = false
     @State private var confirmScreenshots = false
@@ -84,9 +85,19 @@ private struct DatasetWindow: View {
     @State private var selectedSource: UUID?
     @State private var selectedRecord: String?
     @State private var datasetSearch = ""
+    @State private var datasetFilterSession = UUID()
     @State private var showingActivity = false
     @State private var preferLLM = false
     @State private var selectedProject: UUID?
+
+    private func browseTopic(_ query: String) {
+        selectedSource = nil
+        selectedRecord = nil
+        datasetSearch = query
+        datasetFilterSession = UUID()
+        selectedTab = .dataset
+        showingActivity = false
+    }
 
     private var canAllowScreenshots: Bool {
         !ReviewMode.enabled && (exploringSample || model.contents != nil) && !manuallyCovered && !mirrored && !showShareDraft
@@ -119,7 +130,7 @@ private struct DatasetWindow: View {
                 coveredView
             } else if let contents = model.contents {
                 if ReviewMode.enabled {
-                    ReviewWorkspace(contents: contents)
+                    ReviewWorkspace(contents: contents, nav: reviewNavigation, session: model.continuity)
                 } else {
                     workspace(contents)
                 }
@@ -163,6 +174,7 @@ private struct DatasetWindow: View {
             endScreenshots()
             exploringSample = false
             if locked {
+                if ReviewMode.enabled { reviewNavigation.reset() }
                 showingActivity = false
                 preferLLM = false
                 selectedTab = .home
@@ -342,12 +354,13 @@ private struct DatasetWindow: View {
                     LibraryView(model: model, contents: contents, selectedSource: $selectedSource,
                                 selectedRecord: $selectedRecord, search: $datasetSearch, endScreenshots: endScreenshots,
                                 openOnHome: openOnHome)
+                        .id(datasetFilterSession)
                 case .classification:
                     // Both entrances share the same in-memory ledger and position.
                     // Keep project briefs mounted during activity, but never build
                     // the same classification history twice behind the inspector.
                     if !showingActivity {
-                        ClassificationView(model: model, contents: contents, ledger: model.activity.evaluations) {
+                        ClassificationView(model: model, contents: contents, ledger: model.activity.evaluations, browseTopic: browseTopic) {
                             preferLLM = true
                             showingActivity = true
                         }
@@ -373,7 +386,7 @@ private struct DatasetWindow: View {
                                           blocked: model.busy || model.activity.running, start: model.startQwen),
                                       close: { showingActivity = false }) { showQwen in
                         ClassificationView(model: model, contents: contents,
-                                           ledger: model.activity.evaluations, showQwen: showQwen)
+                                           ledger: model.activity.evaluations, browseTopic: browseTopic, showQwen: showQwen)
                     }
                 }
             }
@@ -504,7 +517,7 @@ private struct AuthenticationView: View {
             VStack(alignment: .leading, spacing: 7) {
                 Text(ReviewMode.enabled ? "Review your vault" : creating ? "Your personal dataset" : "Unlock your dataset")
                     .font(WorkbenchTheme.mono(29, bold: true))
-                Text(ReviewMode.enabled ? "Open a read-only snapshot in memory. Check suggestions, search, citations and classification history. No imports, changes or model calls. Only counts and timings can be returned to the local test session, with your approval."
+                Text(ReviewMode.enabled ? "Open a read-only snapshot in memory. Check suggestions, search, citations and classification history. No imports, changes or model calls. Lock to clear the snapshot and your questions."
                      : creating ? "Create a private vault for the conversations and notes you want to keep on this Mac."
                      : "Enter your vault passphrase to browse your saved interactions.")
                     .foregroundStyle(WorkbenchTheme.muted)

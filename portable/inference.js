@@ -283,7 +283,7 @@ const localInference = (() => {
     };
   }
 
-  function conversation(records, selected, page) {
+  function conversationPages(records, selected) {
     const messagesPerPage = 30;
     const bytesPerPage = 256 * 1024;
     const title = titleFor(selected);
@@ -307,17 +307,35 @@ const localInference = (() => {
         selectedPosition = index - starts.at(-1);
       }
     }
-    page ??= selectedPage;
-    const totalPages = starts.length;
-    const result = { title, page, totalPages, totalMessages: thread.length, messages: [],
-      selectedIndex: page === selectedPage ? selectedPosition : -1 };
-    if (page < 0 || page >= totalPages) return { ...result, error: "This conversation page is unavailable." };
-    result.messages = thread.slice(starts[page], starts[page + 1]).map(({ role, text }) => ({ role, text }));
-    return result;
+    // Keep the byte limits from initial pagination. Jumping between search
+    // hits should not need to re-encode every message in the conversation.
+    function pageFor(index) {
+      let low=0,high=starts.length;
+      while (low+1<high) {
+        const middle=Math.floor((low+high)/2);
+        if (starts[middle]<=index) low=middle;
+        else high=middle;
+      }
+      return low;
+    }
+    function read(page) {
+      page ??= selectedPage;
+      const totalPages = starts.length;
+      const result = { title, page, totalPages, totalMessages: thread.length, messages: [],
+        selectedIndex: page === selectedPage ? selectedPosition : -1 };
+      if (page < 0 || page >= totalPages) return { ...result, error: "This conversation page is unavailable." };
+      result.messages = thread.slice(starts[page], starts[page + 1]).map(({ role, text }) => ({ role, text }));
+      return result;
+    }
+    return {thread,starts,pageFor,read};
+  }
+
+  function conversation(records, selected, page) {
+    return conversationPages(records,selected).read(page);
   }
 
   return {
-    tagsFor: text => evaluate(text).tags, evaluate, inputEvidence, verifiedExcerpt, projectVectors, projectList, snapshot, conversation, pageSize,
+    tagsFor: text => evaluate(text).tags, evaluate, inputEvidence, verifiedExcerpt, projectVectors, projectList, snapshot, conversation, conversationPages, pageSize,
     conversationKey, projectMembership, projectEvidence, withEvidenceDecision,
     topicLabels: () => settings().classes.map(topic => topic.label),
     instruction: () => settings().instruction,

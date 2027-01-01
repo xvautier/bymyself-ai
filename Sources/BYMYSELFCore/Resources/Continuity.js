@@ -26,7 +26,8 @@ const Continuity = (() => {
   }
   function dismissed(data, suggestion) {
     const continuity = state(data);
-    continuity.dismissed = suggestion ? [...new Set([...continuity.dismissed,suggestion.id])].slice(-500) : [];
+    const keys=suggestion?.conversations?.map(c=>c.dismissalKey).filter(Boolean) ?? [];
+    continuity.dismissed = suggestion ? [...new Set([...continuity.dismissed,suggestion.id,...keys])].slice(-500) : [];
     return {...data,continuity};
   }
   function checkpoint(data, projectID, note, reviewedAt = Date.now()) {
@@ -215,10 +216,10 @@ const Continuity = (() => {
       const id = "orchard-" + data.records.length;
       if (n<=2) data.recordProjects[id] = [orchard.id];
       data.records.push({id,sourceID:origin+n,sourceName,relativePath,role,text,projectHint:n<=3?"Orchard":"Compass",
-        timestamp:Date.UTC(2027,4,day,12,data.records.length)});
+        timestamp:Date.UTC(2026,4,day,12,data.records.length)});
     }
     post(1,"Codex","launch.jsonl","user",2,"We’ve finished the last round of edits. We decided to ship the mobile app on Friday. I’ll prepare the announcement.");
-    data.continuity = checkpoint(data,orchard.id,"Check both phones before announcing the release.",Date.UTC(2027,4,3,12)).continuity;
+    data.continuity = checkpoint(data,orchard.id,"Check both phones before announcing the release.",Date.UTC(2026,4,3,12)).continuity;
     // The membership index keys immutable arrays.
     data.records = data.records.slice();
     post(2,"Claude Code","sync.jsonl","user",8,"Hold the announcement. We moved the mobile release to Monday because offline sync failed on older phones. Let’s check both devices again.");

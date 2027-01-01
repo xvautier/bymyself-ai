@@ -10,7 +10,7 @@
 </head>
 <body>
   <header>
-    <div class="product"><p>{{APP_NAME}}</p><small id="version">Version {{VERSION}}</small> <small>Local preview 21</small></div>
+    <div class="product"><p>{{APP_NAME}}</p><small id="version">Version {{VERSION}}</small> <small>Local preview 22</small></div>
     <div class="header-actions">
       <button id="lock" type="button" hidden>Lock vault</button>
     </div>
@@ -154,9 +154,33 @@
             </div>
           </div>
           <label for="search">Search interactions</label>
-          <input id="search" type="search" autocomplete="off" placeholder="Words, source, file, tag, or project">
+          <input id="search" type="search" autocomplete="off" placeholder="Words, role, source, file, topic or project" aria-describedby="search-help" spellcheck="false">
+          <div class="ds-filters">
+            <label>Role
+              <select id="search-role">
+                <option value="any">Any role</option><option value="user">User</option>
+                <option value="assistant">Assistant</option><option value="transcript">Transcript</option>
+              </select>
+            </label>
+            <label>Topic
+              <select id="search-topic">
+                <option value="any">Any topic</option><option>Unclassified</option><option>Not evaluated</option>
+              </select>
+            </label>
+            <label>Search in
+              <select id="search-scope">
+                <option value="all">All fields</option><option value="messages">Messages only</option>
+              </select>
+            </label>
+            <button id="clear-search" type="button" hidden>Clear filters</button>
+          </div>
+          <p id="search-help" class="ds-help">Quote a phrase to search only message text. Try <code>role:user</code> or <code>topic:Unclassified</code>.</p>
+          <p id="search-applied" class="ds-applied" role="status" hidden></p>
           <label class="topic-filter"><input id="only-corrections" type="checkbox">My corrections <span id="correction-count"></span></label>
-          <p id="empty" class="hint" role="status"></p>
+          <div class="ds-tallies" role="status">
+            <p id="empty" class="hint"></p>
+            <span id="matching-conversations"></span>
+          </div>
           <article id="detail" hidden>
             <h3 id="detail-title" tabindex="-1"></h3>
             <p class="hint" id="detail-tags" hidden></p>
@@ -173,7 +197,12 @@
               <p class="hint" id="add-scope"></p>
               <fieldset id="library-projects" aria-labelledby="add-to-project-label"></fieldset>
             </details>
-            <pre id="detail-text"></pre>
+            <div id="search-hits" hidden>
+              <span id="search-hit-position" role="status"></span>
+              <button id="search-hit-prev" type="button" hidden>Previous hit</button>
+              <button id="search-hit-next" type="button" hidden>Next hit</button>
+            </div>
+            <pre id="detail-text" tabindex="0" aria-label="Selected message"></pre>
           </article>
           <div id="list-view">
             <ul id="results"></ul>
@@ -257,6 +286,13 @@
           <h2 id="project-conversation-title" tabindex="-1"></h2>
           <button id="project-conversation-close" type="button">Close</button>
         </div>
+        <p class="hint" id="project-conversation-origin"></p>
+        <div id="conversation-hits" hidden>
+          <span id="conversation-hit-position" role="status"></span>
+          <button type="button" id="conversation-hit-jump" hidden>Jump to hit</button>
+          <button type="button" id="conversation-hit-prev">Previous hit</button>
+          <button type="button" id="conversation-hit-next">Next hit</button>
+        </div>
         <ol class="workspace-items" id="project-conversation-messages"></ol>
         <div class="inference-actions" id="project-conversation-paging" hidden>
           <button id="project-conversation-previous" type="button">Previous</button>
@@ -306,7 +342,12 @@
         </div>
         <div class="classification-ledger-heading">
           <h3>Classification history</h3>
-          <p class="hint">Each evaluation shows the engine used, the message and the assigned topics.</p>
+          <details class="ma-breakdown" id="classification-coverage" hidden>
+            <summary id="coverage-title"></summary>
+            <p id="coverage-current"></p>
+            <p id="coverage-history"></p>
+            <p id="coverage-log"></p>
+          </details>
         </div>
         <dl class="inference-totals">
           <div><dt>Evaluations</dt><dd id="inference-log-count">0</dd></div>

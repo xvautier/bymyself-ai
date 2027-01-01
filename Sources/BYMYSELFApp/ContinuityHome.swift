@@ -35,6 +35,13 @@ enum ContinuityEdit: Sendable {
     case restore
     case checkpoint(UUID, String, Continuity.Citation?)
 
+    // A checkpoint changes only the note and comparison point. Preserve the
+    // user's handoff selection until evidence or project scope changes.
+    var keepsHandoff: Bool {
+        if case .checkpoint = self { return true }
+        return false
+    }
+
     var confirmation: String {
         switch self {
         case .accept: "Project conversations updated."
@@ -102,9 +109,9 @@ final class ContinuitySession: ObservableObject {
         } else { error = nil }
     }
 
-    func invalidate(resetSelection: Bool = false) {
+    func invalidate(resetSelection: Bool = false, keepHandoff: Bool = false) {
         clear()
-        staged = []
+        if resetSelection || !keepHandoff { staged = [] }
         home = nil
         if resetSelection { choseScope = false; projectID = nil }
         revision &+= 1
@@ -356,7 +363,9 @@ struct ContinuityHome: View {
         }
         return ScrollViewReader { reader in
             VStack(alignment: .leading, spacing: 0) {
-                scopeButton("All conversations", subtitle: "\(contents.records.count.formatted()) messages",
+                let total = home.conversationCount ?? 0
+                let unfiled = home.unfiledCount ?? 0
+                scopeButton("All conversations", subtitle: "\(total.formatted()) \(total == 1 ? "chat" : "chats") · \(unfiled.formatted()) unfiled",
                             symbol: "tray.full", id: nil)
                 if !home.projects.isEmpty {
                     sidebarHeading("Projects", count: projects.count)
@@ -433,6 +442,14 @@ struct ContinuityHome: View {
 
     @ViewBuilder
     private func projectActions(_ home: Continuity.Home) -> some View {
+        if let unfiled = home.unfiled, let available = home.unfiledCount, !home.projects.isEmpty {
+            Button("Review unfiled (\(available.formatted()))", systemImage: "tray.full") {
+                reviewing = .suggestion(unfiled)
+            }
+            .buttonStyle(.plain).foregroundStyle(WorkbenchTheme.blue)
+            .font(WorkbenchTheme.mono(12, bold: true))
+            .padding(.horizontal, 13).padding(.top, 9)
+        }
         if !sample {
             Button("Manage projects", systemImage: "folder.badge.gearshape", action: openProjects)
                 .buttonStyle(.plain).foregroundStyle(WorkbenchTheme.blue)

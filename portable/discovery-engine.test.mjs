@@ -217,3 +217,17 @@ test("assistant and tool work in user approval records cannot establish cross-pr
   assert.equal(evidence.sources.length,2);
   for (const {index,start,end} of evidence.sources) assert.equal(records[index].text.slice(start,end),[a,b][index]);
 });
+
+test("pasted reports and quotes cannot masquerade as personal work", () => {
+  const examples=[
+    row("A customer wrote: “Here is my report. I installed SQLite on a kiosk.”",0),
+    row("assistant: Report follows. I tested SQLite under load.",1),
+    row("<document>\nI migrated to SQLite for the catalog.\n</document>",2),
+    row(">>> ROOT CONVERSATION START\nuser: <attachment>\nuser: I built SQLite indexes.\nuser: </attachment>",3)
+  ];
+  assert.equal(discover(examples).expertise.length,0);
+  const original=[row("I tested SQLite for the contracts database.",4),row("I installed SQLite for the toy shop.",5)];
+  const group=discover([...examples,...original]).expertise.find(t=>t.label==="SQLite");
+  assert.ok(group);
+  assert.deepEqual(group.sources.map(c=>c.project).sort(),[4,5]);
+});

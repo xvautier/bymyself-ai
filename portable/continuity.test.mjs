@@ -931,7 +931,7 @@ test("suggestions and recent conversations omit metadata and cover previously un
     timestamp:i,projectHint:"Willow",relativePath:"sessions/2026/12/rollout-"+i+".jsonl"}))};
   const h=api.home(data);
   assert.equal(h.unfiledCount,42);
-  assert.equal(h.unfiled.conversations.length,30);
+  assert.equal(h.unfiled.conversations.length,42);
   assert.equal(h.unfiled.conversations[0].recordID,"r41");
   const first=h.suggestions[0];
   assert.equal(new Set(first.conversations.map(c=>c.title)).size,30);
@@ -998,4 +998,75 @@ test("handoff masking covers entire quoted secrets, escaped quotes and common to
     assert.equal(safe,reader.mask(safe));
   }
   assert.equal(reader.mask("Review the token counter and API documentation."),"Review the token counter and API documentation.");
+});
+
+test("generic introductions, role echoes and short acknowledgments cannot stand in for project evidence", () => {
+  const data={records:[],projects:[{id:"alex",name:"Cedar Valley Workshop",description:""}]};
+  function thread(name, task) {
+    const relativePath="sessions/2026/rollout-"+name+".jsonl";
+    const say=(text,role="user")=>data.records.push(message("m"+data.records.length,text,{role,relativePath,timestamp:data.records.length}));
+    say("Could you take a closer look at this please?");
+    for(let i=0;i<18;i++) {
+      say(i%2===0?"Go ahead.":"Continue.");
+      say("Try the Cedar Valley Workshop option.","assistant");
+    }
+    say(task);
+  }
+  thread("north","Please review the Cedar Valley Workshop reported defects.");
+  thread("south","Le client ne concerne pas Cedar Valley Workshop.");
+  thread("west","He reported Cedar Valley Workshop improvements.");
+  thread("east","We should keep Cedar Valley Workshop out of this.");
+  thread("canal","Fix the portage at Canal des Ormes.");
+  thread("dock","Quels billets pour Canal des Ormes demain ?");
+  thread("race","Prepare the posters for Moonlight Run.");
+  thread("racepost","Confirm Moonlight Run tonight.");
+  const home=api.home(data);
+  assert.equal(home.unfiledCount,8);
+  assert.equal(home.suggestions.length,3);
+  const byName=label=>home.suggestions.find(s=>s.name===label);
+  assert.equal(byName("Cedar Valley Workshop").projectID,"alex");
+  assert.equal(byName("Cedar Valley Workshop").conversations.length,1);
+  assert.match(byName("Cedar Valley Workshop").conversations[0].title,/reported defects/);
+  for (const label of ["Moonlight Run","Canal des Ormes"]) {
+    const rows=byName(label).conversations;
+    assert.equal(rows.length,2);
+    assert.ok(rows.every(r=>r.title.includes(label)));
+  }
+});
+
+test("dismissing a page survives reply order changes while a new thread stays reviewable", () => {
+  const asRow=(i,when=i)=>message("r"+i,"Please review a report.",{
+    timestamp:when,projectHint:"Willow",relativePath:"rollout-"+i+".jsonl"});
+  const data={records:Array.from({length:92},(_,i)=>asRow(i))};
+  let current=data;
+  const ids=new Set();
+  for (const n of [30,30,30,2]) {
+    const h=api.home(current);
+    assert.equal(h.unfiledCount,92);
+    assert.equal(h.unfiled.conversations.length,92);
+    const [page]=h.suggestions;
+    assert.equal(page.conversations.length,n);
+    for (const row of page.conversations) {
+      assert.ok(!ids.has(row.key));
+      ids.add(row.key);
+    }
+    current=reader.dismissed(current,page);
+    current.records.reverse();
+  }
+  assert.equal(ids.size,92);
+  assert.equal(api.home(current).suggestions.length,0);
+  current.records.push({...asRow(91,100),id:"reply"},asRow(92,101));
+  const last=api.home(current);
+  assert.equal(last.unfiledCount,93);
+  assert.equal(last.suggestions[0].conversations.length,1);
+  assert.equal(last.suggestions[0].conversations[0].recordID,"r92");
+});
+
+test("bare continuations are searchable transcripts, never the next task on Home", () => {
+  const rows=["Continue with the enclosed garden design.","Continue.","Go ahead.","D’accord.","Please proceed.","Merci beaucoup !"];
+  const data={projects:[garden],recordProjects:{m0:[garden.id]},
+    records:rows.map((s,i)=>message("m"+i,s,{relativePath:"garden.jsonl",timestamp:i+1}))};
+  const claims=api.home(data).projects[0].claims;
+  assert.deepEqual(Array.from(claims,c=>c.text),[rows[0]]);
+  assert.equal(data.records.length,rows.length);
 });

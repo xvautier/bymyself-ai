@@ -6,6 +6,7 @@ public enum WorkspaceCheck {
     public struct Report: Sendable, Codable, Equatable {
         public let messages, conversations, sources, projects, assigned: Int
         public let withWorkspace, userMessages, veryLong, repeatedPrefix, wrappers: Int
+        public let unfiled, senderMatches, unclassifiedMatches, unevaluated: Int
         public let builtInEvents, qwenEvents, invalidResults, skippedResults, taggedMessages: Int
         public let dominantTagCount, blankTags, distinctLabels, pendingQwen, corrections: Int
         public let suggestions, proposedConversations, duplicateTitles, homeMilliseconds: Int
@@ -15,13 +16,14 @@ public enum WorkspaceCheck {
 
         public var text: String {
             let rows = [
-                "\(messages) interactions in \(conversations) conversations from \(sources) sources",
-                "\(projects) projects · \(assigned) conversations linked · \(withWorkspace) with a folder hint",
+                "\(messages) interactions in \(conversations) conversations from \(sources) \(sources == 1 ? "source" : "sources")",
+                "\(projects) projects · \(assigned) conversations linked · \(unfiled) unfiled · \(withWorkspace) with a folder hint",
                 "\(suggestions) suggestions covering \(proposedConversations) conversations · \(duplicateTitles) repeated titles",
                 "\(reviewedProjects) review points · \(changedProjects) with changes",
                 "\(userMessages) user messages · \(veryLong) over 12 KiB · \(wrappers) review histories · \(repeatedPrefix) repeated long starts",
                 "\(builtInEvents) built-in evaluations · \(qwenEvents) Qwen events · \(pendingQwen) remaining",
-                "\(invalidResults) invalid results · \(skippedResults) skipped · \(blankTags) unclassified",
+                "\(invalidResults) invalid results · \(skippedResults) skipped · \(blankTags) model abstentions",
+                "Dataset filters · \(senderMatches) user · \(unclassifiedMatches) unclassified · \(unevaluated) not evaluated",
                 "\(distinctLabels) model labels across \(taggedMessages) evaluated messages · most frequent on \(dominantTagCount) · \(corrections) manual corrections",
                 "\(simulatedProjectMessages) messages in the test project · \(briefHighlights) highlights · \(timelineItems) timeline items",
                 "\(answers) of \(questions) questions returned passages · \(citations) citations checked · \(invalidCitations) invalid",
@@ -63,7 +65,14 @@ public enum WorkspaceCheck {
         let events = data.inferenceEvents ?? []
         let qwen = events.filter(\.isQwen).count
         let proposed = home.suggestions.flatMap(\.conversations)
-        let repeatTitles = proposed.count - Set(proposed.map(\.title)).count
+        // A generated row number cannot make an otherwise generic title informative.
+        let repeatTitles = proposed.count - Set(proposed.map {
+            $0.title.replacingOccurrences(of: #" · \d+$"#, with: "", options: .regularExpression)
+        }).count
+        let role = data.searchResults(LibraryQuery("role:user")).count
+        let unlabeled = data.searchResults(LibraryQuery("topic:Unclassified")).count
+        let unseen = data.searchResults(LibraryQuery("", topic: .unevaluated)).count
+        try Task.checkCancellation()
         let selected = home.projects.first { $0.messageCount > 0 }
         var copy = data, id = selected?.id
         if id == nil, let candidate = home.suggestions.first, let first = candidate.conversations.first {
@@ -122,7 +131,8 @@ public enum WorkspaceCheck {
         let reviewed = home.projects.filter { $0.reviewedAt != nil }
         return Report(messages:data.records.count, conversations:conversations.count, sources:data.sources.count,
             projects:home.projects.count, assigned:linked.count, withWorkspace:workspace.count, userMessages:user,
-            veryLong:long, repeatedPrefix:repeats, wrappers:wrappers, builtInEvents:events.count-qwen,
+            veryLong:long, repeatedPrefix:repeats, wrappers:wrappers, unfiled:home.unfiledCount ?? 0,
+            senderMatches:role, unclassifiedMatches:unlabeled, unevaluated:unseen, builtInEvents:events.count-qwen,
             qwenEvents:qwen, invalidResults:events.filter { $0.invalidOutput == true }.count,
             skippedResults:events.filter { $0.skipped == true }.count, taggedMessages:evaluated,
             dominantTagCount:tags.values.max() ?? 0, blankTags:blanks, distinctLabels:tags.count, pendingQwen:pending, corrections:data.manualTopics?.count ?? 0,

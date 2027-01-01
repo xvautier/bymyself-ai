@@ -48,6 +48,12 @@
     .dataset-header { margin: 0 0 1.5rem; }
     .dataset-header p { margin-top: .5rem; }
     .filters { display: grid; grid-template-columns: 1fr minmax(11rem, 1fr); gap: .75rem; margin-bottom: 1.25rem; max-width: 41rem; }
+    .reader-search { max-width: 41rem; margin-bottom: .9rem; }
+    .reader-search p:empty { display: none; }
+    @media (max-width: 35rem) {
+      .reader-search .ds-filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
+      .reader-search .ds-filters select { padding-inline: .28rem; }
+    }
     .workspace { display: grid; grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.4fr); gap: 1rem; align-items: start; }
     .library, .detail, details { padding: 1rem; min-width: 0; }
     .library h2, .detail h2 { margin-bottom: .65rem; }
@@ -67,6 +73,8 @@
     dialog::backdrop { background: rgb(10 20 15 / .58); }
     .thread-header, #thread-paging { flex: none; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .6rem; padding: .9rem 1.1rem; }
     .thread-header { border-bottom: 1px solid var(--line); }
+    #thread-source { max-height: 5rem; overflow: auto; }
+    #thread #conversation-hits { margin: .45rem 1rem; }
     .thread-header > div { flex: 1 1 12rem; min-width: 0; }
     #thread-messages { margin: 0; padding: 1rem; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
     #thread-messages li { padding: .75rem; border-inline-start: 3px solid var(--line); }
@@ -148,12 +156,39 @@
       <div class="filters">
         <div>
           <label for="search">Search messages</label>
-          <input id="search" type="search" placeholder="Message, topic, role or file" autocomplete="off" spellcheck="false">
+          <input id="search" type="search" placeholder="Message, topic, project, role or file" aria-describedby="search-help" autocomplete="off" spellcheck="false">
         </div>
         <div>
           <label for="source">Source</label>
           <select id="source"><option value="">All sources</option></select>
         </div>
+      </div>
+      <div class="reader-search">
+          <div class="ds-filters">
+            <label>Role
+              <select id="search-role">
+                <option value="any">Any role</option><option value="user">User</option>
+                <option value="assistant">Assistant</option><option value="transcript">Transcript</option>
+              </select>
+            </label>
+            <label>Topic
+              <select id="search-topic">
+                <option value="any">Any topic</option><option>Unclassified</option><option>Not evaluated</option>
+              </select>
+            </label>
+            <label>Search in
+              <select id="search-scope">
+                <option value="all">All fields</option><option value="messages">Messages only</option>
+              </select>
+            </label>
+            <button id="clear-search" type="button" hidden>Clear filters</button>
+          </div>
+          <p id="search-help" class="ds-help">Quote a phrase to search only message text. Try <code>role:user</code> or <code>topic:Unclassified</code>.</p>
+          <p id="search-applied" class="ds-applied" role="status" hidden></p>
+          <div class="ds-tallies" role="status">
+            <p id="search-count"></p>
+            <span id="matching-conversations"></span>
+          </div>
       </div>
       <div class="workspace">
         <section class="panel library" aria-labelledby="interactions-heading">
@@ -173,7 +208,12 @@
           <p id="message-meta" class="metadata"></p>
           <p id="reader-topic-model" class="topic-summary" hidden></p>
           <button type="button" id="reader-edit-topics" aria-haspopup="dialog" hidden>Edit topics…</button>
-          <pre id="message-text" hidden></pre>
+            <div id="search-hits" hidden>
+              <span id="search-hit-position" role="status"></span>
+              <button id="search-hit-prev" type="button" hidden>Previous hit</button>
+              <button id="search-hit-next" type="button" hidden>Next hit</button>
+            </div>
+          <pre id="message-text" tabindex="0" aria-label="Selected message" hidden></pre>
           <button type="button" id="open-conversation" aria-haspopup="dialog" hidden>Open conversation</button>
         </article>
       </div>
@@ -181,6 +221,12 @@
         <div class="thread-header">
           <div><h2 id="thread-title">Conversation</h2><p id="thread-source" class="metadata"></p></div>
           <button type="button" id="close-thread">Close</button>
+        </div>
+        <div id="conversation-hits" hidden>
+          <span id="conversation-hit-position" role="status"></span>
+          <button type="button" id="conversation-hit-jump" hidden>Jump to hit</button>
+          <button type="button" id="conversation-hit-prev">Previous hit</button>
+          <button type="button" id="conversation-hit-next">Next hit</button>
         </div>
         <ol id="thread-messages" aria-label="Conversation messages"></ol>
         <nav id="thread-paging" aria-label="Conversation pages" hidden>
@@ -217,6 +263,10 @@
       let contents = null;
       let results = [], eligible = [];
       let selection = null;
+      const datasetSearch=DatasetSearch.attach(byId,"message-text",ProjectNarrative.topicLabels(),ProjectMembership.conversationKey,reset=>{
+        if (reset) byId("source").value="";
+        if (contents) filterRecords();
+      });
       const conversations = new Map();
       const threadPageSize = 8;
       let threadPage = 0;
@@ -345,7 +395,7 @@
           ModelActivity.idle(message);
         } finally {
           model?.close();
-          if (batch === run) { batch = null; filterRecords(true); }
+          if (batch === run) { batch = null; ModelActivity.invalidateCoverage(contents); filterRecords(true); }
         }
       }
       ModelActivity.configure(() => {
@@ -357,6 +407,8 @@
         (target.disabled ? localFile : target).focus();
       }, {
         reader: true,
+        data: () => contents,
+        temporary: () => transient,
         history: () => [contents?.inferenceEvents],
         run: () => batch,
         pause: () => byId('reader-pause').click(),
@@ -409,7 +461,7 @@
           ? record.sourceID.toLowerCase() + ':path:' + record.relativePath : record;
       }
 
-      function showThreadPage(page, focusMatch = false) {
+      function showThreadPage(page, focusMatch = false, jump = false) {
         const messages = conversations.get(conversationKey(selection));
         threadPage = page;
         const start = page * threadPageSize;
@@ -422,7 +474,9 @@
           if (current) row.setAttribute('aria-current', 'true');
           row.tabIndex = -1;
           const label = [record.role || 'Message', formattedDate(record.timestamp), current ? 'Selected message' : ''];
-          row.append(textElement('h3', '', label.filter(Boolean).join(' · ')), textElement('pre', 'thread-text', record.text));
+          const text=textElement('pre','thread-text','');
+          if (!datasetSearch.paintThread(record,text)) text.textContent=record.text;
+          row.append(textElement('h3', '', label.filter(Boolean).join(' · ')),text);
           return row;
         });
         list.replaceChildren(...rows);
@@ -430,12 +484,16 @@
         byId('thread-previous').disabled = start === 0;
         byId('thread-next').disabled = end === messages.length;
         byId('thread-position').textContent = `Messages ${start + 1}–${end} of ${messages.length}`;
-        const target = (focusMatch && list.querySelector('[aria-current]')) || rows[0];
-        target.focus({ preventScroll: true });
-        target.scrollIntoView({ block: 'start' });
+        if (!jump) {
+          const target = (focusMatch && list.querySelector('[aria-current]')) || rows[0];
+          target.focus({ preventScroll: true });
+          target.scrollIntoView({ block: 'start' });
+        }
+        datasetSearch.revealThread(list,focusMatch || jump);
       }
 
       function clearThread() {
+        datasetSearch.closeThread();
         threadPage = 0;
         byId('thread-messages').replaceChildren();
         byId('thread-source').textContent = '';
@@ -461,8 +519,8 @@
           'Last model result · '+(Array.isArray(prior) ? prior.join(' · ') || 'Unclassified' : 'No result yet')+
           '. Edits in this reader clear on lock.';
         readerButtons();
-        text.textContent = record?.text || '';
         text.hidden = !record;
+        datasetSearch.detail(record);
         byId('open-conversation').hidden = !record || conversations.get(conversationKey(record))?.length <= 1;
       }
 
@@ -474,7 +532,11 @@
           const button = document.createElement('button');
           button.type = 'button';
           button.setAttribute('aria-current', String(record === selection));
-          button.append(textElement('span', 'snippet', record.text?.slice(0, 250) || '(Empty message)'));
+          const snippet=textElement('span','snippet','');
+          const reason=datasetSearch.snippet(record,snippet,250);
+          if (!record.text) snippet.textContent='(Empty message)';
+          if (reason) button.append(textElement('span','ds-reason',reason));
+          button.append(snippet);
           button.append(textElement('span', 'metadata', [
             TopicCorrections.get(contents,record)!==null ? 'Corrected' : '', record.role, record.sourceName
           ].filter(Boolean).join(' · ')));
@@ -484,6 +546,7 @@
             selection = record;
             showDetail(selection);
             if (matchMedia('(max-width: 44rem)').matches) byId('message-title').focus();
+            datasetSearch.reveal();
           });
           const item = document.createElement('li');
           item.append(button);
@@ -506,18 +569,22 @@
         byId('reader-topic-status').textContent='';
         const manualOnly=byId('only-corrections').checked;
         byId('correction-count').textContent='('+Object.keys(contents.manualTopics || {}).length.toLocaleString()+')';
-        const query = byId('search').value.trim().toLocaleLowerCase();
         const source = byId('source').value;
-        results = contents.records.filter(record => {
-          if (source && record.sourceID !== source) return false;
-          const manual=TopicCorrections.get(contents,record);
-          if (manualOnly && manual===null) return false;
-          if (!query) return true;
-          const tags=manual ?? transient.get(record.id) ?? contents.recordTags?.[record.id];
-          const values = Array.isArray(tags) ? tags.length ? tags : ['Unclassified'] : [];
-          return [record.text, record.role, record.sourceName, record.relativePath, ...values]
-            .some(value => typeof value==='string' && value.toLocaleLowerCase().includes(query));
-        });
+        const projects=ProjectMembership.projectList(contents);
+        const names=new Map(projects.map(project=>[project.id,project.name]));
+        let membership;
+        results=datasetSearch.filter(contents.records,
+          r=>TopicCorrections.get(contents,r) ?? transient.get(r.id) ?? contents.recordTags?.[r.id],
+          record=>{
+            membership ??= ProjectMembership.projectMembership(contents.records,projects,
+              contents.recordProjects,contents.projectEvidenceOverrides);
+            const ids=membership.get(ProjectMembership.conversationKey(record)) ?? [];
+            return Array.from(ids,id=>names.get(id)).filter(Boolean);
+          },
+          r=>(!source || r.sourceID===source) && (!manualOnly || TopicCorrections.get(contents,r)!==null),
+          Boolean(source || manualOnly));
+        byId('search-count').textContent=byId('clear-search').hidden ? "" :
+          results.length.toLocaleString()+" of "+contents.records.length.toLocaleString()+" messages";
         eligible=results.filter(record=>TopicCorrections.get(contents,record)===null);
         const index=keep===true && selection ? results.indexOf(selection) : -1;
         page=index>=0 ? Math.floor(index/pageSize) : 0;
@@ -602,7 +669,8 @@
         byId('lock').hidden = true;
         byId('locked').hidden = false;
         byId('passphrase').value = '';
-        byId('search').value = '';
+        datasetSearch.clear();
+        byId('search-count').textContent='';
         byId('unlock-button').disabled = false;
         byId('unlock-status').textContent = message;
         byId('source').replaceChildren(new Option('All sources', ''));
@@ -687,6 +755,7 @@
         const messages = conversations.get(conversationKey(selection));
         const index = messages.indexOf(selection);
         byId('thread-source').textContent = [selection.sourceName, selection.relativePath, count('message', messages.length)].filter(Boolean).join(' · ');
+        datasetSearch.openThread(messages,selection,i=>showThreadPage(Math.floor(i/threadPageSize),false,true));
         byId('thread').showModal();
         showThreadPage(Math.floor(index / threadPageSize), true);
       });

@@ -129,3 +129,131 @@ import Testing
     #expect(restored.localInferenceEnabled != true)
     #expect(restored.inferenceEvents == nil)
 }
+
+private struct SearchFixture {
+    let chosen = UUID()
+    let elsewhere = UUID()
+    func record(_ id: String, _ text: String, role: String = "user", day: Int = 1,
+                source: UUID? = nil, path: String = "design/chat.jsonl") -> InteractionRecord {
+        InteractionRecord(id: id, sourceID: source ?? chosen, sourceName: "Garden notebook",
+                          relativePath: path, role: role, text: text,
+                          timestamp: Date(timeIntervalSince1970: TimeInterval(1_800_000_000 + day * 86_400)))
+    }
+}
+
+@Test func libraryExactRoleAndTopicSelectorsDistinguishPendingAndManualCorrections() {
+    let fixture = SearchFixture()
+    let user = fixture.record("a", "We adopted a planning protocol.")
+    let assistant = fixture.record("b", "Ask the user to check the new bridge.", role: "assistant")
+    let note = fixture.record("c", "An unclassified planning issue", role: "transcript")
+    let foreign = fixture.record("d", "Ask about the next review.", source: fixture.elsewhere)
+    let odd = fixture.record("e", "A literal role:visitor or topic:Unknown marker", role: "superuser")
+    let vault = VaultContents(records: [user,assistant,note,foreign,odd],
+                              recordTags: ["a":["Planning"],"b":["Data"],"d":[]],
+                              manualTopics: ["a":["Writing","Finance"],"b":[]])
+    #expect(vault.searchRecords("ROLE:USER").map(\.id) == ["a","d"])
+    #expect(vault.searchRecords("USER").map(\.id) == ["b","a","d","e"])
+    #expect(vault.searchRecords("topic:unclassified").map(\.id) == ["b","d"])
+    #expect(vault.searchRecords("topic:unevaluated").map(\.id) == ["c","e"])
+    #expect(vault.searchRecords("topic:not-evaluated role:transcript").map(\.id) == ["c"])
+    #expect(vault.searchRecords("role:user role:assistant topic:Unclassified bridge") == [assistant])
+    #expect(vault.searchRecords("ROLE:any topic:any topic:wRitIng") == [user])
+    #expect(vault.searchRecords("role:visitor") == [odd])
+    #expect(vault.searchRecords("topic:Unknown") == [odd])
+    #expect(vault.searchRecords("topic:Planning").isEmpty)
+    #expect(vault.searchResults(.init("role:assistant", role:.user)).isEmpty)
+    #expect(vault.searchResults(.init("topic:Writing", topic:.named("Finance"))).isEmpty)
+    #expect(vault.searchResults(.init("", sourceID:fixture.chosen, topic:.unclassified, correctionsOnly:true)).map(\.id) == ["b"])
+    #expect(vault.searchResults(.init("", topic:.named("Finance"))).map(\.id) == ["a"])
+    #expect(vault.searchResults(.init("", topic:.unevaluated)).map(\.id) == ["c","e"])
+}
+
+@Test func libraryQuotedPhrasesAndMetadataReasonsRemainDistinct() throws {
+    let fixture = SearchFixture()
+    let quoted = fixture.record("a","We chose to use a new design.", day:1)
+    let path = fixture.record("b","Use this stone.", day:4)
+    let label = fixture.record("c","The job is ready.", role:"assistant", day:3, path:"draft.md")
+    let project = LocalProject(name:"Pond layout", description:"Compare locations.")
+    var vault = VaultContents(records:[path,label,quoted], recordTags:["c":["Design"]], projects:[project])
+    #expect(ProjectEvidence.setDecision(true,projectID:project.id,record:label,in:&vault))
+    let all = vault.searchResults(.init("design"))
+    #expect(all.map(\.id) == ["a","b","c"])
+    #expect(all.map(\.field) == [.message,.path,.topic])
+    #expect(all.map(\.value) == [nil,path.relativePath,"Design"])
+    #expect(vault.searchResults(.init("design",scope:.messages)).map(\.id) == ["a"])
+    for phrase in ["\"design\"","“Design”","'design'","‘design’","«design»"] {
+        #expect(vault.searchRecords(phrase) == [quoted])
+    }
+    #expect(vault.searchRecords("role:user “new design”") == [quoted])
+    #expect(vault.searchRecords("“new design ”").isEmpty)
+    #expect(vault.searchRecords("\"role:user\"").isEmpty)
+    #expect(vault.searchRecords("\"\"").isEmpty)
+    #expect(vault.searchResults(.init("assistant")).first?.field == .role)
+    #expect(vault.searchResults(.init("notebook")).first?.field == .source)
+    #expect(vault.searchResults(.init("pond")).first?.field == .project)
+    #expect(vault.searchRecords("“pond”").isEmpty)
+    #expect(ProjectEvidence.setDecision(false,projectID:project.id,record:label,in:&vault))
+    #expect(vault.searchRecords("pond").isEmpty)
+
+    let long = String(repeating: "notebook/", count: 24) + "Café/December/03/final-notes.jsonl"
+    let document = fixture.record("long", "No mention here", path: long)
+    let files = VaultContents(records: [document])
+    let query = LibraryQuery("CAFE")
+    let result = try #require(files.searchResults(query).first)
+    #expect(result.value == long)
+    #expect(result.range == nil)
+    let excerpt = try #require(result.metadataSnippet(for: query))
+    #expect(excerpt.match == "Café")
+    #expect(excerpt.before.count <= 6)
+    #expect(excerpt.after.hasPrefix("/December"))
+}
+
+@Test func libraryLongSourceFindsSeventeenExactUnicodeRangesAndKeepsConversationScope() throws {
+    let fixture = SearchFixture()
+    let term = "Cafe\u{301}.example"
+    let prefix = String(repeating:"🌿",count:1_010)+"\r\n"
+    let content = prefix + String(repeating:term + String(repeating:" ",count:1_080) + "\n",count:17)
+    let first = fixture.record("a",term)
+    let long = fixture.record("b",content)
+    let outside = fixture.record("c",term,source:fixture.elsewhere)
+    let reply = fixture.record("d",term,role:"assistant")
+    let late = fixture.record("e","End • \(term) 🌈.")
+    let vault = VaultContents(records:[first,long,outside,reply,late])
+    let query = LibraryQuery("role:user “CAFÉ.example”",sourceID:fixture.chosen)
+    let row = try #require(vault.searchResults(query).first { $0.id == long.id })
+    #expect(row.range?.location == prefix.utf16.count)
+    #expect(row.snippet(in:content).match.utf8.elementsEqual(term.utf8))
+    #expect(row.snippet(in:content).before.count < 18)
+    let hits = LibraryOccurrences(messages:[long],query:query,in:vault)
+    #expect(hits.count == 17)
+    for i in 0..<17 {
+        let item = try #require(hits.hit(at:i))
+        #expect(item.localIndex == i)
+        let span = try #require(Range(item.range,in:content))
+        #expect(content[span].utf8.elementsEqual(term.utf8))
+    }
+    #expect(hits.hit(at:-1) == nil && hits.hit(at:17) == nil)
+    let thread = vault.conversation(containing:long)
+    let expanded = LibraryOccurrences(messages:thread,query:query,in:vault)
+    #expect(expanded.count == 19)
+    #expect(expanded.position(in:1,localIndex:16) == 17)
+    #expect(expanded.hit(at:17)?.messageIndex == 1)
+    #expect(expanded.hit(at:18)?.messageIndex == 3)
+    #expect(expanded.position(in:2) == nil)
+    #expect(expanded.position(in:1,localIndex:17) == nil)
+}
+
+@Test func librarySparseNavigationHandlesCommonTermsAndEmojiBoundaries() throws {
+    let phrase = "👩🏽‍💻"
+    let text = String(repeating:phrase+" / ",count:3_211)
+    let message = SearchFixture().record("row",text)
+    let vault = VaultContents(records:[message])
+    let hits = LibraryOccurrences(messages:[message],query:.init(phrase),in:vault)
+    #expect(hits.count == 3_211)
+    for i in [0,62,63,64,65,127,128,129,3_209,3_210] {
+        let hit = try #require(hits.hit(at:i))
+        #expect(hit.range.location == i * (phrase+" / ").utf16.count)
+        let range = try #require(Range(hit.range,in:text))
+        #expect(text[range].utf16.elementsEqual(phrase.utf16))
+    }
+}

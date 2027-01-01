@@ -221,6 +221,10 @@ async function sample(page) {
   assert.equal(await page.textContent(".ct-source mark"),original);
   await page.click(".ct-source .ct-close");
   await page.click(".ct-handoff .ct-close");
+  await checkpoint(page,"Check the earlier date before scheduling.");
+  await page.click(".ct-handoff-open");
+  assert.ok(await handoffChoice(page,original).isChecked(),"saving your place should preserve a vetted selection");
+  await page.click(".ct-handoff .ct-close");
   await projectButton(page,"Community garden").click();
   assert.equal(await page.locator('.ct-pin[aria-pressed="true"]').count(),0);
   assert.equal(await page.locator(".ct-past,.ct-answers").count(),0);

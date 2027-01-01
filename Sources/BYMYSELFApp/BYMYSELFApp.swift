@@ -513,7 +513,7 @@ private struct AuthenticationView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Label("Another copy is running", systemImage: "exclamationmark.triangle")
                         .font(.headline)
-                    Text("Check the build number in each window title. Finish or stop work in the other copy before editing here. If both write to this vault, a save can fail.")
+                    Text("A read-only review is safe to leave open. If another copy can edit your vault, finish that work and quit the other copy before editing here.")
                         .font(.callout).fixedSize(horizontal: false, vertical: true)
                     Button("Check again") { anotherCopy = VaultWindowIdentity.anotherCopyIsOpen() }
                         .buttonStyle(.link)

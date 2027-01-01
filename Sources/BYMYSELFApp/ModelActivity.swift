@@ -78,8 +78,17 @@ struct ActivityPager: View {
     }
 }
 
+/// Keep the one-message preview consistent with full batch counts.
+enum ActivityCount {
+    static func label(_ count: Int, _ noun: String) -> String {
+        "\(count.formatted()) \(noun)\(count == 1 ? "" : "s")"
+    }
+}
+
 struct EvaluationCounts: Equatable {
     private(set) var total = 0
+    private(set) var qwenEvents = 0
+    var builtInEvents: Int { total - qwenEvents }
     private(set) var abstained = 0
     private(set) var skipped = 0
     private(set) var rejected = 0
@@ -91,6 +100,7 @@ struct EvaluationCounts: Equatable {
 
     mutating func add(_ event: LocalInferenceEvent) {
         total += 1
+        if event.isQwen { qwenEvents += 1 }
         if event.skipped == true { skipped += 1 }
         else if event.invalidOutput == true { rejected += 1 }
         else if event.tags.isEmpty { abstained += 1 }
@@ -322,19 +332,21 @@ private struct ActivityBadge: View {
 struct ModelActivityView<Classifier: View>: View {
     @ObservedObject var log: ModelActivityLog
     @ObservedObject private var evaluations: EvaluationLedger
-    let eventCount: Int?
+    let sampleCounts: EvaluationCounts?
+    @State private var explain = false
+    private var counts: EvaluationCounts { sampleCounts ?? evaluations.counts }
     let sample: Bool
     let controls: QwenControls
     let close: () -> Void
     @ViewBuilder var classifier: (@escaping () -> Void) -> Classifier
     @State private var localLLM: Bool
 
-    init(log: ModelActivityLog, eventCount: Int? = nil, sample: Bool = false, preferLLM: Bool,
+    init(log: ModelActivityLog, sampleCounts: EvaluationCounts? = nil, sample: Bool = false, preferLLM: Bool,
          controls: QwenControls, close: @escaping () -> Void,
          @ViewBuilder classifier: @escaping (@escaping () -> Void) -> Classifier) {
         self.log = log
         self.evaluations = log.evaluations
-        self.eventCount = eventCount
+        self.sampleCounts = sampleCounts
         self.sample = sample
         self.controls = controls
         self.close = close
@@ -346,15 +358,49 @@ struct ModelActivityView<Classifier: View>: View {
         VStack(spacing: 10) {
             HStack(spacing: 16) {
                 Picker("Model activity", selection: $localLLM) {
-                    Text("Evaluations (\((eventCount ?? evaluations.counts.total).formatted()))").tag(false)
+                    Text("Evaluations (\(counts.total.formatted()))").tag(false)
                     Text("Local LLM (\(log.calls.count.formatted()))").tag(true)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
                 Spacer()
+                Button("How counts work", systemImage:"info.circle") { explain.toggle() }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(WorkbenchTheme.blue)
+                    .accessibilityIdentifier("activity-explain-counts")
+                    .popover(isPresented: $explain) {
+                        VStack(alignment: .leading,spacing:10) {
+                            Text("Messages and model calls").font(WorkbenchTheme.mono(16,bold:true))
+                            Text("\(ActivityCount.label(controls.count, "message")) · \(controls.pending.formatted()) left for Qwen")
+                                .font(.headline)
+                            Text("The pending count uses the most recent saved results. A built-in topic does not count as a Qwen result. Messages with manual corrections are skipped.")
+                            if controls.corrected > 0 {
+                                Text(ActivityCount.label(controls.corrected, "manual correction")).font(.callout)
+                            }
+                            Divider()
+                            Text(ActivityCount.label(counts.total, "evaluation")).font(.headline)
+                            Text("\(counts.builtInEvents.formatted()) built-in · \(counts.qwenEvents.formatted()) Qwen")
+                            Text("A message can be checked several times. History includes retries, rejected labels and skipped messages.")
+                            Divider()
+                            Text("\(ActivityCount.label(log.calls.count, "Qwen call")) in this log").font(.headline)
+                            Text("Local LLM shows prompts and replies for classification and narrative calls this session. Clearing or locking empties the log. Built-in tagging makes no Qwen calls.")
+                            Button("Done") { explain = false }.buttonStyle(WorkbenchButtonStyle())
+                        }
+                        .fixedSize(horizontal:false,vertical:true).padding(16).frame(width:370)
+                    }
                 Button("Back", systemImage: "arrow.backward", action: close)
                     .buttonStyle(WorkbenchButtonStyle())
+            }
+            if !sample && controls.count > 0 {
+                HStack(spacing: 6) {
+                    Text("\(ActivityCount.label(controls.count, "message")) · \(controls.pending.formatted()) left for Qwen")
+                    Spacer()
+                    Text("\(counts.builtInEvents.formatted()) built-in · \(ActivityCount.label(counts.qwenEvents, "Qwen evaluation"))")
+                }
+                .font(.caption).foregroundStyle(WorkbenchTheme.muted)
+                .accessibilityIdentifier("activity-coverage")
+                .help("Pending updates after each saved batch. Evaluation counts include repeated checks of the same messages.")
             }
             if localLLM {
                 LanguageModelHistory(log: log, tokens: log.tokens, sample: sample, controls: controls)
@@ -365,6 +411,29 @@ struct ModelActivityView<Classifier: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(WorkbenchTheme.paper)
         .onChange(of: localLLM) { _, selected in log.preferredDetail = selected }
+    }
+}
+
+private struct EmptyQwenHistory: View {
+    @ObservedObject var session: QwenSession
+    let installed: Bool
+    let available: Int
+    let total: Int
+    let sample: Bool
+
+    var body: some View {
+        let ready = installed || session.file != nil
+        let loading = session.progress != nil
+        let title = loading ? "Preparing the first prompt" : total == 0 ? "No messages yet" :
+            available == 0 ? "All messages have manual topics" :
+            ready ? "No calls to show" : "One model for both tasks"
+        let help = loading ? "The prompt will appear as soon as the local model starts reading it." :
+            total == 0 ? "Import a conversation in Dataset to classify it." :
+            available == 0 ? "Remove a correction in Dataset to classify that message again." :
+            ready ? "Choose Try one to classify a message. This log shows Qwen calls from this session." :
+            "Install Qwen once for classification and narrative drafts. Processing begins only when you start it."
+        WorkbenchEmpty(title: title, message: help + (sample ? " Sample results clear on exit." : ""),
+                       symbol: loading ? "hourglass" : ready ? "text.bubble" : "internaldrive")
     }
 }
 
@@ -397,12 +466,8 @@ private struct LanguageModelHistory: View {
             controls
             Divider()
             if log.calls.isEmpty {
-                let ready = installation.url != nil || log.qwen.file != nil
-                WorkbenchEmpty(title: ready ? "No calls to show" : "One model for both tasks",
-                               message: ready
-                                   ? "Choose Try one to classify a message. Each prompt and response appears here as Qwen runs."
-                                   : "Install Qwen once for classification and narrative drafts. Processing begins only when you start it.",
-                               symbol: ready ? "text.bubble" : "internaldrive")
+                EmptyQwenHistory(session: log.qwen, installed: installation.url != nil,
+                                 available: controls.count - controls.corrected, total: controls.count, sample: sample)
                     .frame(maxWidth: 510)
                     .frame(maxWidth: .infinity)
             } else {
@@ -507,7 +572,7 @@ private struct LanguageModelHistory: View {
                 }
                 ForEach(call.passes.reversed(), id: \.index) { pass in
                     Divider()
-                    Text("Pass \(pass.index) of \(pass.total) · \(pass.inputTokens) input · \(pass.outputTokens) output tokens")
+                    Text("Pass \(pass.index) of \(pass.total) · \(pass.inputTokens) input · \(ActivityCount.label(pass.outputTokens, "output token"))")
                         .font(WorkbenchTheme.mono(12, bold: true))
                     if !call.textCleared {
                         Text("Response").font(WorkbenchTheme.mono(13, bold: true))

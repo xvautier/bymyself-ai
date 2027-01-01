@@ -24,6 +24,8 @@ const inference = vm.runInNewContext(
   readFileSync(file("inference.js"), "utf8").replace("{{TAGGER_MODEL}}", corpus) + "\nlocalInference;",
   { TextEncoder, vaultCore: core, crypto: webcrypto, btoa },
 );
+const searchEngine = vm.runInNewContext(
+  readFileSync(file("../Sources/BYMYSELFCore/Resources/DatasetSearch.js"), "utf8")+"\nDatasetSearch;");
 const normalized = value => JSON.parse(JSON.stringify(value));
 const lines = (...records) => records.map(record => JSON.stringify(record)).join("\n");
 const passphrase = "example données 🔐";
@@ -450,6 +452,56 @@ test("aliases cover listing, question and records while passwords stay masked", 
   assert.ok(!JSON.stringify(payload).includes("futureOwnerField"));
 });
 
+test("dataset search separates exact filters and quoted text from metadata",()=>{
+  const labels=inference.topicLabels();
+  const row={text:"Café mobile",role:"assistant",relativePath:"research.json",sourceName:"Copilot"};
+  const find=(text,tags=[],role="",topic="",scope="all")=>searchEngine.match(row,
+    searchEngine.parse(text,role,topic,scope,labels),tags,()=>["Wildflower"]);
+  assert.equal(find("topic:unclassified").reason,"Topic · Unclassified");
+  assert.equal(find("topic:Unclassified",null),null);
+  assert.equal(find("topic:not-evaluated",[]),null);
+  assert.equal(find("not",null),null,"the absence of a topic is only searchable as an explicit filter");
+  assert.equal(find("topic:unevaluated",null).reason,"Topic · Not evaluated");
+  assert.equal(find("topic:learning",["Learning"]).reason,"Topic · Learning");
+  assert.equal(find("role:user"),null);
+  assert.equal(find("role:Assistant topic:Unclassified café").index,0);
+  assert.equal(find("role:Assistant topic:Unclassified",[],"user"),null);
+  assert.equal(find("research").reason,"File · research.json");
+  assert.equal(find("copilot").reason,"Source · Copilot");
+  assert.equal(find("assistant").reason,"Role · assistant");
+  assert.equal(find("wildflower").reason,"Project · Wildflower");
+  assert.equal(find("finance",["Finance"]).reason,"Topic · Finance");
+  assert.equal(find("assistant",[],"","","messages"),null);
+  for (const [left,right] of [['"','"'],["“","”"],["‘","’"],["'","'"],["«","»"]]) {
+    assert.equal(find(left+"copilot"+right),null);
+    assert.equal(find("role:assistant "+left+"cafe mobile"+right).index,0);
+  }
+  assert.equal(searchEngine.parse("role:graphics", "any","any","all",labels).needle,"role:graphics");
+  assert.equal(searchEngine.parse('"role:user"', "any","any","all",labels).needle,"role:user");
+  assert.equal(find('""'),null);
+});
+
+test("dataset hits preserve UTF-16 offsets, decomposed marks and sparse jumps in long messages",()=>{
+  const rows=["☀️ cafe\u0301","e\u0301Horizon","한글 note","🏕️ trail","🧑‍💻 launch","Æ བོད"];
+  for (const source of rows) {
+    const prefix="👩🏽‍🌾 Cafe\u0301 start \r\n"+"x".repeat(2100)+" ° ";
+    const text=prefix+source+" · "+source;
+    const needle=searchEngine.parse("“"+source+"”","","","",[]).needle;
+    const hits=searchEngine.occurrences(text,needle);
+    assert.equal(hits.total,2);
+    for (let index=0;index<2;index++) {
+      const range=hits.range(index);
+      assert.equal(text.slice(range.start,range.end),source);
+    }
+    assert.equal(hits.range(-1),null);
+    assert.equal(hits.range(2),null);
+  }
+  const repeated=searchEngine.occurrences("aa.".repeat(3211),"aa");
+  assert.equal(repeated.total,3211);
+  assert.deepEqual(normalized(repeated.range(3210)),{start:9630,end:9632});
+  assert.equal(searchEngine.occurrences("aaaaa","aa").total,2);
+});
+
 function workspaceFixture({ desktop = false, classifier, activity, manualTopics } = {}) {
   const calls = { discoveries: 0, vaults: 0 };
   const nodes = new Map();
@@ -472,7 +524,10 @@ function workspaceFixture({ desktop = false, classifier, activity, manualTopics 
       this.classList = { toggle() {} };
     }
     append(...children) { this.children.push(...children); }
-    replaceChildren(...children) { this.children = children; }
+    replaceChildren(...children) {
+      this.children = children;
+      this.textContent=children.map(c=>typeof c==="string" ? c : c.textContent).join("");
+    }
     setAttribute(name, value) { this.attributes[name] = String(value); }
     removeAttribute(name) { delete this.attributes[name]; }
     querySelector(selector) {
@@ -497,13 +552,13 @@ function workspaceFixture({ desktop = false, classifier, activity, manualTopics 
     }
   }
   function element(id) {
-    if (!nodes.has(id)) nodes.set(id, new Element());
+    if (!nodes.has(id)) nodes.set(id, Object.assign(new Element(),{ownerDocument:document}));
     return nodes.get(id);
   }
   const document = new Element();
   document.documentElement = {};
   document.getElementById = element;
-  document.createElement = () => new Element();
+  document.createElement = () => Object.assign(new Element(),{ownerDocument:document});
   const window = new Element();
   const records = Array.from({ length: 50 }, (_, index) => ({
     id: String(index), sourceID, sourceName: "Fixture", role: "assistant",
@@ -513,7 +568,7 @@ function workspaceFixture({ desktop = false, classifier, activity, manualTopics 
     "\nModelActivity;");
   vm.runInNewContext(readFileSync(file("app.js"), "utf8"), {
     document, location: { protocol: "file:" }, window, crypto: webcrypto,
-    AbortController, DOMException, ModelActivity: {...inspector,...activity}, ProjectNarrative: { classifier },
+    AbortController, DOMException, DatasetSearch: searchEngine, ModelActivity: {...inspector,...activity}, ProjectNarrative: { classifier },
     bymyselfAIHistories: desktop ? { discover: async () => { calls.discoveries += 1; return {}; } } : undefined,
     Blob, URL: {
       createObjectURL(blob) {
@@ -568,15 +623,35 @@ test("model history distinguishes tagger evaluations, Qwen calls and skips witho
   const saved=Array.from({length:3211},()=>({get engine(){reads++; return undefined;}, inputTokens:2}));
   const run=[{engine:"qwen",inputTokens:12,outputTokens:3},{engine:"qwen",skipped:true}];
   const first=activity.summary([saved,run]);
-  assert.deepEqual(normalized(first), {length:3213,builtin:3211,qwen:1,skipped:1,terms:6422,input:12,output:3});
+  assert.deepEqual(normalized(first), {length:3213,builtin:3211,qwen:1,invalid:0,skipped:1,terms:6422,input:12,output:3});
   const once=reads;
   run.push({engine:"qwen",inputTokens:22,outputTokens:1,invalidOutput:true});
   assert.deepEqual(normalized(activity.summary([saved,run])),
-    {length:3214,builtin:3211,qwen:2,skipped:1,terms:6422,input:34,output:4});
+    {length:3214,builtin:3211,qwen:2,invalid:1,skipped:1,terms:6422,input:34,output:4});
   assert.equal(reads,once);
   run.length=0;
   assert.equal(activity.summary([saved,run]).length,3211);
   assert.equal(activity.summary([]).length,0);
+});
+
+test("message coverage stays independent of retries, manual choices, skips and session calls",()=>{
+  const activity=vm.runInNewContext(readFileSync(file("../Sources/BYMYSELFCore/Resources/ModelActivity.js"),"utf8")+
+    "\nModelActivity;");
+  const data={records:["a","b","c","d","e"].map(id=>({id})),
+    recordTags:{a:["Finance"],b:[],c:["Design"],d:["Data"]},
+    recordTagEngines:{a:"qwen",c:"qwen",e:"qwen-skipped"},manualTopics:{c:[]}};
+  const before=activity.coverage(data);
+  assert.deepEqual(normalized(before),{total:5,manual:1,qwen:1,builtin:2,unchecked:1,unclassified:2,skipped:1,pending:2});
+  assert.equal(activity.coverage(data),before);
+  const events=activity.summary([[{engine:"qwen"},{engine:"qwen",invalidOutput:true},{engine:"qwen",skipped:true},{}]]);
+  const explain=activity.describe(data,events,null);
+  assert.match(explain.title,/5 messages.*2 remaining for Qwen.*1 protected/);
+  assert.match(explain.events,/4 evaluations.*1 built-in.*2 Qwen.*1 invalid.*1 skipped/);
+  assert.match(explain.callsText,/0 Qwen calls/);
+  activity.invalidateCoverage(data);
+  const after=activity.coverage(data,new Map([["e",["Finance"]]]));
+  assert.equal(after.qwen,2);
+  assert.equal(after.skipped,0);
 });
 
 test("Qwen estimates wait for observed processing and exclude loading, pauses and stopped runs", () => {
@@ -1188,6 +1263,7 @@ test("builds a reproducible, closed single-file app with verified CSP hashes", (
       }
       assert.ok(document.includes("default-src 'none'; connect-src 'none'"));
       assert.ok(document.includes("const ProjectBriefEngine"));
+      assert.ok(document.includes("const DatasetSearch"));
       assert.ok(document.includes("function ProjectBriefView"));
       assert.ok(!document.includes("{{PROJECT_BRIEF"));
     }

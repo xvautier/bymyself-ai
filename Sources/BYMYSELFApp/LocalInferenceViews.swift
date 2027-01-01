@@ -185,7 +185,7 @@ struct ClassifierHistory: View {
                 let totals = (counts ?? EvaluationCounts(events)).summary
                 Text(totals)
                     .font(WorkbenchTheme.mono(11)).foregroundStyle(WorkbenchTheme.muted)
-                    .accessibilityLabel("\(total) evaluations, \(totals)")
+                    .accessibilityLabel("\(ActivityCount.label(total, "evaluation")), \(totals)")
                 Spacer(minLength: 0)
                 if let showMap {
                     Button("Data Map", action: showMap)
@@ -426,7 +426,7 @@ struct ClassificationProgressView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(heading).font(WorkbenchTheme.mono(12, bold: true))
                 if progress.total > 0 {
-                    Text("\(progress.completed.formatted()) of \(progress.total.formatted()) records")
+                    Text("\(progress.completed.formatted()) of \(ActivityCount.label(progress.total, "message"))")
                         .font(WorkbenchTheme.mono(11))
                         .foregroundStyle(WorkbenchTheme.muted)
                 }

@@ -5,7 +5,7 @@
 // All offsets refer to the ORIGINAL string (UTF-16), not its matching copy.
 const ContinuityEngine = (() => {
   const { projectList, conversationKey, projectMembership, indexedConversations, ownValue } = ProjectMembership;
-  const maxClaims = 5, maxSources = 3, maxSuggestions = 6, maxThreads = 30;
+  const maxClaims = 5, maxSources = 3, maxSuggestions = 6, maxThreads = 30, pickerLimit = 120;
   const imul = Math.imul;
   const words = text => new Set(text.split(/\s+/));
   const fold = text => text.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "")
@@ -206,7 +206,7 @@ const ContinuityEngine = (() => {
   // in raw strings even for CRLF, combining marks and astral characters.
   const consoleOutput = /^(?:[>#$|{}]|https?:\/\/|\[\{|\[(?:info|warn(?:ing)?|debug|trace|error|fatal)\]|(?:info|warn(?:ing)?|debug|trace|error|fatal):|npm (?:ERR|WARN)|(?:build|test|tool) log[.:]|at [\w.$]+ \(|\d{4}-\d\d-\d\d[T ]\d\d:\d\d:)/i;
   const markup = /<\/?[a-z][\w-]*(?:\s+[^>]{0,500})?\/?>/i;
-  const lowValue = /^(?:ok(?:ay)?|thanks?(?: you)?|sounds good|got it|working(?: on it)?|done|all set|noted|sure|fine|yes|no)[!.… ]*$/i;
+  const lowValue = ProjectBriefEngine.acknowledgment;
   function* lines(text) {
     let fence = "";
     for (const row of ProjectBriefEngine.authoredLines(text)) {
@@ -516,69 +516,139 @@ const ContinuityEngine = (() => {
     }
     return /^(?:[a-z]:|[~.-])/i.test(leaf) ? "" : leaf;
   }
+  // In legacy vaults many sessions have an opaque file name and no workspace
+  // hint. Reused conversational openings are poor evidence of a shared task.
+  const filler = words(
+    "please thanks thank hello bonjour merci yes oui okay lets voudrais aimerais pourriez pourrais veuille voulez pouvons " +
+    "peux pouvez faut faire mettre jour partie cette ici cela avec vraiment plus essayer rapidement point nouveau encore " +
+    "check checks verify verification reviewing review reviews verified vérifier verifier run running look closer take another " +
+    "like want need needs update proceed trying again try tried continue continuing ahead help helping make sure change " +
+    "overall experience still happen happening improve implement implementer ensure fix fixed address using keep " +
+    "everything great okay install installation issue problem works working errors simply actually thing things next " +
+    "see attached screenshot attachments request instructions please should possible read testing tested let perfect " +
+    "something asking above following following ones before right idea think start continue task tell suggested previous " +
+    "root conversation assessment added since authorize action tool returned reported user users asked given include " +
+    "voulez serait pour voir utiliser avons entreprise ajouter reviens suivant etape faire verifier code part details " +
+    "verifie probleme meme changements exemple meilleur mieux avis pense refaire tache correct detail concret suite " +
+    "common better best improve solution same enough expected behavior behaviour blank only original other confirm " +
+    "enable disable configure github actions apple silicon chatgpt terminal vscode macos windows docker chrome " +
+    "continue compare prepare respond corrige organiser configure modify better best idea choose verification"
+  );
+  const negativeMatch=/\b(?:do not|don['’]t|never|not about|unrelated|separate from|leave .{1,65}\bout\b|out of scope|remove .{1,65}\bfrom\b|skip|except|ignore|avoid|exclude|ne (?:pas|jamais)|sans|aucun lien|sauf|ignorer|exclure|hors sujet|laisser .{1,65} de c[oô]t[eé])\b/i;
+  const outOfScope = /\b(?:nothing to do with|not (?:a )?part of|not (?:for|related to|associated with)|(?:keep|leave|stays?|remains?) [^.!?]{0,50}?(?:out of|apart from|outside)|independent of|apart from|(?:ne |n['’])[^.!?]{0,42}?\b(?:pas|jamais)|ne concerne|independant de|a part de|rien a voir avec|sans lien avec)\b/u;
+  const reportedOnly = /(?:^["“«]|\b(?:feedback|he|she|they|customer|client|message|comment)\b.{0,32}\b(?:said|mentioned|wrote|reported|suggested|asked|was|dit|propose|demande)\b|\b(?:example|sample|test) name\b)/iu;
+  const privateDetail = /\b(?:badge|pin|totp|otp|passcode|credential[s]?|recovery code|(?:access|auth|private|secret|security|verification|activation)[ _.-]?(?:key|code|token)|code d['’]acces|cle d['’]acces|mot de passe)\b|\bkey\s*[:=]/iu;
+  function titleTerms(sample) {
+    const out = new Map();
+    let last = "", end = 0;
+    for (const m of sample.matchAll(/[\p{L}][\p{L}\p{M}\p{N}]*/gu)) {
+      const term = fold(m[0]);
+      // Short prepositions in proper names and a capitalized verb after
+      // a distinctive name are part of that name, never standalone topics.
+      if (last && /^\p{Lu}/u.test(out.get(last)) && /^\p{Lu}/u.test(m[0]) &&
+          term.length>=3 && term.length<=26 && usable(m[0]) && !ignore.has(term) && !weak.has(term)) {
+        const between=sample.slice(end,m.index);
+        if (/^\s+(?:de|du|des|del|di|of|van|von|la|le|à|aux)\s+$/u.test(between) ||
+            (/^\s+$/u.test(between) && filler.has(term) && (term.length<=4 || syntax.has(term)))) {
+          const name=out.get(last)+between+m[0];
+          if (name.length<=55) out.set(fold(name),name);
+        }
+      }
+      if (term.length<3 || term.length>26 || !usable(m[0]) || ignore.has(term) ||
+          syntax.has(term) || weak.has(term) || filler.has(term)) {
+        if (!/^(?:de|du|des|del|di|of|van|von|la|le|a|aux)$/.test(term)) last = "";
+        continue;
+      }
+      if (!out.has(term)) out.set(term,m[0]);
+      if (last && last!==term && /^[\s_-]+$/.test(sample.slice(end,m.index))) {
+        out.set(last+" "+term, out.get(last)+" "+m[0]);
+      }
+      last=term;
+      end=m.index+m[0].length;
+    }
+    return out;
+  }
   function* threadInfo(thread) {
     const first = thread.records[0];
     const path = String(first.relativePath || "").split(/[\\/]/);
     const filename = path.pop()?.replace(/\.(?:txt|jsonl?|md|markdown)$/i, "") ?? "";
     const sourceName = String(first.sourceName || "").split(/[\\/]/).at(-1) || "Local source";
     const row = {key:thread.key, title:"", sourceName, messageCount:thread.records.length, recordID:first.id};
-    let time = -Infinity;
-    const samples = [], observed = new Set(), hints = new Set();
-    let index = 0;
+    let time=-Infinity, index=0;
+    const samples=[], observed=new Set(), hints=new Set(), head=[], tail=[];
+    // A large review envelope gets a bounded vote. Reserve room for direct
+    // user requests and for later turns after pasted setup material.
     for (const item of thread.records) {
-      if (++index%32 === 0) yield;
-      time = Math.max(time, stamp(item.timestamp));
-      const hint = folder(item.projectHint) || folder(/<cwd>([^<\r\n]+)<\/cwd>/i.exec(item.text.slice(0,4096))?.[1]);
+      if (++index%32===0) yield;
+      time=Math.max(time,stamp(item.timestamp));
+      const hint=folder(item.projectHint);
       if (hint) hints.add(hint);
-      if (samples.length >= 8 || (item.role !== "user" && item.role !== "transcript")) continue;
-      // Read the same original-offset user passages as Home. Review metadata,
-      // quoted assistant responses and fenced output cannot name a project.
+      if (item.role!=="user" && item.role!=="transcript") continue;
+      if (head.length<8) head.push(item);
+      else {
+        if (tail.length===8) tail.shift();
+        tail.push(item);
+      }
+    }
+    for (const item of [...head,...tail]) {
+      const review=ProjectBriefEngine.isReview(item.text), valid=[];
       let scanned=0;
       for (const part of lines(item.text)) {
         if (!part) { yield; continue; }
-        if (++scanned > 40 || samples.length >= 8) break;
+        if (++scanned>32 && !review) break;
         if (part.technical) continue;
-        const sample = part.line.trim().replace(/\s+/g," ").slice(0,600);
-        if (sample.length < 5 || lowValue.test(sample) || observed.has(sample) ||
-            /^(?:distinguish instructions|image attachment|files mentioned|my request|(?:the )?following is the codex|within that conversation|messages with known positions|treat (?:the )?content as evidence)\b/i.test(sample) ||
-            /(?:@|[\\/]|https?:|[\p{C}<>]|\d{7}|\b(?:password|passphrase|secret|api[_ -]?key|bearer|token|private key|gh[pousr]_|sk-))/iu.test(sample)) continue;
-        samples.push(sample);
+        const line=part.line.trim().replace(/\s+/g," ").slice(0,600);
+        if (line.length<4 || lowValue.test(line) ||
+            /^(?:distinguish instructions|image attachment|files mentioned|my request|(?:the )?following is the codex|within that conversation|messages with known positions|treat (?:the )?content as evidence)\b/i.test(line) ||
+            /(?:@|[\p{C}<>]|\d{7}|(?:\d[ ().+-]*){7}|\b(?:password|passphrase|secret|api[._ -]?(?:key|token)|bearer|token|private key|gh[pousr]_|sk-))/iu.test(line)) continue;
+        for (const clause of line.split(/(?<=[.!?;])\s+/u)) {
+          if (negativeMatch.test(clause) || outOfScope.test(fold(clause)) || reportedOnly.test(clause) ||
+              privateDetail.test(fold(clause))) continue;
+          const clean=clause.replace(/\S*[@\\/]\S*/gu," ").replace(/\s+/g," ").trim();
+          if (clean.length<4 || lowValue.test(clean) || observed.has(clean)) continue;
+          if (valid.length===4) valid.shift();
+          valid.push(clean);
+          if (!review && valid.length===2) break;
+        }
+        if (!review && valid.length===2) break;
+      }
+      for (const sample of (review ? valid.slice(-2):valid)) {
+        if (observed.has(sample)) continue;
         observed.add(sample);
+        samples.push(sample);
       }
     }
-    const hint = hints.size === 1 ? [...hints][0] : hints.size ? "" : folder(path.join("/"));
-    const meaningful = samples.find(s=>s.length >= 14 && !opaque.test(s) && !/[={}]/.test(s));
-    // Titles are private review aids. Keep raw paths, long opaque identifiers
-    // and unmatched metadata out of them even when the filename is unusable.
-    const short = meaningful && Array.from(meaningful);
-    row.title = usable(filename) ? filename : short ?
-      short.slice(0,75).join("") + (short.length>75 ? "…" : "") : sourceName + " conversation";
-    if (usable(filename)) samples.unshift(filename);
-    // Use short, local noun phrases only. Never suggest personal paths, secrets
-    // or assistant boilerplate as a project name.
-    const terms = new Map();
-    if (hint) return {row, hint, time, terms, ordinal:thread.index};
+    const hint = hints.size===1 ? [...hints][0] : hints.size ? "" : folder(path.join("/"));
+    if (validDate(time)) row.lastActivity=time;
+    const terms=new Map(), frequency=new Map(), support=new Map(), interior=new Set();
+    const named = usable(filename) && !privateDetail.test(fold(filename));
+    if (named) samples.unshift(filename);
+    let best=0, phrase="";
     for (const sample of samples) {
-      const plain = sample.replace(/\S*(?:@|[\\/]|=|:)\S*/g," ");
-      let last = "", end = 0;
-      for (const m of plain.matchAll(/[\p{L}][\p{L}\p{M}\p{N}]*/gu)) {
-        const term = fold(m[0]);
-        if (term.length < 3 || term.length > 26 || !usable(m[0]) || ignore.has(term) || syntax.has(term) || weak.has(term)) {
-          last = ""; continue;
-        }
-        if (!terms.has(term)) terms.set(term, m[0]);
-        if (last && last !== term && /^[\s_-]+$/.test(plain.slice(end,m.index))) {
-          terms.set(last+" "+term, terms.get(last)+" "+m[0]);
-        }
-        last = term;
-        end = m.index + m[0].length;
+      const words = titleTerms(sample);
+      let score=0;
+      for (const [term,text] of words) {
+        const proper=/^\p{Lu}/u.test(text);
+        if (!terms.has(term) || (proper && !/^\p{Lu}/u.test(terms.get(term)))) terms.set(term,text);
+        frequency.set(term,(frequency.get(term)||0)+1);
+        if (!support.has(term)) support.set(term, fold(sample).replace(/\d+/g,"#"));
+        if (!fold(sample).startsWith(term)) interior.add(term);
+        score+=term.includes(" ") ? (proper ? 5:2) : (proper ? 2:1);
+      }
+      if (score>best && sample.length>=9 && !opaque.test(sample) && !/[={}]/.test(sample)) {
+        best=score; phrase=sample;
       }
     }
-    return {row, hint, time, terms, ordinal:thread.index};
+    const short=phrase && Array.from(phrase);
+    row.title = named ? filename : short ?
+        short.slice(0,75).join("") + (short.length>75 ? "…" : "") : sourceName+" conversation";
+    row.dismissalKey="thread-"+fingerprint([thread.key]);
+    return {row,hint,time,terms,frequency,support,interior,samples,ordinal:thread.index};
   }
   const ideaKey = text => fold(text).replace(/[_.\s-]+/g," ");
   function* suggest(free, listing, dismissed, recent) {
     const groups = new Map(), existing = new Map();
+    const seen = new Set(Array.isArray(dismissed) ? dismissed : []);
     function group(key, name, source, priority, projectID) {
       if (!groups.has(key)) groups.set(key,{key, name, source, priority, projectID, threads:[], last:-Infinity});
       return groups.get(key);
@@ -587,13 +657,19 @@ const ContinuityEngine = (() => {
       group.threads.push(thread);
       group.last = Math.max(group.last, thread.time);
     }
-    const workspace = new Map();
+    const workspace = new Map(), namesByFirstWord=new Map();
     for (const {project, threads} of listing.values()) {
       const id = canonical(project.id);
       const names = new Set([ideaKey(project.name)]);
       const alias = project.name.split(/\s*(?:·|:|—)\s*|\s+-\s+/)[0].trim();
       if (usable(alias) && alias.length >= 3 && !weak.has(fold(alias))) names.add(ideaKey(alias));
-      for (const name of names) existing.set(name,project);
+      for (const name of names) {
+        existing.set(name,project);
+        const first=name.match(/[\p{L}\p{N}]+/u)?.[0];
+        if (!first || name.length<2 || (name.length<4 && !/^\p{Lu}{2,4}$/u.test(project.name) && !name.includes("&"))) continue;
+        if (!namesByFirstWord.has(first)) namesByFirstWord.set(first,new Set());
+        namesByFirstWord.get(first).add(name);
+      }
       for (const thread of threads) {
         const key = folder(thread.records[0].projectHint);
         if (key) names.add(ideaKey(key));
@@ -608,38 +684,88 @@ const ContinuityEngine = (() => {
       if (!(i % 32)) yield;
       // Retain only the small review row, not the conversation's full
       // vocabulary. Most arbitrary two-word fragments occur only once.
-      const {terms, ...item} = yield* threadInfo(free[i]);
+      const {terms, frequency, support, interior, samples, ...item} = yield* threadInfo(free[i]);
       // The first-project picker is user initiated, separate from suggestions.
       // Bound the list even for a vault with tens of thousands of sessions.
       recent.push(item);
-      if (recent.length >= 2 * maxThreads) {
+      if (recent.length >= 2 * pickerLimit) {
         recent.sort((a,b)=>b.time-a.time || b.ordinal-a.ordinal);
-        recent.length=maxThreads;
+        recent.length=pickerLimit;
       }
+      if (seen.has(item.row.dismissalKey)) continue;
       const key = ideaKey(item.hint);
       const match = listing.get(workspace.get(key))?.project;
       if (match) {
-        link(group("project:"+canonical(match.id),match.name,"existing",6,match.id),item);
+        link(group("project:"+canonical(match.id),match.name,"existing",8,match.id),item);
       } else if (key && !workspace.has(key)) {
-        link(group("folder:"+key,item.hint,"folder",4),item);
+        link(group("folder:"+key,item.hint,"folder",7),item);
       }
       if (key) continue; // A workspace hint is stronger than incidental words.
-      let phraseBudget = 12;
-      for (const [name, display] of terms) {
-        const found = existing.get(name);
-        if (found && workspace.get(name)) {
-          link(group("project:"+canonical(found.id),found.name,"existing",6,found.id),item);
-        } else if (phraseBudget && (name.includes(" ") || (/^\p{Lu}/u.test(display) && name.length >= 5))) {
-          phraseBudget--;
-          link(group("phrase:"+name,display,"topic",name.includes(" ") ? 3 : 1),item);
+      // Match complete existing names independently of generic phrase limits.
+      // A comparison mentioning more than one project is ambiguous.
+      const named=new Set();
+      for (const sample of samples) {
+        const normalized=ideaKey(sample);
+        for (const word of new Set(normalized.match(/[\p{L}\p{N}]+/gu))) {
+          for (const name of namesByFirstWord.get(word) || []) {
+            if (!workspace.get(name)) continue;
+            let pos=normalized.indexOf(name);
+            while (pos>=0) {
+              const left=normalized.slice(0,pos), right=normalized.slice(pos+name.length);
+              if (!/[\p{L}\p{N}]$/u.test(left) && !/^[\p{L}\p{N}]/u.test(right)) {
+                named.add(existing.get(name));
+                break;
+              }
+              pos=normalized.indexOf(name,pos+name.length);
+            }
+          }
+        }
+      }
+      if (named.size===1) {
+        const [found]=named;
+        link(group("project:"+canonical(found.id),found.name,"existing",8,found.id),item);
+      }
+      if (named.size) continue;
+      // Strongest signal first. A repeated proper name beats a chance
+      // opening phrase, even when the latter has more raw matches.
+      const rankedTerms=[...terms].map(([name,display])=>{
+        const proper=/^\p{Lu}/u.test(display), pair=name.includes(" ");
+        const compound=proper && / \p{Lu}/u.test(display);
+        const count=frequency.get(name) || 1;
+        const distinctive=!pair && /\p{Ll}\p{Lu}/u.test(display);
+        const score=compound?5:distinctive?4:pair && proper?3:pair?2:proper?1:0;
+        return {name,display,count,score};
+      }).sort((a,b)=>b.score-a.score || b.count-a.count);
+      let budget=18;
+      for (const {name,display,count,score} of rankedTerms) {
+        if (existing.has(name)) continue;
+        if (budget && score && (name.includes(" ") || name.length>=5) && !/[.]/.test(display)) {
+          budget--;
+          const g=group("phrase:"+name,display,"topic",score);
+          if (score>g.priority) { g.priority=score; g.name=display; }
+          if (count>=2) g.repeated=(g.repeated || 0)+1;
+          if (interior.has(name)) g.interior=(g.interior||0)+1;
+          if (g.witness==null) g.witness=support.get(name);
+          else if (g.witness!==support.get(name)) g.independent=true;
+          link(g,item);
         }
       }
     }
-    const used = new Set(), ideas = [], seen = new Set(Array.isArray(dismissed) ? dismissed : []);
-    const ordered = [...groups.values()].filter(g => g.source !== "topic" ||
-      (g.threads.length > 1 && g.threads.length <= Math.max(12, free.length * .4)))
-      .sort((a,b) => b.priority-a.priority || b.threads.length-a.threads.length || b.last-a.last ||
-        (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    const used = new Set(), ideas = [];
+    const ordered = [...groups.values()].filter(g => {
+        if (g.source!=="topic") return true;
+        if (g.threads.length<2) return false;
+        const distinct=new Set(g.threads.map(t=>t.row.title)).size;
+        if (g.priority<5 && (g.repeated||0)<2 && (distinct<2 || !g.independent)) return false;
+        if (g.priority===1 && (g.interior||0)<2 && (g.repeated||0)<2) return false;
+        if (g.threads.length>Math.max(12,free.length*.4) &&
+            !(g.priority>=4 && g.independent && (g.repeated||0)>=Math.ceil(g.threads.length*.6))) return false;
+        // Large phrase-only clusters require independent repeats within
+        // conversations, not a common introduction or pasted template.
+        return g.threads.length<=5 || (g.priority===1 && g.independent && (g.interior||0)>=Math.ceil(g.threads.length*.8) && distinct>=Math.ceil(g.threads.length*.8)) || (g.repeated||0)>=Math.ceil(g.threads.length*.35) ||
+          (g.priority>=4 && distinct>=Math.ceil(g.threads.length*.5));
+      }).sort((a,b)=>b.priority-a.priority || (b.repeated||0)-(a.repeated||0) ||
+        b.threads.length-a.threads.length || b.last-a.last || (a.key < b.key ? -1 : a.key>b.key ? 1 : 0));
     for (const group of ordered) {
       if (ideas.length === maxSuggestions) break;
       const threads = [...new Map(group.threads.filter(t => !used.has(t.row.key)).map(t=>[t.row.key,t])).values()];
@@ -687,7 +813,7 @@ const ContinuityEngine = (() => {
     return false;
   }
   function* homeSteps(data) {
-    const {listing,free,threads} = snapshot(data);
+    const {listing,free,threads,membership} = snapshot(data);
     const projects = [];
     for (const row of listing.values()) {
       const state = projectState(row), best = pool(row.project.id);
@@ -721,15 +847,17 @@ const ContinuityEngine = (() => {
     const suggestions = yield* suggest(free,listing,data.continuity?.dismissed,recent);
     const unfiled = recent.length ? {
       id:"unfiled", name:"",
-      reason:free.length>maxThreads ? "Showing the most recent "+maxThreads+" of "+free.length+" unfiled conversations." :
+      reason:free.length>pickerLimit ? "Showing the most recent "+pickerLimit+" of "+free.length+" unfiled conversations. Search Dataset to find older chats." :
         "Name your project and select only the conversations that belong together.",
-      conversations:recent.sort((a,b)=>b.time-a.time || b.ordinal-a.ordinal).slice(0,maxThreads)
+      conversations:recent.sort((a,b)=>b.time-a.time || b.ordinal-a.ordinal).slice(0,pickerLimit)
         .map((item,i)=>({...item.row,title:(i+1)+". "+item.row.title}))
     } : null;
     // Bind only the displayed candidates, and only their selected threads
     // need to match when accepted. The UI may approve a subset.
     for (const idea of unfiled ? [...suggestions,unfiled] : suggestions) bindChoice(idea,threads);
-    return unfiled ? {projects,suggestions,unfiled,unfiledCount:free.length} : {projects,suggestions};
+    if (!threads.size) return {projects,suggestions};
+    return {projects,suggestions,conversationCount:threads.size,linkedCount:membership.size,
+      unfiledCount:free.length,...(unfiled ? {unfiled} : {})};
   }
 
   function bindChoice(idea, threads) {

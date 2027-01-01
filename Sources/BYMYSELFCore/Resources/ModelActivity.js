@@ -385,7 +385,7 @@ const ModelActivity = (() => {
   function countEvents(events) {
     let result = totals.get(events);
     if (!result || events.length < result.length) {
-      result = {length:0, builtin:0, qwen:0, skipped:0, terms:0, input:0, output:0};
+      result = {length:0, builtin:0, qwen:0, invalid:0, skipped:0, terms:0, input:0, output:0};
       totals.set(events,result);
     }
     while (result.length < events.length) {
@@ -393,7 +393,10 @@ const ModelActivity = (() => {
       const input = Number.isSafeInteger(event?.inputTokens) ? event.inputTokens : 0;
       if (event?.engine === "qwen") {
         if (event.skipped) result.skipped++;
-        else result.qwen++;
+        else {
+          result.qwen++;
+          if (event.invalidOutput) result.invalid++;
+        }
         result.input += input;
         result.output += Number.isSafeInteger(event.outputTokens) ? event.outputTokens : 0;
       } else {
@@ -404,13 +407,60 @@ const ModelActivity = (() => {
     return result;
   }
   function summary(parts) {
-    const result = {length:0, builtin:0, qwen:0, skipped:0, terms:0, input:0, output:0};
+    const result = {length:0, builtin:0, qwen:0, invalid:0, skipped:0, terms:0, input:0, output:0};
     for (const part of parts) {
       if (!Array.isArray(part)) continue;
       const values = countEvents(part);
       for (const field of Object.keys(result)) result[field] += values[field];
     }
     return result;
+  }
+  // Coverage is per message. History is per evaluation. The call log only
+  // covers this session. Cache counts, never a second copy of record text.
+  const coverageMemo=new WeakMap();
+  function coverage(data,temporary) {
+    const saved=data && coverageMemo.get(data);
+    if (saved) return saved;
+    const result={total:0,manual:0,qwen:0,builtin:0,unchecked:0,unclassified:0,skipped:0,pending:0};
+    if (!data) return result;
+    for (const record of data.records) {
+      result.total++;
+      const id=record.id;
+      const manual=TopicCorrections.get(data,record);
+      const temporaryResult=temporary?.get(id);
+      const tags=manual ?? temporaryResult ?? data.recordTags?.[id];
+      const engine=temporaryResult ? "qwen" : data.recordTagEngines?.[id];
+      if (Array.isArray(tags) && !tags.length) result.unclassified++;
+      if (manual!==null) { result.manual++; continue; }
+      if (engine==="qwen-skipped") result.skipped++;
+      if (!Array.isArray(tags)) result.unchecked++;
+      else if (engine==="qwen") result.qwen++;
+      else result.builtin++;
+    }
+    result.pending=result.total-result.manual-result.qwen-result.skipped;
+    coverageMemo.set(data,result);
+    return result;
+  }
+  function describe(data,history,run,reader=false,temporary=null) {
+    const n=coverage(data,temporary);
+    const total=n.total.toLocaleString()+(n.total===1?" message":" messages");
+    const remaining=n.pending.toLocaleString()+" remaining for Qwen";
+    const title=total+" · "+remaining+(n.manual ? " · "+n.manual.toLocaleString()+" protected" : "");
+    const current="Latest topics by message · "+n.builtin.toLocaleString()+" built-in · "+n.qwen.toLocaleString()+
+      " Qwen · "+n.manual.toLocaleString()+" manual · "+n.unchecked.toLocaleString()+" without a result. "+
+      n.unclassified.toLocaleString()+" marked Unclassified.";
+    const events=history.length.toLocaleString()+(reader ? " saved" : "")+(history.length===1 ? " evaluation" : " evaluations")+
+      " · "+history.builtin.toLocaleString()+" built-in · "+history.qwen.toLocaleString()+" Qwen"+
+      (history.invalid ? " (including "+history.invalid.toLocaleString()+" invalid)" : "")+
+      " · "+history.skipped.toLocaleString()+" skipped.";
+    const callsText=calls.length.toLocaleString()+(calls.length===1 ? " Qwen call" : " Qwen calls")+
+      " in this log. Raw prompts and replies clear on lock.";
+    const explanation="Checking the same message again adds to history. Skipped messages make no model call. "+
+      "Narrative calls appear only in this log. Manual corrections stay protected."+
+      (n.skipped ? " "+n.skipped.toLocaleString()+" messages without input are outside the remaining queue." : "")+
+      (reader ? " The reader can recheck filtered messages. New labels last until lock." : "")+
+      (run ? " Coverage updates when this run ends." : "");
+    return {title,current,events,callsText,explanation};
   }
   // Only estimate a long Qwen batch once there is enough observed active
   // processing time. Model loading, paused time and skipped-only runs cannot
@@ -445,6 +495,9 @@ const ModelActivity = (() => {
     const totals = el("span");
     const evaluations = button("View evaluations",()=>{ dialog.close(); options.evaluations?.(); },"ma-evaluations");
     history.append(totals,evaluations);
+    const breakdown=el("details",undefined,"ma-breakdown");
+    const coverageTitle=el("summary"), coverageText=el("p");
+    breakdown.append(coverageTitle,coverageText);
     const runBar = el("div",undefined,"ma-bar ma-run");
     const runState = el("span");
     const progress = el("progress");
@@ -520,7 +573,7 @@ const ModelActivity = (() => {
     body.append(side, detail);
     const foot = el("div", undefined, "ma-bar");
     foot.append(el("small","Classification prompts and replies stay in memory until cleared or locked."), opt);
-    dialog.append(bar, history, runBar, status, counts, body, foot);
+    dialog.append(bar, breakdown, history, runBar, status, counts, body, foot);
     dialog.addEventListener("close", () => {
       if (ui?.dialog !== dialog || dialog.open) return;
       unmount();
@@ -531,7 +584,8 @@ const ModelActivity = (() => {
     });
     document.body.append(dialog);
     return {dialog,install,unmount,list,detail,selector,status,counts,follow,clearButton,setup,setupHint,
-      older,newer,paging,range,search,history,totals,evaluations,runBar,progress,runState,pause,stop};
+      older,newer,paging,range,search,history,totals,evaluations,runBar,progress,runState,pause,stop,
+      breakdown,coverageTitle,coverageText};
   }
   function inspect(call,end=following() ? visible().length : pageEnd) {
     selected = call;
@@ -639,10 +693,13 @@ const ModelActivity = (() => {
     }
     if (refreshList) {
       const history=summary(options.history?.() || []);
+      const snapshot=options.data?.();
+      const counts=describe(snapshot,history,run,options.reader,options.temporary?.());
+      ui.breakdown.hidden=!snapshot;
+      updateText(ui.coverageTitle,counts.title);
+      updateText(ui.coverageText,[counts.current,counts.explanation].join(" "));
       ui.history.hidden=!history.length;
-      updateText(ui.totals,(options.reader ? "Saved evaluations" : "Evaluations") + " · " +
-        history.builtin.toLocaleString() + " built-in · " + history.qwen.toLocaleString() + " Qwen" +
-        (history.skipped ? " · "+history.skipped.toLocaleString()+" skipped" : ""));
+      updateText(ui.totals,counts.events);
       ui.evaluations.hidden=!options.evaluations || Boolean(document.querySelector("#brief-dialog[open]"));
       ui.counts.hidden = !labelCounts.size;
       updateText(ui.counts, !labelCounts.size ? "" : "Labels in this log · " + [...labelCounts]
@@ -727,6 +784,7 @@ const ModelActivity = (() => {
       index:calls.length,version:0};
     calls.push(call);
     active.add(call);
+    options.onLogChange?.();
     render();
     return {
       receive(snapshot) {
@@ -778,6 +836,7 @@ const ModelActivity = (() => {
     active.clear();
     calls.length = 0;
     labelCounts.clear();
+    options.onLogChange?.();
     lastClassification=null;
     selected = null;
     pageEnd = 0;
@@ -799,7 +858,8 @@ const ModelActivity = (() => {
       previous.dialog.remove();
     }
   }
-  return {start,open,clear,closeBrief,summary,estimate,topics:TopicCorrections,refresh:()=>render(),
+  return {start,open,clear,closeBrief,summary,estimate,coverage,describe,invalidateCoverage:data=>coverageMemo.delete(data),
+    topics:TopicCorrections,refresh:()=>render(),
     configure(action,host={}) { choose=action; options=host; },
     loading(message) { issue=""; state=message || "Loading model"; render(); },
     idle(message) { state=""; issue=message || ""; render(); }

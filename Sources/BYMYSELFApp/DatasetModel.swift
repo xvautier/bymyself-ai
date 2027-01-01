@@ -504,7 +504,7 @@ final class DatasetModel: ObservableObject {
                 try await self.storage.save(updated, generation: generation)
                 guard self.generation == generation else { return }
                 self.contents = updated
-                if self.continuity.revision == revision { self.continuity.invalidate() }
+                if self.continuity.revision == revision { self.continuity.invalidate(keepHandoff: edit.keepsHandoff) }
                 if let projectID { self.continuity.select(projectID) }
                 self.status = edit.confirmation
                 completion(projectID, nil)

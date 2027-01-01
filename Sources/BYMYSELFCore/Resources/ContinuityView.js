@@ -197,15 +197,40 @@ function ContinuityView(host, actions) {
       "Select the conversations to include. You can change these choices later in Projects."));
     const candidates = el("div","ct-options");
     const checks = new Map();
+    const filter=el("input","ct-filter-choices");
+    filter.type="search"; filter.spellcheck=false; filter.autocomplete="off";
+    filter.placeholder="Filter by title or source";
+    filter.setAttribute("aria-label",filter.placeholder);
+    let showSelected=false;
+    const selectedOnly=btn("Show selected",()=>{showSelected=!showSelected; update();},"ct-selected-only");
+    const filterLine=line(filter,selectedOnly);
+    filterLine.classList.add("ct-filter-row");
+    const empty=hint("No conversations match this filter.");
+    const visible=()=>[...checks.values()].filter(box=>!box.closest(".ct-choice").hidden);
     const decision=btn(idea.projectID?"Add selected":"Create project",()=>commit(),"primary ct-accept");
     decision.disabled=true;
     const update=()=>{
+      const query=filter.value.trim().toLocaleLowerCase();
       const picked=[...checks.values()].filter(c=>c.checked).length;
+      for (const c of idea.conversations) {
+        const box=checks.get(c.key);
+        box.closest(".ct-choice").hidden=showSelected ? !box.checked :
+          !!query && !(c.title+" "+c.sourceName).toLocaleLowerCase().includes(query);
+      }
+      const shown=visible(), hidden=picked-shown.filter(b=>b.checked).length;
+      empty.hidden=!!shown.length;
+      filter.disabled=showSelected;
+      selectedOnly.disabled=!showSelected && !picked;
+      selectedOnly.textContent=showSelected?"All choices":"Show selected";
       decision.disabled=!picked || !name.value.trim();
-      all.textContent=picked===checks.size ? "Deselect all" : "Select all";
-      selectedCount.textContent=picked+" of "+checks.size+" selected";
+      all.disabled=!shown.length;
+      all.textContent=shown.length && shown.every(c=>c.checked)
+        ? (shown.length===checks.size ? "Deselect all" : "Clear visible")
+        : (shown.length===checks.size ? "Select all" : "Select visible");
+      selectedCount.textContent=picked+" of "+checks.size+" selected"+(hidden?" · "+hidden+" outside filter":"");
     };
     name.addEventListener("input",update);
+    filter.addEventListener("input",update);
     const threads=ProjectMembership.indexedConversations(data.records);
     for (const c of idea.conversations) {
       const row=el("div","ct-choice"), box=el("input"), title=el("label");
@@ -213,7 +238,7 @@ function ContinuityView(host, actions) {
       box.addEventListener("change",update);
       checks.set(c.key,box);
       title.append(box,el("strong","",c.title));
-      row.append(title,hint(c.sourceName + " · " + count(c.messageCount,"message")));
+      row.append(title,hint(c.sourceName + " · " + count(c.messageCount,"message") + (c.lastActivity!=null ? " · "+date(c.lastActivity):"")));
       const details=el("details");
       details.append(el("summary","","Review messages"));
       const list=el("div");
@@ -241,13 +266,14 @@ function ContinuityView(host, actions) {
     const selectedCount=hint("");
     selectedCount.setAttribute("role","status");
     const all=btn("Select all",()=>{
-      const every=[...checks.values()].every(c=>c.checked);
-      for (const c of checks.values()) c.checked=!every;
+      const shown=visible(), every=shown.every(c=>c.checked);
+      for (const c of shown) c.checked=!every;
       update();
     });
     const summary=line(selectedCount,all,decision);
     summary.classList.add("ct-decide");
-    body.append(candidates,summary);
+    if (checks.size>6) body.append(filterLine);
+    body.append(candidates,empty,summary);
     update();
     const commit=guarded(dialog,body,async()=>{
       const keys=[...checks].filter(([,box])=>box.checked).map(([key])=>key);
@@ -485,6 +511,9 @@ function ContinuityView(host, actions) {
     const list=el("div","ct-projects");
     const all=btn(allLabel,()=>choose(null),"ct-project ct-all-conversations");
     all.setAttribute("aria-pressed",String(selected===null));
+    if (!actions.server && overview.conversationCount) {
+      all.append(el("small","",count(overview.conversationCount,"conversation")+" · "+overview.unfiledCount+" unfiled"));
+    }
     list.append(all);
     if (projects.length) {
       const title=line(label("Projects"));
@@ -566,6 +595,9 @@ function ContinuityView(host, actions) {
           results.scrollTop=current.offsetTop;
         }
       });
+    }
+    if (overview.unfiled && projects.length && !actions.server) {
+      list.append(btn("Review unfiled ("+overview.unfiledCount+")",()=>reviewSuggestion(overview.unfiled),"ct-link ct-review-unfiled"));
     }
     if (actions.projects) list.append(btn(projects.length?"Manage projects":"Create a project",actions.projects,"ct-link"));
     rail.append(list);
@@ -787,6 +819,9 @@ function ContinuityView(host, actions) {
         return;
       }
     }
+    const keepPins = latest && snapshot && scope === selected && composing &&
+      ["records","projects","recordProjects","projectEvidenceOverrides"].every(key=>latest[key]===snapshot[key])
+      ? Array.from(pinned) : [];
     clear();
     snapshot=actions.get();
     const data=snapshot;
@@ -823,6 +858,9 @@ function ContinuityView(host, actions) {
       if (op.signal.aborted || !valid(data) || op!==job) return;
       job=null;
       overview=result;
+      for (const [key,claim] of keepPins) {
+        if (claim.sources.every(c=>Continuity.resolve(data,scope,c))) pinned.set(key,claim);
+      }
       const preferred=overview.projects.find(p=>updated(p) && p.messageCount) ||
         overview.projects.find(p=>p.messageCount) || overview.projects[0];
       selected=overview.projects.some(p=>p.id===scope) || scope===null ? scope : preferred?.id ?? null;

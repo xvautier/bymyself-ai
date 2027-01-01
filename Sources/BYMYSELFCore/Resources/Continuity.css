@@ -149,3 +149,7 @@ dialog.ct-dialog{position:fixed;margin:auto;background:var(--panel);padding:0;bo
 .ct-home .ct-bookmark,.ct-dialog .ct-bookmark-preview:not(:empty){padding:.75rem .9rem;background:var(--ct-tint);border-inline-start:3px solid var(--accent)}
 .ct-dialog .ct-bookmark-preview:empty{display:none}
 :is(.ct-home .ct-bookmark,.ct-dialog .ct-bookmark-preview) .ct-cite{background:var(--panel);margin-top:.45rem}
+.ct-review .ct-choice[hidden],.ct-review .ct-hint[hidden]{display:none}
+.ct-review .ct-filter-row{position:sticky;top:3.6rem;padding:.45rem 0;background:var(--panel);z-index:1}
+.ct-review .ct-filter-row input.ct-filter-choices{flex:1 1 14rem;width:auto}
+@media(max-width:32rem){.ct-review .ct-filter-row{position:static}}

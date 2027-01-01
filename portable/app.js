@@ -110,7 +110,7 @@
     ["tool-shed.jsonl", null, "user", "Please check the tool shed inventory before the work day."],
   ].map(([relativePath, day, role, text], index) => ({
     id: "sample-" + index, sourceID: "sample", sourceName: "Community garden", relativePath, role, text,
-    timestamp: day === null ? null : 1780000000000 + day * 86400000 + index * 60000,
+    timestamp: day === null ? null : 1770000000000 + day * 86400000 + index * 60000,
   }));
 
   function libraryRecords() {
@@ -274,7 +274,20 @@
     return [savedInferenceEvents(classificationData()),heldInferenceEvents,inferenceRun?.events];
   }
 
+  function renderCoverage() {
+    const data=classificationData();
+    const panel=byId("classification-coverage");
+    panel.hidden=!data;
+    if (!data) panel.open=false;
+    const counts=data && activity.describe(data,activity.summary(historyParts()),inferenceRun);
+    byId("coverage-title").textContent=counts?.title ?? "";
+    byId("coverage-current").textContent=counts?.current ?? "";
+    byId("coverage-history").textContent=counts?.events ?? "";
+    byId("coverage-log").textContent=counts ? counts.callsText+" "+counts.explanation : "";
+  }
+
   function renderInferenceLog() {
+    renderCoverage();
     const data = classificationData();
     const parts = historyParts();
     const stats = activity.summary(parts);
@@ -641,11 +654,20 @@
 
   function openConversation(record, fromSearch = false) {
     if (!record || !libraryRecords()) return;
-    activeConversation = { record, page: fromSearch ? null : 0, fromSearch };
+    const pages=localInference.conversationPages(libraryRecords(),record);
+    activeConversation = {record,pages,page:fromSearch ? null : 0,fromSearch};
+    datasetSearch.closeThread();
+    if (fromSearch) datasetSearch.openThread(pages.thread,record,index=>{
+      if (activeConversation?.pages!==pages) return;
+      activeConversation.page=pages.pageFor(index);
+      renderConversation();
+      datasetSearch.revealThread(byId("project-conversation-messages"),true);
+    });
     renderConversation();
     byId("project-conversation").showModal();
     if (fromSearch) {
       byId("project-conversation-messages").querySelector('[aria-current="true"]')?.focus();
+      datasetSearch.revealThread(byId("project-conversation-messages"),true);
     }
   }
 
@@ -653,13 +675,16 @@
     const list = byId("project-conversation-messages");
     const records = libraryRecords();
     if (!activeConversation || !records) {
+      datasetSearch.closeThread();
+      byId("project-conversation-origin").textContent = "";
       byId("project-conversation-title").textContent = "";
       byId("project-conversation-page").textContent = "";
       list.replaceChildren();
       return;
     }
-    const { record, fromSearch } = activeConversation;
-    const conversation = localInference.conversation(records, record, activeConversation.page);
+    const { record, fromSearch, pages } = activeConversation;
+    const conversation = pages.read(activeConversation.page);
+    byId("project-conversation-origin").textContent = [record.sourceName,record.relativePath].filter(Boolean).join(" · ");
     const { page } = conversation;
     activeConversation.page = page;
     byId("project-conversation-title").textContent = conversation.title;
@@ -677,10 +702,11 @@
         role.textContent += " · Selected message";
       }
       const text = document.createElement("pre");
-      text.textContent = message.text;
+      if (!datasetSearch.paintThread(pages.thread[pages.starts[page]+index],text)) text.textContent=message.text;
       item.append(role, text);
       return item;
     }));
+    datasetSearch.revealThread(list,false);
   }
 
   async function editProjectEvidence(project, record, action) {
@@ -985,8 +1011,8 @@
 
   function setSampleMode(enabled) {
     browsingSample = enabled;
-    sampleClassification = enabled ? { records: sampleRecords } : null;
     sampleHome = enabled && typeof Continuity !== "undefined" ? Continuity.sample(sampleRecords) : null;
+    sampleClassification = enabled ? { records: sampleHome?.records ?? sampleRecords } : null;
     byId("workspace-title").textContent = enabled ? "Sample dataset" : "Your personal dataset";
     for (const id of ["projects-tab", "import-panel", "vault-actions"]) byId(id).hidden = enabled;
     for (const id of ["sample-guide", "exit-sample"]) byId(id).hidden = !enabled;
@@ -1004,26 +1030,33 @@
     byId("workspace-title").focus();
   }
 
+  const datasetSearch=DatasetSearch.attach(byId,"detail-text",localInference.topicLabels(),localInference.conversationKey,()=> {
+    currentPage=currentPosition=0;
+    renderLibrary();
+  });
+
   function renderList() {
     const pages = Math.max(1, Math.ceil(filtered.length / perPage));
     currentPage = Math.min(currentPage, pages - 1);
     const visible = filtered.slice(currentPage * perPage, (currentPage + 1) * perPage);
-    const query = byId("search").value.trim().toLocaleLowerCase();
     const buttons = visible.map(record => {
       const button = document.createElement("button");
       button.type = "button";
       const meta = document.createElement("span");
       meta.className = "result-meta";
-      const sourceMatches = query && record.sourceName.toLocaleLowerCase().includes(query);
-      meta.textContent = [activity.topics.get(classificationData(),record)!==null ? "Corrected" : "", record.role, record.relativePath || record.sourceName,
-        sourceMatches && record.relativePath ? record.sourceName : ""].filter(Boolean).join(" · ") + " · ";
+      meta.textContent = [activity.topics.get(classificationData(),record)!==null ? "Corrected" : "", record.role,
+        record.relativePath || record.sourceName].filter(Boolean).join(" · ") + " · ";
       const snippet = document.createElement("span");
       snippet.className = "result-snippet";
-      const match = query ? record.text.toLocaleLowerCase().indexOf(query) : 0;
-      const start = Math.max(0, match - 48);
-      snippet.textContent = (start ? "…" : "") + record.text.slice(start, start + 160) +
-        (record.text.length > start + 160 ? "…" : "");
-      button.append(meta, snippet);
+      const reason=datasetSearch.snippet(record,snippet);
+      if (reason) {
+        const why=document.createElement("span");
+        why.className="ds-reason";
+        why.textContent=reason;
+        button.append(why);
+      }
+      button.append(meta,snippet);
+      button.setAttribute("aria-pressed","false");
       button.addEventListener("click", () => showRecord(record));
       const item = document.createElement("li");
       item.append(button);
@@ -1055,7 +1088,8 @@
       name.textContent = record.relativePath;
       const snippet = document.createElement("span");
       snippet.className = "spatial-card-snippet";
-      snippet.textContent = record.text.slice(0, 160);
+      const reason=datasetSearch.snippet(record,snippet);
+      if (reason) name.textContent=reason;
       card.append(label, name, snippet);
       if (index === currentPosition) {
         front = card;
@@ -1098,16 +1132,14 @@
   function renderLibrary(retain) {
     const records = libraryRecords();
     if (!records) return;
-    const query = byId("search").value.trim().toLocaleLowerCase();
     const projects = new Map(localInference.projectList(continuityData()).map(project => [project.id, project.name]));
     const data=classificationData(), manualOnly=byId("only-corrections").checked;
     const corrected=data?.manualTopics ? Object.keys(data.manualTopics).length : 0;
     byId("correction-count").textContent="("+corrected.toLocaleString()+")";
-    filtered = query || manualOnly ? records.filter(record =>
-      (!manualOnly || activity.topics.get(data,record)!==null) &&
-      (!query || [record.text, record.role, record.relativePath, record.sourceName,
-        ...tagsForRecord(record), ...projectNamesForRecord(record, projects)]
-        .some(value => value.toLocaleLowerCase().includes(query)))) : records;
+    filtered=datasetSearch.filter(records,
+      r=>activity.topics.get(data,r) ?? modelTopics(data,r),
+      r=>projectNamesForRecord(r,projects),
+      r=>!manualOnly || activity.topics.get(data,r)!==null,manualOnly);
     const keep = retain ? filtered.indexOf(retain) : -1;
     if (keep>=0) {
       currentPage=Math.floor(keep/perPage);
@@ -1115,7 +1147,7 @@
     }
     const count = records.length.toLocaleString() + (records.length === 1 ? " interaction" : " interactions");
     byId("summary").textContent = browsingSample ? count + " · Fictional conversations" : count;
-    byId("empty").textContent = query || manualOnly ? (filtered.length
+    byId("empty").textContent = !byId("clear-search").hidden ? (filtered.length
       ? filtered.length.toLocaleString() + (filtered.length === 1 ? " matching interaction." : " matching interactions.")
       : manualOnly ? "No corrections match. Clear My corrections to see other messages." : "No matches. Try another word or clear the search.") : records.length ? "" : "Import a transcript to see its messages here.";
     updateView(view);
@@ -1178,7 +1210,13 @@
     selectedRecord = record;
     byId("detail").hidden = !record;
     byId("detail-title").textContent = record ? record.role + " · " + record.relativePath : "";
-    byId("detail-text").textContent = record?.text ?? "";
+    datasetSearch.detail(record);
+    if (view==="list") {
+      const buttons=byId("results").querySelectorAll("button");
+      for (let i=0;i<buttons.length;i++) {
+        buttons[i].setAttribute("aria-pressed",String(filtered[currentPage*perPage+i]===record));
+      }
+    }
     const tags = record ? tagsForRecord(record) : [];
     byId("detail-tags").hidden = !tags.length;
     const data=classificationData();
@@ -1189,7 +1227,10 @@
     byId("detail-topic-model").textContent=corrected ?
       "Last model result · " + (prior ? prior.join(" · ") || "Unclassified" : "No result yet") : "";
     renderRecordProjects(record);
-    if (record && focus) byId("detail-title").focus();
+    if (record && focus) {
+      byId("detail-title").focus();
+      datasetSearch.reveal();
+    }
   }
 
   function modelTopics(data,record) {
@@ -1206,8 +1247,7 @@
     const record=selectedRecord, before=classificationData(), owner=session, active=generation;
     if (busy || !record || !before || !libraryRecords()?.includes(record)) return;
     const temporary=browsingSample;
-    // The sample's classification exercise uses only garden records. Edits
-    // to any other fictional row also live only until the sample is closed.
+    // Corrections on the full fictional library live only until the sample closes.
     const data=temporary ? {...before,records:libraryRecords()} : before;
     activity.topics.open({data,record,model:modelTopics(before,record),labels:localInference.topicLabels(),temporary,
       commit:async next=>{
@@ -1604,7 +1644,7 @@
     setBusy(sealingLockedDraft);
     clearGate();
     byId("transcripts").value = "";
-    byId("search").value = "";
+    datasetSearch.clear();
     byId("results").replaceChildren();
     byId("spatial-deck").replaceChildren();
     byId("spatial-position").textContent = "";
@@ -2181,6 +2221,7 @@
   byId("sample-search").addEventListener("click", () => {
     if (!browsingSample) return;
     showWorkspaceTab("dataset");
+    datasetSearch.clear();
     const search = byId("search");
     search.value = "watering";
     currentPage = currentPosition = 0;
@@ -2249,6 +2290,7 @@
   }
   byId("project-conversation-close").addEventListener("click", () => byId("project-conversation").close());
   byId("project-conversation").addEventListener("close", () => {
+    if (byId("project-conversation").open) return;
     activeConversation = null;
     renderConversation();
   });
@@ -2287,6 +2329,8 @@
   }, {
     run: () => inferenceRun,
     history: historyParts,
+    data: classificationData,
+    onLogChange: () => { if (workspaceTab==="classification") renderCoverage(); },
     pause: toggleInferencePause,
     stop: cancelLocalInference,
     evaluations: () => {

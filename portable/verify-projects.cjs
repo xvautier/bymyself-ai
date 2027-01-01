@@ -372,6 +372,10 @@ async function verifyActivityHistory(page, url, folder, edition) {
   await dialog.locator(".ma-history").filter({hasText:/3,211 built-in/}).waitFor({timeout:30000});
   await dialog.locator(".ma-run").waitFor({state:"hidden"});
   assert.match(await dialog.locator(".ma-status").textContent(),/0 session calls/);
+  assert.match(await dialog.locator(".ma-breakdown summary").textContent(),/3,211 messages.*3,211 remaining for Qwen/);
+  await dialog.locator(".ma-breakdown summary").click();
+  assert.match(await dialog.locator(".ma-breakdown p").innerText(),/3,211 built-in.*Checking the same message again/);
+  await dialog.locator(".ma-breakdown summary").click();
   assert.equal(await dialog.locator(".ma-prompt").count(),0);
   assert.ok(await dialog.locator(".install-model").isVisible());
   assert.ok(await dialog.locator(".model-installer").evaluate(el=>getComputedStyle(el).display==="flex"));
@@ -379,6 +383,8 @@ async function verifyActivityHistory(page, url, folder, edition) {
   await dialog.locator(".ma-evaluations").click();
   await page.locator("#inference-log-entries").waitFor();
   assert.equal(await page.textContent("#inference-log-count"),"3,211");
+  assert.match(await page.textContent("#coverage-history"),/3,211 evaluations.*3,211 built-in/);
+  assert.match(await page.textContent("#coverage-log"),/0 Qwen calls in this log/);
   const download = page.waitForEvent("download");
   await page.click("#save");
   const saved = path.join(folder,edition+"-activity.html");
@@ -479,7 +485,7 @@ async function verifyActivityHistory(page, url, folder, edition) {
   await page.fill("#passphrase",pass);
   await page.click("#unlock-button");
   await page.click("#model-activity");
-  assert.match(await dialog.locator(".ma-history").textContent(),/Saved evaluations.*3,211 built-in/);
+  assert.match(await dialog.locator(".ma-history").textContent(),/3,211 saved evaluations.*3,211 built-in/);
   assert.equal(await dialog.locator(".ma-prompt").count(),0);
   await dialog.locator(".ma-setup").click();
   await page.locator("#reader-installer .install-model:visible").waitFor();
@@ -537,6 +543,7 @@ async function verifyCorrections(page,url,folder,edition) {
   assert.equal(await page.locator("#results button").count(),1);
   await page.click("#classification-tab");
   assert.match(await page.textContent("#topics-protected"),/2 corrected/);
+  assert.match(await page.textContent("#coverage-title"),/3 messages.*1 remaining for Qwen.*2 protected/);
   await page.click("#reclassify-all");
   await page.locator("#inference-log-count").filter({hasText:"4"}).waitFor();
   await page.locator("#save:enabled").waitFor();
@@ -791,6 +798,212 @@ async function verifySaveRaces(page,url,folder,edition) {
   console.log("PASS",edition,"unverified saves, brief cache, delayed inputs, repeated lock, late classification and seal retry.");
 }
 
+async function verifyDatasetSearch(page,url,folder,edition) {
+  const pass=randomUUID(), filename=path.join(folder,edition+"-search.html");
+  const pathName="source-only-folder.jsonl";
+  const phrase="Alder Cafe\u0301";
+  const deep="📱 before \r\n"+"x ".repeat(1055)+
+    Array.from({length:17},(_,n)=>phrase+" "+(n+1)+"\n"+"Later notes. ".repeat(17)).join("\n");
+  await page.setViewportSize({width:1180,height:810});
+  await page.goto(url);
+  const sealed=await page.evaluate(async ({pass,pathName,phrase,deep})=>{
+    const {data,key,salt}=await vaultCore.newVault(pass);
+    const id=crypto.randomUUID(), sourceID=crypto.randomUUID();
+    const secondary=crypto.randomUUID();
+    data.sources=[{id:sourceID,name:"Synthetic Codex",kind:"codex",path:"Fixture folder"},
+      {id:secondary,name:"Synthetic Codex alternate",kind:"codex",path:"Fixture folder two"}];
+    data.projects=[{id,name:"Marigold Plan",description:"Sample project"}];
+    data.recordProjects={"row-4":[id]};
+    data.recordTags={"row-891":["Finance"]};
+    data.manualTopics={"row-891":[]};
+    data.records=Array.from({length:3211},(_,i)=>{
+      if (i<891) data.recordTags["row-"+i]=[];
+      else if (i>=892 && i<2000) data.recordTags["row-"+i]=["Finance"];
+      const thread=i<=60 || [1000,1100,1300].includes(i);
+      const prefix=[1,2,53,1000,1100,1300].includes(i) ? "Ember ledger "+i+". " : "";
+      return {id:"row-"+i,sourceID:i===2 ? secondary : sourceID,
+        sourceName:i===2 ? "Synthetic Codex alternate" : "Synthetic Codex",
+        role:i<1065 ? "user" : i<3210 ? "assistant" : "transcript",
+        relativePath:i===117 ? pathName : i===118 ? "Alder Café.md" : i===4 ? "plan.md" :
+          thread ? "thread.jsonl" : "note-"+(i%102)+".jsonl",
+        timestamp:Date.UTC(2026,5,1,12,i),text:prefix+(i===0 ? deep : i<117 ? phrase+" note "+i+"." :
+          i>=1700 && i<1817 ? "User feedback "+i : "Fixture "+i+".")};
+    });
+    return vaultCore.sealVault(data,key,salt,'<template id="vault-payload"></template>');
+  },{pass,pathName,phrase,deep});
+  await page.selectOption("#action","open");
+  await page.setInputFiles("#vault-file",{name:"index.html",mimeType:"text/html",buffer:Buffer.from(sealed)});
+  await page.fill("#passphrase",pass);
+  await page.click("#authenticate-button");
+  await page.click("#dataset-tab");
+  const download=page.waitForEvent("download");
+  await page.click("#save");
+  await (await download).saveAs(filename);
+  for (const reader of [false,true]) {
+    if (reader) {
+      await page.goto(pathToFileURL(filename).href);
+      await page.fill("#passphrase",pass);
+      await page.click("#unlock-button");
+      await page.click("#dataset-tab");
+    }
+    const list=reader ? "#record-list" : "#results", detail=reader ? "#message-text" : "#detail-text";
+    const results=page.locator(list+" button"), first=results.first();
+    async function count(n){
+      const shown=await page.textContent(reader ? "#search-count" : "#empty");
+      assert.equal(shown.split(" ")[0],n.toLocaleString("en-US"));
+    }
+    const shot=async name=>{
+      if (process.env.BYMYSELF_DATASET_SCREENS && edition==="portable")
+        await page.screenshot({path:path.join(process.env.BYMYSELF_DATASET_SCREENS,(reader?"reader-":"app-")+name+".png")});
+    };
+    assert.equal(await page.textContent("#matching-conversations"),"107 conversations");
+    await page.fill("#search","user");
+    await count(1182);
+    await page.selectOption("#search-scope","messages");
+    await count(117);
+    await page.click("#clear-search");
+    await page.selectOption("#search-role","user");
+    await count(1065);
+    assert.equal(await page.textContent("#matching-conversations"),"107 conversations");
+    await page.selectOption("#search-topic","Unclassified");
+    await count(892);
+    await page.check("#only-corrections");
+    await count(1);
+    assert.equal(await page.textContent("#matching-conversations"),"1 conversation");
+    await page.click("#clear-search");
+    assert.ok(!(await page.isChecked("#only-corrections")));
+    await page.selectOption("#search-topic","Not evaluated");
+    await count(1211);
+    await page.selectOption("#search-role","transcript");
+    await count(1);
+    await page.click("#clear-search");
+    await page.fill("#search","Finance");
+    await count(1108);
+    assert.match(await first.innerText(),/Topic · Finance/);
+    await page.fill("#search","Marigold");
+    await count(1);
+    assert.match(await first.innerText(),/Project · Marigold/);
+    await first.click();
+    assert.equal(await page.textContent("#search-hit-position"),"Project · Marigold Plan");
+    assert.equal(await page.locator(detail+" mark").count(),0);
+    await page.fill("#search","source-only");
+    await count(1);
+    assert.match(await first.innerText(),/File · source-only/);
+    await page.fill("#search","Synthetic Codex");
+    await count(3211);
+    assert.match(await first.innerText(),/Source · Synthetic Codex/);
+    await page.fill("#search","assistant");
+    await count(2145);
+    assert.match(await first.innerText(),/Role · assistant/);
+    await page.fill("#search","alder cafe");
+    await count(118);
+    await page.selectOption("#search-scope","messages");
+    await count(117);
+    await page.click("#clear-search");
+    await page.fill("#search",'role:user topic:Unclassified “alder café”');
+    await count(117);
+    assert.equal(await first.locator("mark").textContent(),phrase);
+    assert.ok((await first.innerText()).length<390);
+    await first.click();
+    assert.equal(await page.textContent(detail),deep);
+    const visible=async ordinal=>{
+      assert.equal(await page.textContent("#search-hit-position"),"Match "+ordinal+" of 17");
+      const target=page.locator(detail+" mark");
+      assert.equal(await target.textContent(),phrase);
+      assert.ok(await target.evaluate((mark,n)=>{
+        const pre=mark.parentElement.getBoundingClientRect(),r=mark.getBoundingClientRect();
+        return r.top>=pre.top-1 && r.bottom<=pre.bottom+1 && r.top>=0 && r.bottom<=innerHeight && mark.nextSibling.textContent.startsWith(" "+n+"\n");
+      },ordinal),"the selected passage must remain visible in the message");
+    };
+    await visible(1);
+    assert.ok(await page.isDisabled("#search-hit-prev"));
+    await shot("first");
+    for(let hit=2;hit<=17;hit++) await page.click("#search-hit-next");
+    await visible(17);
+    assert.ok(await page.isDisabled("#search-hit-next"));
+    await page.click("#search-hit-prev");
+    await visible(16);
+    await page.setViewportSize({width:320,height:720});
+    await page.click("#search-hit-prev");
+    await visible(15);
+    await shot("narrow");
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await page.setViewportSize({width:1180,height:810});
+    await page.fill("#search",'"alder café"');
+    await count(117);
+    if (!reader) {
+      await page.click("#spatial-mode");
+      assert.equal(await page.locator(".spatial-card[aria-current=true] mark").textContent(),phrase);
+      await page.click(".spatial-card[aria-current=true]");
+      await visible(1);
+      await page.click("#list-mode");
+    }
+    const openThread=reader ? "#open-conversation" : "#read-conversation";
+    const closeThread=reader ? "#close-thread" : "#project-conversation-close";
+    const marker=page.locator((reader ? "#thread-messages" : "#project-conversation-messages")+" mark");
+    await first.click();
+    await page.click("#search-hit-next");
+    await page.click(openThread);
+    assert.equal(await page.textContent("#conversation-hit-position"),"Conversation hit 2 of 75");
+    assert.equal(await marker.textContent(),phrase);
+    await page.click(closeThread);
+    await visible(2);
+    await page.fill("#search",'role:user topic:Unclassified "Ember ledger"');
+    await count(3);
+    await first.click();
+    await page.click(openThread);
+    assert.equal(await page.textContent("#conversation-hit-position"),"Conversation hit 1 of 2");
+    const source=page.locator(reader ? "#thread-source" : "#project-conversation-origin");
+    assert.match(await source.textContent(),/Synthetic Codex · thread.jsonl/);
+    assert.equal(await marker.textContent(),"Ember ledger");
+    await page.click("#conversation-hit-next");
+    assert.equal(await page.textContent("#conversation-hit-position"),"Conversation hit 2 of 2");
+    assert.ok(await page.isDisabled("#conversation-hit-next"));
+    assert.ok(await marker.evaluate(el=>el.nextSibling.textContent.startsWith(" 53.")));
+    await shot("conversation");
+    const nextPage=reader ? "#thread-next" : "#project-conversation-next";
+    await page.click(nextPage);
+    assert.ok(await page.isVisible("#conversation-hit-jump"));
+    await page.click("#conversation-hit-jump");
+    assert.ok(await marker.evaluate(el=>el.nextSibling.textContent.startsWith(" 53.")));
+    await page.setViewportSize({width:320,height:620});
+    await page.click("#conversation-hit-prev");
+    assert.ok(await marker.evaluate(el=>el.nextSibling.textContent.startsWith(" 1.")));
+    assert.ok(await marker.evaluate(el=>{
+      const box=el.getBoundingClientRect(),list=el.closest("ol").getBoundingClientRect();
+      return box.top>=list.top-1 && box.bottom<=list.bottom+1 && box.left>=0 && box.right<=innerWidth;
+    }));
+    await shot("thread-mobile");
+    await page.click(closeThread);
+    await page.setViewportSize({width:1180,height:810});
+    assert.equal(await page.inputValue("#search"),'role:user topic:Unclassified "Ember ledger"');
+    assert.ok((await page.textContent(detail)).includes("Ember ledger 1."));
+    await page.fill("#search","role:assistant");
+    await page.selectOption("#search-role","user");
+    assert.equal(await results.count(),0);
+    assert.match(await page.textContent("#search-applied"),/conflict/);
+    await page.click("#clear-search");
+    await page.fill("#search","topic:unclassified");
+    await count(892);
+    await page.fill("#search","role:user “Ember ledger”");
+    await first.click();
+    await page.click(openThread);
+    await page.dispatchEvent("#lock","click");
+    assert.equal(await marker.count(),0);
+    assert.equal(await source.textContent(),"");
+    assert.equal(await page.textContent("#conversation-hit-position"),"");
+    assert.equal(await page.inputValue("#search"),"");
+    assert.equal(await page.inputValue("#search-role"),"any");
+    assert.equal(await page.inputValue("#search-topic"),"any");
+    assert.equal(await page.textContent("#search-applied"),"");
+    assert.equal(await page.textContent("#matching-conversations"),"");
+    assert.equal(await page.textContent("#search-hit-position"),"");
+    assert.equal(await page.locator(detail+" mark").count(),0);
+    assert.equal(await results.count(),0);
+  }
+  console.log("PASS",edition,"and saved reader, 3,211 fictional rows, exact roles and topics, 117 phrase matches, 17 deep passages and scoped cross-page conversation hits.");
+}
+
 async function verify(browser, filename, edition, folder) {
   const context = await browser.newContext({ offline: true, acceptDownloads: true, locale: "en-US" });
   const errors = [];
@@ -853,6 +1066,7 @@ async function verify(browser, filename, edition, folder) {
     await verifyActivityHistory(page,pathToFileURL(path.resolve(filename)).href,folder,edition);
     await verifyCorrections(page,pathToFileURL(path.resolve(filename)).href,folder,edition);
     await verifySaveRaces(page,pathToFileURL(path.resolve(filename)).href,folder,edition);
+    await verifyDatasetSearch(page,pathToFileURL(path.resolve(filename)).href,folder,edition);
     assert.deepEqual(errors, []);
     console.log("PASS", edition, "and encrypted reader, offline. Real narrative model", model ? "verified." : "skipped.");
   } finally {

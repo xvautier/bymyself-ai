@@ -4,7 +4,7 @@ bymyself.ai helps you resume a project across AI tools. Import selected chats an
 
 ## Start with conversations you already have
 
-- **From Home**, choose **All conversations → Choose conversations…** to combine recent unfiled chats. The chooser shows up to 30 recent conversations at a time. Nothing is preselected.
+- **From Home**, choose **All conversations → Choose conversations…** to combine recent unfiled chats. The chooser shows up to 120 recent conversations at a time. Nothing is preselected.
 - **From a search**, ask about an exact phrase and open the numbered sources to verify it. Choose **Start project from results…** to review the unfiled conversations that provided those sources. Adding a conversation includes all its messages.
 - **From Dataset**, choose a message and select **New project from chat…** to name and save a project in one step. A description is optional. In portable and desktop editions, save your encrypted vault. When a browser can only request a download, use **Check saved copy…** to compare the local file.
 - In a project, narrow a question to the tool that recorded it, such as “What changed in Codex?” A later review that quotes an earlier decision does not automatically reinstate that decision. If an imported message is ambiguous, consult the full original in Dataset.
@@ -26,7 +26,7 @@ Choose **Explore sample dataset**. No passphrase, files or installed model are n
 3. Add useful excerpts from different answers to a handoff. Set a request for the next assistant or try one of the prompts. Review the selection, mask private terms and edit the draft. Approve the exact text before copying it. Nothing is sent to another app. Your clipboard may be readable by other software.
 4. Save your place with a short next step. After importing new records, ask what changed since you last reviewed the project. Exit the sample to discard all sample changes.
 
-In **Dataset**, search for **watering** to try the independent garden example. The fictional classification exercise uses garden messages.
+In **Dataset**, search for **watering** to try the independent garden example. Classification includes the full fictional library and respects any manual topic corrections.
 
 ## Use Home with your own work
 

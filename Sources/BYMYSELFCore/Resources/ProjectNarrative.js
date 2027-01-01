@@ -153,8 +153,9 @@ const ProjectNarrative = (() => {
       // message as a request. Hide only recognized metadata, leaving examples
       // in the body of an ordinary prompt untouched.
       for (;;) {
-        const tag = /^<(system-reminder|ide_opened_file|ide_selection|ide_diagnostics|local-command-caveat|local-command-stdout|command-name|command-message|command-args|codex_internal_context)(?:\s+[^>]{0,1024})?>/i.exec(body);
+        const tag = /^<(system-reminder|untrusted[-_](?:content|text)|assistant|developer|system|tool|tool[-_](?:output|result)|attachment|document|file[-_]content|ide_opened_file|ide_selection|ide_diagnostics|local-command-caveat|local-command-stdout|command-name|command-message|command-args|codex_internal_context)(?:\s+[^>]{0,1024})?\/?>/i.exec(body);
         if (!tag) break;
+        if (tag[0].endsWith("/>")) { body = body.slice(tag[0].length).trimStart(); continue; }
         const close = "</" + tag[1] + ">";
         const end = body.indexOf(close);
         if (end < 0) return "";
@@ -183,6 +184,11 @@ const ProjectNarrative = (() => {
           body = first < 0 ? "" : rows.slice(first).join("\n");
         }
       }
+      // Nested transcript labels can occur even inside root user lines.
+      // Never substitute an older request when this leaves no user text.
+      if (review) body = body.split(/\r?\n/).filter(line =>
+        !/^\s*(?:assistant|tool(?:[ _-]?(?:result|output))?|system|developer|model|chatgpt|claude)\s*:(?:\s|$)/i.test(line)
+      ).join("\n");
       // Do not rewrite ordinary messages, including code samples or quoted prompts.
       if (!review && body === value.trimStart()) return value;
       return body.replace(/^[ \t]*<image name="[^"\r\n]+" path="[^"\r\n]+">(?:<\/image>)?[ \t]*$/gm, "").trim();

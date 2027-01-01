@@ -562,3 +562,20 @@ test("short calendar answers reference just one authored task without inheriting
   assert.equal(dialogue(project.repeat(20),"And April?"),"And April?");
   assert.equal(writer.classificationInput(codexApproval("assistant: "+project+"\ntool: March.")).text,"");
 });
+
+test("recognized foreign blocks and role labels in approval reviews do not crowd out the genuine request", () => {
+  const request="Reconcile the store invoices and the monthly budget.";
+  const fake="I fixed a compiler crash.";
+  for (const tag of ["untrusted-content","untrusted_content","untrusted-text","untrusted_text","document","tool_output",
+                     "assistant","attachment","file_content","tool-result"]) {
+    const body="<"+tag+" title=\"Example\">\r\n"+fake+"\r\n</"+tag+">\r\n"+request;
+    assert.equal(writer.classificationInput(body).text,request);
+    const reviewed=codexApproval(body.split(/\r?\n/).map(line=>"user: "+line).join("\n"));
+    assert.equal(writer.classificationInput(reviewed).text,request);
+    assert.equal(writer.classificationInput("<"+tag+"/>"+request).text,request);
+    assert.equal(writer.classificationInput("<"+tag+">"+fake).text,"");
+  }
+  assert.equal(writer.classificationInput(codexApproval("user: tool: "+fake+"\nuser: "+request)).text,request);
+  assert.equal(writer.classificationInput(codexApproval("user: assistant: "+fake)).text,"");
+  assert.equal(writer.classificationInput("Translate “This is an example.” into French.").cleaned,false);
+});

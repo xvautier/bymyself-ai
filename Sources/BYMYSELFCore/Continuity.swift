@@ -60,6 +60,8 @@ public enum Continuity {
 
     public struct Conversation: Decodable, Identifiable, Sendable, Equatable {
         public let key, title, sourceName, recordID: String
+        public let lastActivity: Date?
+        fileprivate let dismissalKey: String?
         public let messageCount: Int
         public var id: String { key }
     }
@@ -80,7 +82,7 @@ public enum Continuity {
         public fileprivate(set) var projects: [Project]
         public fileprivate(set) var suggestions: [Suggestion]
         public fileprivate(set) var unfiled: Suggestion?
-        public let unfiledCount: Int?
+        public let unfiledCount, conversationCount, linkedCount: Int?
     }
 
     public struct Answer: Decodable, Sendable, Equatable {
@@ -308,7 +310,8 @@ public enum Continuity {
     public static func dismiss(_ suggestion: Suggestion, in data: inout VaultContents) {
         var state = data.continuity ?? State()
         if !state.dismissed.contains(suggestion.id) {
-            state.dismissed = Array((state.dismissed + [suggestion.id]).suffix(500))
+            let keys = suggestion.conversations.compactMap(\.dismissalKey)
+            state.dismissed = Array((state.dismissed + [suggestion.id] + keys).suffix(500))
         }
         data.continuity = state
     }
@@ -385,7 +388,7 @@ public enum Continuity {
             let rid = UUID(uuidString: "01ab23cd-1234-4567-b012-11111111111\(example.source)")!
             let record = InteractionRecord(id: id, sourceID: rid, sourceName: example.origin,
                 relativePath: example.path, role: example.role, text: example.text,
-                timestamp: Date(timeIntervalSince1970: 1_809_172_800 + Double(example.day * 86_400 + i * 60)),
+                timestamp: Date(timeIntervalSince1970: 1_777_636_800 + Double(example.day * 86_400 + i * 60)),
                 projectHint: example.source <= 3 ? "Orchard" : "Compass")
             result.records.append(record)
             if example.source <= 2 { links[id] = [orchard.id] }
@@ -395,7 +398,7 @@ public enum Continuity {
         earlier.records.removeAll { $0.id == "orchard-1" || $0.id == "orchard-2" || $0.id == "orchard-3" }
         try? review(projectID: orchard.id, nextStep: "Check both phones before announcing the release.", in: &earlier)
         result.continuity = earlier.continuity
-        result.continuity?.checkpoints[orchard.id.uuidString.lowercased()]?.reviewedAt = Date(timeIntervalSince1970: 1_809_345_600)
+        result.continuity?.checkpoints[orchard.id.uuidString.lowercased()]?.reviewedAt = Date(timeIntervalSince1970: 1_777_809_600)
         return result
     }
 

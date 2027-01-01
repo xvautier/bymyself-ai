@@ -5,7 +5,7 @@
 const ProjectBrief = (() => {
   const { projectList, conversationKey, indexedConversations, projectMembership, ownValue } = ProjectMembership;
   const encoder = new TextEncoder();
-  const version = 2;
+  const version = 3;
   const maxEntries = 100000;
   const maxSpans = 200000;
   const projectID = project => project.id.toLowerCase();

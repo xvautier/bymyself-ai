@@ -91,7 +91,73 @@ const ProjectBriefEngine = (() => {
   // All callers can pause even while walking a long, ignored tool transcript.
   const rootStart = /^>>> ROOT CONVERSATION START[ \t]*$/i;
   const codexHeader = /^The following is the Codex agent (?:conversation )?history\b/i;
-  const metadata = /^\s*<(INSTRUCTIONS|environment_context|app-context|system-reminder|codex_internal_context|command-name|command-message|command-args|local-command-caveat|local-command-stdout|ide_opened_file|ide_selection|ide_diagnostics|tool_result)(?:\s+[^>]{0,1024})?>/i;
+  const metadata = /<(INSTRUCTIONS|environment_context|app-context|system-reminder|untrusted[-_](?:content|text)|assistant|developer|system|tool|tool[-_](?:output|result)|attachment|document|file[-_]content|codex_internal_context|command-name|command-message|command-args|local-command-caveat|local-command-stdout|ide_opened_file|ide_selection|ide_diagnostics)(?:\s+[^>]{0,1024})?\/?>/i;
+  const otherSpeaker = /^\s*(?:[-*+]\s+|\d+[.)]\s+)?(?:\*\*)?(?:assistant|tool(?:[ _-]?(?:result|output))?|system|developer|model|chatgpt|claude)(?:\*\*)?[ \t]*:(?:\*\*)?(?:[ \t]|$)/i;
+  const attribution = /(?:^|\s)(?:said|says|wrote|replied|reported|reads|asked|quoted|quote|feedback|example|output|transcript|a dit|a écrit|a répondu|citation|extrait|exemple)(?: (?:is|was))?\s*[:,—-]?\s*$/i;
+  const endings = /[.?!。！？]["'’”»」』)]*(?=\s|$)/g;
+  const closers = {"“":"”","‘":"’","«":"»","「":"」","『":"』"};
+
+  function closingQuote(line, close, from) {
+    let at = line.indexOf(close, from);
+    while (at >= 0 && (line[at-1] === "\\" || (close === "'" || close === "’") && /[\p{L}\d]/u.test(line[at+1] || ""))) {
+      at = line.indexOf(close, at+1);
+    }
+    return at;
+  }
+
+  // A sentence splitter must not turn the second sentence of reported
+  // speech into a new decision. Keep contiguous complete sentences around
+  // quotations, and leave short inline names and UI labels untouched.
+  function* originalProse(line, offset, state) {
+    let from = 0, scan = 0, ticks = 0;
+    const quotes = /["'“‘«「『]/gu;
+    const missing = new Set();
+    while (scan < line.length) {
+      if (++ticks % 128 === 0) yield null;
+      quotes.lastIndex = scan;
+      const mark = state.close ? null : quotes.exec(line);
+      if (!state.close && !mark) break;
+      const pos = mark?.index ?? from;
+      if (mark && pos && /[\p{L}\p{N}\\]/u.test(line[pos-1])) {
+        scan = pos+1;
+        continue;
+      }
+      const close = state.close || closers[mark[0]] || mark[0];
+      const at = missing.has(close) ? -1 : closingQuote(line,close,mark ? pos+1 : pos);
+      const lead = line.slice(from,pos);
+      const reported = state.close || attribution.test(lead.slice(-120));
+      if (at < 0 && !reported) {
+        missing.add(close);
+        scan = pos+1;
+        continue;
+      }
+      const body = line.slice(pos,at < 0 ? undefined : at);
+      const sentence = /[.?!。！？]\s*$/u.test(body);
+      const standalone = /^\s*(?:[-*+]|\d+[.)])?\s*$/.test(lead) || /[.?!。！？]\s*$/.test(lead);
+      if (!reported && !(standalone && sentence) && !/[.?!。！？]\s+\S/u.test(body)) {
+        scan = at+1;
+        continue;
+      }
+      let end = 0;
+      for (const boundary of lead.matchAll(endings)) end = boundary.index + boundary[0].length;
+      if (end) yield {line:lead.slice(0,end),offset:offset+from};
+      if (at < 0) { state.close = close; return; }
+      state.close = "";
+      from = at+1;
+      const after = line.slice(from);
+      const punctuation = /^[.?!。！？]/.test(after);
+      if (punctuation) from++;
+      else if (!sentence && after.trim()) {
+        // Avoid quoting a trailing fragment such as “unless approved”.
+        const boundary = after.matchAll(endings).next().value;
+        if (!boundary) return;
+        from += boundary.index + boundary[0].length;
+      }
+      scan = from;
+    }
+    if (line.slice(from).trim()) yield {line:line.slice(from), offset:offset+from};
+  }
+
   function isReview(text) {
     const head = text.slice(0,1024).trimStart();
     return /^>>> ROOT CONVERSATION START[ \t]*(?:[\r\n]|$)/i.test(head) ||
@@ -101,10 +167,14 @@ const ProjectBriefEngine = (() => {
 
   function* authoredLines(text) {
     const wrapped = isReview(text);
+    const speech = {close:""};
+    let otherBlock = false, previousEnd = 0, literal = "";
     let started = !wrapped, omitted = "", files = "", n = 0, qualified = false;
     for (const match of text.matchAll(/[^\r\n]+/g)) {
       if (++n % 128 === 0) yield null;
       let line = match[0];
+      if (match.index - previousEnd > 2 || text.slice(previousEnd,match.index) === "\n\n") otherBlock = false;
+      previousEnd = match.index + line.length;
       if (wrapped) {
         if (!started) {
           if (rootStart.test(line.trimStart())) started = true;
@@ -114,8 +184,9 @@ const ProjectBriefEngine = (() => {
         const user = /^user:[ \t]?/i.exec(line);
         if (!user) {
           if (/^(?:assistant|tool|system|developer):/i.test(line)) {
-            files = omitted = "";
-            qualified = false;
+            speech.close = files = omitted = "";
+            otherBlock = qualified = false;
+            literal = "";
           }
           continue;
         }
@@ -123,9 +194,25 @@ const ProjectBriefEngine = (() => {
         // A prefixed line break is not a contiguous quote. A fragment after
         // "Do not" or a condition could invert its meaning if shown alone.
         // Leave that fragment in the original record until a new paragraph.
-        if (!line.trim()) { qualified = false; continue; }
+        if (!line.trim()) { otherBlock = qualified = false; continue; }
         if (/^\s*(?:(?:do not|don['’]t|never|must not|should not|cannot|can['’]t|ne pas|il ne faut pas)\s*[:,-]?|(?:if|unless|only if|until|after|before|si|sauf si|après|avant)\b[^.!?]*[,:])\s*$/i.test(line)) qualified = true;
         if (qualified) continue;
+      }
+      if (!omitted && !speech.close) {
+        const role = otherSpeaker.exec(line);
+        if (role) { otherBlock = !line.slice(role[0].length).trim(); continue; }
+        if (otherBlock) {
+          if (!/^\s*(?:user|human|me):/i.test(line)) continue;
+          otherBlock = false;
+        }
+        // Fences are handled by each caller (searchable code on Home,
+        // excluded in briefs). An XML example must not swallow later prose.
+        const fence = /^\s*(\x60{3}|~~~)/.exec(line);
+        if (literal || fence) {
+          if (fence && (!literal || literal === fence[1])) literal = literal ? "" : fence[1];
+          yield {line,offset:match.index + match[0].length - line.length};
+          continue;
+        }
       }
       // Claude and Codex can embed instructions, environment details or
       // command output before the actual request, including on the same line.
@@ -133,7 +220,19 @@ const ProjectBriefEngine = (() => {
         if (!omitted) {
           const block = metadata.exec(line);
           if (!block) break;
-          omitted = "</" + block[1] + ">";
+          const afterTag = block.index + block[0].length;
+          const close = "</" + block[1] + ">";
+          const before = line.slice(0,block.index);
+          if (before.trim()) {
+            // An unmatched tag in a prose/code example is not a block.
+            if (line.slice(afterTag).trim() && !line.includes(close,afterTag) && !block[0].endsWith("/>")) break;
+            let end = 0;
+            for (const boundary of before.matchAll(endings)) end = boundary.index + boundary[0].length;
+            if (end) yield* originalProse(before.slice(0,end),match.index+match[0].length-line.length,speech);
+          }
+          line = line.slice(afterTag);
+          if (block[0].endsWith("/>")) continue;
+          omitted = close;
         }
         const end = line.indexOf(omitted);
         if (end < 0) { line = ""; break; }
@@ -154,7 +253,10 @@ const ProjectBriefEngine = (() => {
       }
       if (!line.trim() || /^\s*<image\b[^>]*>(?:<\/image>)?\s*$/i.test(line) ||
           /^\s*\[Request interrupted by user(?: for tool use)?\]\s*$/i.test(line)) continue;
-      yield {line, offset:match.index + match[0].length - line.length};
+      if (otherSpeaker.test(line)) continue;
+      const offset = match.index + match[0].length - line.length;
+      if (speech.close || /["'“‘«「『]/u.test(line)) yield* originalProse(line,offset,speech);
+      else yield {line,offset};
     }
   }
 
@@ -300,6 +402,10 @@ const ProjectBriefEngine = (() => {
     return selected.sort((a, b) => byTime(a.primary, b.primary)).map(entry => entry.evidence);
   }
 
+  // A bare continuation is useful for transcript search and classification
+  // context, but provides no standalone direction or decision for a summary.
+  const acknowledgment = /^(?:ok(?:ay)?|thanks?(?: you)?|sounds good|got it|working(?: on it)?|done|all set|noted|sure|fine|yes|no|merci(?: beaucoup)?|oui|non|d['’]accord|parfait|bien reçu|please|(?:please )?(?:continue|go ahead|proceed|keep going|do it|carry on|try again)(?:,? please)?|(?:oui,? )?(?:continuez|vas-y|allez-y|poursuivons))[!.… ]*$/i;
+
   function create(project) {
     const topic = terms((project.name + " " + (project.description || "")).slice(0, 4096).normalize("NFKC").toLowerCase());
     const pool = new Map();
@@ -310,6 +416,7 @@ const ProjectBriefEngine = (() => {
       const { role, timestamp } = message;
       const normalized = excerpt.normalize("NFKC").toLowerCase().replace(/[’]/g, "'")
         .replace(/[\x60*_]/g, "").replace(/\s+/g, " ").trim();
+      if (acknowledgment.test(normalized)) return null;
       if (/^(?:thanks?\b|thank you\b|you're welcome\b|here(?:'s| is| are)\b|let me\b|i(?:'ll| will) (?:check|inspect|look|review)\b)/.test(normalized)) return null;
       if (/[{}]|=>|^\w+\s*=|^[\w.]+\(.*\);?$|^[a-z0-9+/=-]{64}/.test(normalized)) return null;
       const kind = classify(normalized, role);
@@ -375,7 +482,7 @@ const ProjectBriefEngine = (() => {
     // must still be an authored passage when metadata or mixed roles are
     // present. Yield while traversing very long approval records.
     function* verifiedSpans(text,items) {
-      if (!items.length || !(isReview(text) || /^(?:[ \t]*(?:<|# (?:Files mentioned|Context from my IDE|AGENTS\.md)))/im.test(text))) return true;
+      if (!items.length || !(isReview(text) || /["'“‘«「『<:]|^[ \t]*# (?:Files mentioned|Context from my IDE|AGENTS\.md)/im.test(text))) return true;
       let seen = 0;
       for (const tick of passages(text, (_,start,end) => {
         if (items[seen]?.start === start && items[seen].end === end) seen++;
@@ -423,5 +530,5 @@ const ProjectBriefEngine = (() => {
     }
     return { scan, add, replay, replaySteps, summary, finish };
   }
-  return { create, passages, restatementKey, authoredLines, isReview };
+  return { create, passages, restatementKey, authoredLines, isReview, acknowledgment };
 })();

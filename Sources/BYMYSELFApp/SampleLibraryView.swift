@@ -8,7 +8,8 @@ struct SampleLibraryView: View {
     @State private var search = ""
     private enum Screen { case home, records, brief }
     @StateObject private var continuity = ContinuitySession()
-    @State private var homeData = Continuity.sample(addingTo: Self.example)
+    private static let completeSample = Continuity.sample(addingTo: example)
+    @State private var homeData = Self.completeSample
     @State private var homeStatus: String?
     @State private var screen = Screen.home
     @State private var briefID: UUID?
@@ -17,7 +18,7 @@ struct SampleLibraryView: View {
     @State private var showingActivity = false
     @State private var sampleEvents: [LocalInferenceEvent] = []
     @State private var selectedEvent: UUID?
-    @State private var sampleData = Self.example
+    @State private var sampleData = Self.completeSample
 
     private var briefProject: LocalProject {
         homeData.projects?.first { $0.id == briefID } ?? Self.project
@@ -80,7 +81,7 @@ struct SampleLibraryView: View {
             .accessibilityHidden(showingActivity)
             .overlay {
                 if showingActivity {
-                    ModelActivityView(log: activity, eventCount: sampleEvents.count, sample: true,
+                    ModelActivityView(log: activity, sampleCounts: EvaluationCounts(sampleEvents), sample: true,
                                       preferLLM: screen == .brief || !activity.calls.isEmpty,
                                       controls: QwenControls(session: activity.qwen, count: sampleData.records.count,
                                           pending: sampleData.records.filter { sampleData.needsQwen($0) }.count,
@@ -88,7 +89,7 @@ struct SampleLibraryView: View {
                                           blocked: activity.running, start: startQwen),
                                       close: { showingActivity = false }) { showQwen in
                         HStack {
-                            Text("Classification uses fictional Community garden messages and skips your corrections.")
+                            Text("Classification uses all fictional conversations and skips your corrections.")
                                 .font(.callout).foregroundStyle(WorkbenchTheme.muted)
                             Spacer()
                             Button("Use Qwen", action: showQwen).buttonStyle(WorkbenchButtonStyle())
@@ -135,7 +136,7 @@ struct SampleLibraryView: View {
         do {
             let (updated, target) = try edit.applying(to: homeData)
             homeData = updated
-            continuity.invalidate()
+            continuity.invalidate(keepHandoff: edit.keepsHandoff)
             if let target { continuity.select(target) }
             homeStatus = edit.confirmation
             completion(target, nil)
@@ -147,7 +148,6 @@ struct SampleLibraryView: View {
     private func setTopics(_ record: InteractionRecord, _ labels: [String]?) {
         guard activity.qwen.progress == nil else { return }
         homeData.setManualTopics(labels, for: record)
-        // The model demo uses only the garden subset of the sample library.
         sampleData.setManualTopics(labels, for: record)
     }
 
@@ -200,7 +200,7 @@ struct SampleLibraryView: View {
                     id: "example-\(index)", sourceID: sourceID, sourceName: "Garden notebook",
                     relativePath: conversation.title, role: position.isMultiple(of: 2) ? "user" : "assistant",
                     text: message, timestamp: conversation.day.map {
-                        Date(timeIntervalSince1970: 1_780_000_000 + Double($0 * 86_400 + position * 60))
+                        Date(timeIntervalSince1970: 1_770_000_000 + Double($0 * 86_400 + position * 60))
                     }
                 ))
             }

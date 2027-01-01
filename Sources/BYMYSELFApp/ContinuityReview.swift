@@ -106,7 +106,17 @@ struct SuggestionReview: View {
     @State private var saving = false
 
     private var isNew: Bool { suggestion.projectID == nil }
-    private var keys: Set<String> { Set(suggestion.conversations.map(\.key)) }
+    @State private var filter = ""
+    @State private var onlySelected = false
+    private var visible: [Continuity.Conversation] {
+        if onlySelected { return suggestion.conversations.filter { selected.contains($0.key) } }
+        let term = filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        if term.isEmpty { return suggestion.conversations }
+        return suggestion.conversations.filter {
+            $0.title.localizedStandardContains(term) || $0.sourceName.localizedStandardContains(term)
+        }
+    }
+    private var visibleKeys: Set<String> { Set(visible.map(\.key)) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -122,24 +132,42 @@ struct SuggestionReview: View {
             } else {
                 Text(verbatim: suggestion.name).font(.headline)
             }
+            if suggestion.conversations.count > 6 {
+                HStack {
+                    TextField("Filter by title or source", text: $filter)
+                        .textFieldStyle(.roundedBorder).autocorrectionDisabled()
+                        .accessibilityIdentifier("filter-choices")
+                        .disabled(onlySelected)
+                    Button(onlySelected ? "All choices" : "Show selected") { onlySelected.toggle() }
+                        .disabled(selected.isEmpty && !onlySelected)
+                }
+            }
+            let keys = visibleKeys
+            let hidden = selected.subtracting(keys).count
             HStack {
                 Text("\(selected.count) of \(suggestion.conversations.count) selected").font(.callout)
-                Spacer()
-                Button(selected.count == keys.count ? "Clear selection" : "Select all") {
-                    selected = selected.count == keys.count ? [] : keys
+                if hidden > 0 {
+                    Text("\(hidden) outside filter").font(.caption).foregroundStyle(WorkbenchTheme.muted)
                 }
-                .buttonStyle(.plain).foregroundStyle(WorkbenchTheme.blue)
+                Spacer()
+                Button(keys.isSubset(of:selected) ? "Clear visible" :
+                       (keys.count == suggestion.conversations.count ? "Select all" : "Select visible")) {
+                    if keys.isSubset(of:selected) { selected.subtract(keys) } else { selected.formUnion(keys) }
+                }
+                .disabled(keys.isEmpty).buttonStyle(.plain).foregroundStyle(WorkbenchTheme.blue)
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(suggestion.conversations) { item in
+                    if visible.isEmpty { Text("No conversations match this filter.").padding(12) }
+                    ForEach(visible) { item in
                         HStack(spacing: 12) {
                             Toggle(isOn: Binding(get: { selected.contains(item.key) }, set: { included in
                                 if included { selected.insert(item.key) } else { selected.remove(item.key) }
                             })) {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(verbatim: item.title).lineLimit(2)
-                                    Text("\(item.sourceName) · \(item.messageCount) messages")
+                                    let when = item.lastActivity.map { " · " + $0.formatted(date: .abbreviated, time: .omitted) } ?? ""
+                                    Text("\(item.sourceName) · \(item.messageCount) \(item.messageCount == 1 ? "message" : "messages")\(when)")
                                         .font(.caption).foregroundStyle(WorkbenchTheme.muted)
                                 }
                             }
@@ -176,7 +204,7 @@ struct SuggestionReview: View {
         .disabled(busy || saving)
         .interactiveDismissDisabled(saving)
         .padding(18)
-        .frame(width: 586, height: 414)
+        .frame(width: 586, height: 440)
         .sheet(item: $record) { ConversationView(contents: contents, record: $0) }
     }
 

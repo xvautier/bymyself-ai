@@ -35,6 +35,10 @@ struct ReviewWorkspace: View {
                     VStack(alignment: .leading, spacing: 14) {
                         Text("Your original vault stays closed for writing. Checks use temporary copies of project choices. No messages, filenames, project names, or prompts appear in the report.")
                         if let report {
+                            if report.unfiled > 0 {
+                                Text("Start in Dataset").font(WorkbenchTheme.mono(16, bold: true))
+                                Text("Search for a phrase you remember. Try role:user to see only your own messages, or topic:Unclassified to review messages with no assigned topic. The regular app lets you start a project from the matches.")
+                            }
                             Text(verbatim: report.text).font(WorkbenchTheme.mono(13, bold: false))
                                 .lineSpacing(8).textSelection(.enabled)
                             if report.invalidCitations > 0 {
@@ -42,7 +46,7 @@ struct ReviewWorkspace: View {
                                     .foregroundStyle(WorkbenchTheme.error)
                             }
                             if ReviewMode.localRunner {
-                                Text("The local test can receive the counts and timings above. Your text and passphrase stay in the app.")
+                                Text("The local test can receive these numbers. Your text and passphrase stay in the app.")
                                     .font(.callout)
                                 Button(reported ? "Counts returned" : "Return counts to local test") {
                                     guard !reported, let bytes = try? JSONEncoder().encode(report) else { return }

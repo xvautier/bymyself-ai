@@ -282,7 +282,12 @@ enum OfflineProjectCheck {
     }
 
     private static func checkLongSession(log: ModelActivityLog, pass: ProjectNarrative.Activity) throws {
-        guard VaultWindowIdentity.title(review: true, version: "1.0", build: "42") == "bymyself.ai · Read-only review",
+        guard ActivityCount.label(0, "message") == "0 messages",
+              ActivityCount.label(1, "evaluation") == "1 evaluation",
+              ActivityCount.label(1, "Qwen call") == "1 Qwen call",
+              ActivityCount.label(1, "output token") == "1 output token",
+              ActivityCount.label(19, "message") == "19 messages",
+              VaultWindowIdentity.title(review: true, version: "1.0", build: "42") == "bymyself.ai · Read-only review",
               VaultWindowIdentity.title(review: false, version: "1.0", build: "42").contains("Build 42")
         else { throw Failure.activity }
         let ledger = log.evaluations
@@ -294,6 +299,13 @@ enum OfflineProjectCheck {
             saved.append(LocalInferenceEvent(recordID: "\(n)", inputTokens: 2, tags: ["Data"], projectNames: []))
         }
         ledger.synchronize(saved)
+        var counts = EvaluationCounts(saved)
+        for n in 1...2_243 {
+            counts.add(.init(recordID:String(n%1_649),inputTokens:153,tags:["Design"],projectNames:[],
+                             engine:"qwen", invalidOutput:n<=9))
+        }
+        guard counts.total == 5_454, counts.builtInEvents == 3_211, counts.qwenEvents == 2_243,
+              counts.rejected == 9, counts.abstained == 0 else { throw Failure.activity }
         guard log.visible.count == 50, log.visible.first?.number == 3_211,
               log.labelCounts == ["Design": 1_605, "Data": 1_606],
               ledger.counts.tagged == 3_211, ledger.visible.count == 50, ledger.page.last(3_211) == 64

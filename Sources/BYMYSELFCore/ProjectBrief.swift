@@ -98,7 +98,7 @@ public enum ProjectBrief {
     }
 
     public struct Cache: Sendable, Codable, Equatable {
-        fileprivate static let current = 2
+        fileprivate static let current = 3
         fileprivate var version = current
         fileprivate let profile: String
         fileprivate var removed = 0

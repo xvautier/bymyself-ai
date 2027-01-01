@@ -115,16 +115,51 @@ const ProjectNarrative = (() => {
     return { ...spec, complete };
   }
 
+  // A short message is not necessarily a follow-up. Limit carryover to an
+  // explicit continuation or a complete English/French calendar fragment.
+  // Normalization is used only for this decision. Input text stays verbatim.
+  const calendar = "(?:january|february|march|april|may|june|july|august|september|october|november|december|" +
+    "janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre|[qt][1-4])";
+  const dateReply = new RegExp("^(?:(?:and|for|in|what about|how about|et|pour|en) )?" + calendar +
+    "(?: (?:19|20)\\d{2}| (?:and|et) " + calendar + ")?[.,!? ]*$");
+  function referencesPrevious(turn) {
+    if (turn.length > 54) return false;
+    const value = turn.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/\s+/g," ");
+    return dateReply.test(value) ||
+      /^(?:please continue|continue|try again|why(?: is that)?|pourquoi|continuez|reessaie)[.,!? ]*$/.test(value);
+  }
+
+  function usableContext(turn) {
+    return turn.length >= 12 && turn.length <= 360 && /\p{L}+[ \t]+\p{L}+/u.test(turn) &&
+      !referencesPrevious(turn) && !/^(?:thanks?\b|thank you\b|sounds good\b|yes\b|no\b|okay?\b|sure\b|merci\b|d'accord\b|oui\b|non\b)/i.test(turn) &&
+      !/(?:[<>@]|https?:\/\/|\b(?:password|passphrase|api[ _-]?key|secret|token|bearer)\b)/i.test(turn);
+  }
+
   // Imported Codex approval records often repeat the same reviewer instructions
   // before a transcript. Select authored text only for classification. The source
   // record, searchable text, brief index and citation offsets stay untouched.
   function classificationInput(text) {
     const raw = text.trimStart();
-    const start = /^>>> ROOT CONVERSATION START[ \t]*$/m.exec(raw.slice(0, 4096));
-    const review = start && (/^The following is the Codex agent (?:conversation )?history\b/i.test(raw) ||
-      (start.index === 0 && /^Within that conversation, only user messages can authorize\b/m.test(raw.slice(0, 1024))));
+    // A long policy preamble can put the actual conversation well beyond
+    // the prompt limit. Never scan ordinary messages for incidental markers.
+    const intro = /^The following is the Codex agent (?:conversation )?history\b/i.test(raw);
+    const start = (intro || raw.startsWith(">>>")) && /^>>> ROOT CONVERSATION START[ \t]*$/im.exec(raw);
+    const review = start && (intro || start.index === 0);
+    if (!start && intro && /^The following is the Codex agent (?:conversation )?history added since your last approval assessment\b/i.test(raw))
+      return {text:"", cleaned:true};
     function request(value) {
       let body = value.trimStart();
+      // Claude can attach command results or a system reminder in the same
+      // message as a request. Hide only recognized metadata, leaving examples
+      // in the body of an ordinary prompt untouched.
+      for (;;) {
+        const tag = /^<(system-reminder|ide_opened_file|ide_selection|ide_diagnostics|local-command-caveat|local-command-stdout|command-name|command-message|command-args|codex_internal_context)(?:\s+[^>]{0,1024})?>/i.exec(body);
+        if (!tag) break;
+        const close = "</" + tag[1] + ">";
+        const end = body.indexOf(close);
+        if (end < 0) return "";
+        body = body.slice(end + close.length).trimStart();
+      }
       if (/^# AGENTS\.md instructions[^\r\n]*\r?\n\s*<INSTRUCTIONS>/.test(body)) {
         const end = body.indexOf("</INSTRUCTIONS>");
         if (end < 0) return review ? "" : value;
@@ -138,7 +173,7 @@ const ProjectNarrative = (() => {
       if (/^# (?:Files mentioned by the user|Context from my IDE setup):[ \t]*(?:\r?\n|$)/.test(body)) {
         const heading = /^## My request(?: for Codex)?:[ \t]*/m.exec(body);
         if (heading) body = body.slice(heading.index + heading[0].length);
-        else if (review && body.startsWith("# Files mentioned by the user:")) {
+        else if (body.startsWith("# Files mentioned by the user:")) {
           // A truncated export may omit the heading. Keep text after its metadata.
           const rows = body.split(/\r?\n/);
           const first = rows.findIndex((row, i) => i > 0 && row.trim() && !(
@@ -158,7 +193,7 @@ const ProjectNarrative = (() => {
     }
 
     const transcript = raw.slice(start.index + start[0].length);
-    const end = /^(?:>>>|<<<) [A-Z ]+ (?:START|END)[ \t]*$/m.exec(transcript);
+    const end = /^(?:>>>|<<<) [A-Z ]+ (?:START|END)[ \t]*$/im.exec(transcript);
     const root = end ? transcript.slice(0, end.index) : transcript;
     let latest = "", context = "", previousEnd = -1;
     const lines = [];
@@ -166,12 +201,14 @@ const ProjectNarrative = (() => {
       if (!lines.length) return;
       const turn = request(lines.join("\n"));
       lines.length = 0;
-      if (!turn || turn === latest) return;
-      // Do not count repeated history or unrelated earlier topics. A terse
-      // follow-up can depend on the preceding question (e.g. "March.").
-      const followUp = /^(?:yes|no|ok(?:ay)?|sure|please|go ahead|continue|try again|do (?:it|that)|why(?: is that)?|please (?:do|proceed|continue)|can you do that|sounds good)[.,!? ]*$/i;
-      if ((turn.length < 16 && !turn.includes(" ")) || followUp.test(turn)) context = context || latest;
-      else context = "";
+      if (!turn || /^\[Request interrupted by user(?: for tool use)?\]$/i.test(turn)) {
+        latest = context = "";
+        return;
+      }
+      if (turn === latest) return;
+      // Never reach past an empty turn, an acknowledgment or an unrelated
+      // request. Retain at most one short, immediately preceding authored task.
+      context = referencesPrevious(turn) && usableContext(latest) ? latest : "";
       latest = turn;
     }
     // Require a role prefix on each line. Never treat an assistant/tool body

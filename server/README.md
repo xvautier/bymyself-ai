@@ -36,7 +36,7 @@ The server records receipt times, source identity and the external event ID. Sou
 
 ## Resume a project in Home
 
-Server opens **Home** for the selected context. Its search engine processes only the entries already loaded into this browser tab. Access to the context, refreshing it and loading more entries still require a request to your configured Server. Keep using **Entries** to add contributions and read the original feed.
+Server opens **Home** for the selected context. Its search engine processes only the entries already loaded into this browser tab. Opening a context, changing sections, returning to a hidden tab, refreshing or loading older entries checks access with your configured Server. Keep using **Entries** to add contributions and read the original feed.
 
 - Check the count before relying on an answer. The first page includes the 50 most recent entries. Choose **Load older entries** to include earlier pages. **Refresh** checks access again and loads the newest page.
 - Ask about a decision, then ask a follow-up. Select a numbered source to see the highlighted passage in the original entry. Only your own manual entries can be labeled as your decisions. Other people's entries and connected sources stay attributed as source material.
@@ -44,6 +44,12 @@ Server opens **Home** for the selected context. Its search engine processes only
 - Choose **Review AI handoff**, select evidence, check the exact text, and approve it before copying. Edits require another review. No prompt is sent to an assistant. Your system clipboard and the apps that can read it remain separate from Server.
 
 Projects, checkpoints, questions and handoff drafts live in this tab's memory. Hiding the page, changing contexts, signing out or reloading the browser clears them. They are never written to the server database. Session-only changes do not require contributor permission. **Sources** and **Sharing** remain owner-only.
+
+## When you switch tabs
+
+The console clears private entries, the context list, account name, open dialogs and form controls as soon as the page is hidden. It checks access again when you return. An open, unsent entry can be restored from tab memory only after verifying the same session, context, publication state and permission to write. Switching contexts, signing out, changing role or restarting the tab discards that draft. Copy a newly issued credential to a safe place before leaving the tab. Hidden credentials never reappear. If you lose a one-time token, rotate the source token or revoke the affected sign-in and issue a replacement.
+
+Same-origin tabs use a local browser notification to signal changes to sign-in and permissions. The signal carries no user or context data. The console does not continuously poll a remote administrator. A change made from another device is enforced on the next access check. This cannot revoke data someone has already copied, viewed or exported.
 
 ## Classify exported entries offline
 
@@ -132,6 +138,6 @@ python3 dist/bymyself-server.pyz connect --help
 python3 server/verify.py dist/bymyself-server.pyz
 ```
 
-For the optional browser check, use an installed Node.js, Playwright and local Chromium. Set `BYMYSELF_TEST_CHROMIUM` to the browser executable if necessary. Run `python3 server/verify.py dist/bymyself-server.pyz --ui`. Expect the verification report to include `isolated context home UI`. This uses a temporary loopback instance, synthetic entries, a disposable browser profile with external requests blocked and a simulated clipboard. Stop on any assertion or missing asset.
+For the optional browser check, use an installed Node.js, Playwright and local Chromium. Set `BYMYSELF_TEST_CHROMIUM` to the browser executable if necessary. Run `python3 server/verify.py dist/bymyself-server.pyz --ui`. Expect the verification report to include `isolated context home UI` and `session and role isolation across tab changes`. This uses a temporary loopback instance, synthetic entries, a disposable browser profile with external requests blocked and a simulated clipboard. Stop on any assertion or missing asset.
 
 The builder uses an explicit file list and fixed ZIP metadata. It refuses to overwrite an existing archive. Live credentials and databases stay outside the build. You can also run `python3 server/app.py --data-dir PATH` or `python3 server/connect.py --help` directly from source.

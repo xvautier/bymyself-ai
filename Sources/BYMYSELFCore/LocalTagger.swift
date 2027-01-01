@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import JavaScriptCore
 
 public struct LocalProject: Codable, Equatable, Identifiable, Sendable {
     public let id: UUID
@@ -74,6 +75,44 @@ public struct LocalTagger: Sendable {
     /// The task contract for this statistical classifier. Inference uses its fitted weights.
     public static var taskInstruction: String { model?.corpus.instruction ?? "" }
 
+    // Reuse the exact on-device Qwen request projection without loading
+    // model weights. Each tagger owns a lazy, serialized context for its run.
+    // Arguments are passed as data. No conversation is evaluated as code.
+    private final class InputProjection: @unchecked Sendable {
+        private static let program: String? = {
+            guard let file = CoreResources.url(forResource: "ProjectNarrative", withExtension: "js"),
+                  let script = try? String(contentsOf: file, encoding: .utf8) else { return nil }
+            return script + "\nProjectNarrative.classificationInput"
+        }()
+        private let lock = NSLock()
+        private var transform: JSValue?
+
+        func input(_ text: String) -> (text: String, cleaned: Bool) {
+            // Avoid entering JavaScriptCore for ordinary input.
+            let first = text.drop(while: { $0.isWhitespace })
+            guard first.hasPrefix("<") || first.hasPrefix("#") || first.hasPrefix(">>>") ||
+                    first.prefix(40).lowercased().hasPrefix("the following is the codex agent ") else {
+                return (text, false)
+            }
+            return lock.withLock {
+                autoreleasepool {
+                    if transform == nil, let program = Self.program, let context = JSContext() {
+                        transform = context.evaluateScript(program)
+                    }
+                    guard let transform, let result = transform.call(withArguments: [text]),
+                          transform.context.exception == nil, let body = result.forProperty("text"), body.isString,
+                          let value = body.toString() else {
+                        // Do not classify a policy envelope as the request.
+                        self.transform = nil
+                        return ("", true)
+                    }
+                    return (value, result.forProperty("cleaned")?.toBool() == true)
+                }
+            }
+        }
+    }
+
+    private let projection = InputProjection()
     private let projectProfiles: [ProjectProfile]
 
     public init(projects: [LocalProject] = []) {
@@ -88,10 +127,14 @@ public struct LocalTagger: Sendable {
 
     public func tags(for text: String) -> [String] {
         guard let model = Self.model else { return [] }
-        return model.tags(for: model.tokenize(text).counts)
+        return model.tags(for: model.tokenize(projection.input(text).text).counts)
     }
 
     public func evaluate(_ text: String) -> LocalInferenceResult {
+        evaluateInput(projection.input(text).text)
+    }
+
+    private func evaluateInput(_ text: String) -> LocalInferenceResult {
         guard let model = Self.model else {
             return LocalInferenceResult(tags: [], projectIDs: [], inputTokens: 0)
         }
@@ -105,10 +148,12 @@ public struct LocalTagger: Sendable {
 
     /// Preserve the evaluation even when the model abstains, without copying text into history.
     public func event(for record: InteractionRecord, timestamp: Date = Date()) -> LocalInferenceEvent {
-        let result = evaluate(record.text)
-        let fingerprint = Self.model.map { $0.fingerprint(record.text) }
+        let input = projection.input(record.text)
+        let result = evaluateInput(input.text)
+        let fingerprint = Self.model.map { $0.fingerprint(input.text) }
         return LocalInferenceEvent(recordID: record.id, timestamp: timestamp, inputTokens: result.inputTokens,
-                                   tags: result.tags, projectNames: [], inputFingerprint: fingerprint)
+                                   tags: result.tags, projectNames: [], inputFingerprint: fingerprint,
+                                   cleaned: input.cleaned ? true : nil)
     }
 
     public struct InputReview: Sendable {
@@ -122,21 +167,31 @@ public struct LocalTagger: Sendable {
     /// Check the original input before displaying it. The term list uses today's vocabulary.
     /// Never rerun classification to infer the historical result.
     public static func review(_ event: LocalInferenceEvent, in record: InteractionRecord) -> InputReview? {
-        guard !event.isQwen, let model, record.id == event.recordID, let fingerprint = event.inputFingerprint,
-              model.fingerprint(record.text) == fingerprint else { return nil }
-        let terms = model.tokenize(record.text).counts.keys.filter { word in
+        guard !event.isQwen, let model, record.id == event.recordID, let fingerprint = event.inputFingerprint else {
+            return nil
+        }
+        // Earlier events fingerprinted the original prefix. Never reinterpret
+        // that historic input as a cleaned request after an upgrade.
+        let text: String
+        if event.cleaned == true {
+            let projected = InputProjection().input(record.text)
+            guard projected.cleaned else { return nil }
+            text = projected.text
+        } else { text = record.text }
+        guard model.fingerprint(text) == fingerprint else { return nil }
+        let terms = model.tokenize(text).counts.keys.filter { word in
             guard let entry = model.terms[word] else { return false }
             return event.tags.isEmpty || entry.affinities.contains { event.tags.contains(model.labels[$0.topic]) }
         }.sorted()
         // An input cutoff can land inside a UTF-8 scalar. The classifier treats non-ASCII
         // bytes as separators, so display only complete scalars while keeping the exact byte count.
-        let bytes = record.text.utf8.prefix(model.corpus.maximumInputBytes)
+        let bytes = text.utf8.prefix(model.corpus.maximumInputBytes)
         var printable = bytes
         while let last = printable.last, last >= 128, String(bytes: printable, encoding: .utf8) == nil {
             printable = printable.dropLast()
         }
         return InputReview(text: String(decoding: printable, as: UTF8.self), byteCount: bytes.count,
-                           truncated: bytes.endIndex != record.text.utf8.endIndex, matchedTerms: terms,
+                           truncated: bytes.endIndex != text.utf8.endIndex, matchedTerms: terms,
                            minimumDistinctTerms: model.corpus.minimumDistinctTerms)
     }
 

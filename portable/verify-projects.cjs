@@ -330,6 +330,467 @@ async function inspectClassification(page, reader) {
   console.log("PASS", reader ? "saved HTML reader" : "workspace", "local Qwen prompt and response");
 }
 
+// Exercise the real classifier and inspector against fictional records only.
+// Model events below are synthetic snapshots, independent of model-file tests.
+async function verifyActivityHistory(page, url, folder, edition) {
+  await page.setViewportSize({width:1200,height:840});
+  await page.goto(url);
+  const pass = randomUUID(), total = 3211;
+  const dialog = page.locator("#model-activity-dialog");
+  const shot = async name => {
+    if (process.env.BYMYSELF_ACTIVITY_SCREENS && edition === "portable") {
+      await page.screenshot({path:path.join(process.env.BYMYSELF_ACTIVITY_SCREENS,name+".png")});
+    }
+  };
+  await page.fill("#passphrase",pass);
+  await page.fill("#confirm",pass);
+  await page.click("#authenticate-button");
+  await page.click("#dataset-tab");
+  const notes = Array.from({length:total},(_,i)=>user("Arrange Saturday shifts in synthetic garden "+i+".",1));
+  await page.setInputFiles("#transcripts",file("shifts.json",notes));
+  await page.click("#import");
+  await page.locator("#status").filter({hasText:/Imported 3,?211/}).waitFor();
+  await page.click("#classification-tab");
+  // Open the modal on the same event loop turn, before the first scheduled chunk.
+  await page.evaluate(()=>{
+    document.querySelector("#enable-inference").click();
+    document.querySelector("#model-activity").click();
+    document.querySelector(".ma-pause").click();
+  });
+  assert.equal(await dialog.locator(".ma-pause").textContent(),"Resume");
+  assert.match(await dialog.locator(".ma-run").textContent(),/Built-in.*Paused/);
+  assert.equal(await dialog.locator(".ma-call").count(),0);
+  await dialog.locator(".ma-stop").click();
+  await page.locator("#inference-progress").filter({hasText:/stopped/}).waitFor({state:"attached"});
+  await dialog.locator(".ma-close").click();
+  await page.evaluate(()=>{
+    document.querySelector("#enable-inference").click();
+    document.querySelector("#model-activity").click();
+    document.querySelector(".ma-pause").click();
+  });
+  await dialog.locator(".ma-pause").click();
+  await dialog.locator(".ma-history").filter({hasText:/3,211 built-in/}).waitFor({timeout:30000});
+  await dialog.locator(".ma-run").waitFor({state:"hidden"});
+  assert.match(await dialog.locator(".ma-status").textContent(),/0 session calls/);
+  assert.equal(await dialog.locator(".ma-prompt").count(),0);
+  assert.ok(await dialog.locator(".install-model").isVisible());
+  assert.ok(await dialog.locator(".model-installer").evaluate(el=>getComputedStyle(el).display==="flex"));
+  await shot("built-in");
+  await dialog.locator(".ma-evaluations").click();
+  await page.locator("#inference-log-entries").waitFor();
+  assert.equal(await page.textContent("#inference-log-count"),"3,211");
+  const download = page.waitForEvent("download");
+  await page.click("#save");
+  const saved = path.join(folder,edition+"-activity.html");
+  await (await download).saveAs(saved);
+  await page.evaluate(total=>{
+    for(let i=1;i<=total;i++) {
+      const call = ModelActivity.start("classification","Fixture "+i+" · Garden");
+      const response = i%2 ? "Operations" : "Planning";
+      call.receive({index:1,total:1,inputTokens:50,outputTokens:1,isComplete:true,
+        prompt:"Synthetic prompt "+i,preview:"Saturday shift "+i,response});
+      call.finish("Completed",response);
+    }
+  },total);
+  const current = () => dialog.locator(".ma-prompt").textContent();
+  await page.click("#model-activity");
+  assert.equal(await dialog.locator(".ma-call").count(),40);
+  assert.equal(await current(),"Synthetic prompt 3211");
+  await dialog.locator(".ma-older").click();
+  assert.equal(await current(),"Synthetic prompt 3171");
+  await dialog.locator(".ma-call").nth(12).click();
+  const pinned = await current();
+  assert.equal(pinned,"Synthetic prompt 3159");
+  await dialog.locator(".ma-close").click();
+  await page.click("#home-tab");
+  await page.click("#model-activity");
+  assert.equal(await current(),pinned);
+  await dialog.locator(".ma-search").fill("#100");
+  assert.equal(await current(),"Synthetic prompt 100");
+  assert.equal(await dialog.locator(".ma-call").count(),1);
+  await dialog.locator(".ma-search").fill("Planning");
+  assert.match(await dialog.locator(".ma-range").textContent(),/1,605/);
+  assert.equal(await current(),"Synthetic prompt 3210");
+  await dialog.locator(".ma-search").fill("missing call fixture");
+  assert.equal(await dialog.locator(".ma-prompt").count(),0);
+  assert.equal(await dialog.locator(".ma-call").count(),0);
+  await dialog.locator(".ma-follow").click();
+  await dialog.locator(".ma-call").nth(2).click();
+  const stable = await dialog.locator(".ma-prompt").elementHandle();
+  await page.evaluate(()=>{
+    const call = ModelActivity.start("classification","A new call");
+    call.receive({index:1,total:1,inputTokens:50,outputTokens:0,prompt:"Synthetic prompt 3212",preview:"Saturday shift 3212",response:""});
+    call.receive({index:1,total:1,inputTokens:50,outputTokens:1,prompt:"Synthetic prompt 3212",preview:"Saturday shift 3212",response:"Data"});
+    call.finish("Completed","Data");
+    call.receive({index:1,total:1,prompt:"Stale output",response:"Late"});
+  });
+  assert.ok(await stable.evaluate(el=>el.isConnected));
+  assert.equal(await current(),"Synthetic prompt 3209");
+  await shot("inspecting");
+  await dialog.locator(".ma-follow").click();
+  assert.equal(await current(),"Synthetic prompt 3212");
+  await page.setViewportSize({width:320,height:710});
+  await dialog.locator(".ma-browse").click();
+  assert.ok(await dialog.locator(".ma-search").isVisible());
+  assert.ok(await dialog.locator(".ma-older").isVisible());
+  await dialog.locator("select").selectOption({index:1});
+  assert.equal(await current(),"Synthetic prompt 3211");
+  assert.ok(!await dialog.locator(".ma-search").isVisible());
+  await shot("mobile");
+  assert.ok(await dialog.evaluate(el=>el.scrollWidth <= el.clientWidth+1));
+  await dialog.locator(".ma-response").scrollIntoViewIfNeeded();
+  assert.ok(await dialog.locator(".ma-response").evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
+  await dialog.locator(".ma-clear").click();
+  assert.equal(await dialog.locator(".ma-call,.ma-prompt,.ma-response").count(),0);
+  assert.match(await dialog.locator(".ma-history").textContent(),/3,211 built-in/);
+  const compare = prompt=>page.evaluate(prompt=>{
+    const call=ModelActivity.start("classification","Same label");
+    call.receive({index:1,total:1,prompt,response:"Planning",inputTokens:12,outputTokens:1,isComplete:true});
+    call.finish("Completed","Planning");
+  },prompt);
+  await compare("Monday meeting");
+  assert.doesNotMatch(await dialog.locator(".ma-info").textContent(),/Same topic/);
+  await compare("Friday meeting");
+  assert.match(await dialog.locator(".ma-info").textContent(),/Same topic as call 1 · different prompt/);
+  await compare("Friday meeting");
+  assert.match(await dialog.locator(".ma-info").textContent(),/Same topic as call 2 · identical prompt/);
+  await dialog.locator(".ma-clear").click();
+  // Multi-pass calls must preserve the exact first prompt while streaming,
+  // and suppress both prompts and responses after the brief is discarded.
+  const redacted=await page.evaluate(()=>{
+    const call=ModelActivity.start("narrative","Synthetic draft");
+    const first={index:1,total:2,inputTokens:21,outputTokens:0,prompt:"private first prompt",response:""};
+    call.receive(first);
+    const node=document.querySelector(".ma-prompt");
+    call.receive({...first,outputTokens:1,response:"One"});
+    const connected=node.isConnected;
+    call.receive({...first,index:2,prompt:"private final prompt",outputTokens:2,response:"Two."});
+    call.finish("Completed");
+    const order=[...document.querySelectorAll(".ma-prompt")].map(el=>el.textContent);
+    ModelActivity.closeBrief();
+    return {order,connected};
+  });
+  assert.deepEqual(redacted,{order:["private final prompt","private first prompt"],connected:true});
+  assert.equal(await dialog.locator(".ma-prompt,.ma-response").count(),0);
+  assert.doesNotMatch(await dialog.textContent(),/private (first|final) prompt/);
+  await dialog.locator(".ma-lock").click();
+  assert.equal(await page.locator("#model-activity-dialog").count(),0);
+  await page.goto(pathToFileURL(saved).href);
+  await page.fill("#passphrase",pass);
+  await page.click("#unlock-button");
+  await page.click("#model-activity");
+  assert.match(await dialog.locator(".ma-history").textContent(),/Saved evaluations.*3,211 built-in/);
+  assert.equal(await dialog.locator(".ma-prompt").count(),0);
+  await dialog.locator(".ma-setup").click();
+  await page.locator("#reader-installer .install-model:visible").waitFor();
+  assert.equal(await page.getAttribute("#dataset-tab","aria-pressed"),"true");
+  await page.click("#lock");
+  console.log("PASS",edition,"3,211 built-in evaluations, 3,212 simulated model calls, controls, paging, search, selection, lock and reader setup.");
+}
+
+async function verifyCorrections(page,url,folder,edition) {
+  const pass=randomUUID(), saved=path.join(folder,edition+"-corrected.html");
+  const dialog=page.locator("#topic-review");
+  const choice=topic=>dialog.getByRole("checkbox",{name:topic,exact:true});
+  const apply=async()=>{ await page.click("#topic-apply"); await dialog.waitFor({state:"detached"}); };
+  const first={...user("Run the compiler and debug the application.",1),id:"stable-one"};
+  const middle={...user("Book the conference room for the next meeting.",2),id:"stable-two"};
+  const last={...user("Prepare a backup.",3),id:"stable-three"};
+  await page.setViewportSize({width:1180,height:810});
+  await page.goto(url);
+  await page.fill("#passphrase",pass);
+  await page.fill("#confirm",pass);
+  await page.click("#authenticate-button");
+  await page.click("#dataset-tab");
+  await page.selectOption("#source-kind","genericFolder");
+  await page.setInputFiles("#transcripts",file("tasks.json",[first,middle,last]));
+  await page.click("#import");
+  await page.locator("#status").filter({hasText:"Imported 3"}).waitFor();
+  await page.click("#classification-tab");
+  await page.click("#enable-inference");
+  await page.locator("#inference-progress").filter({hasText:"Classification complete"}).waitFor();
+  await page.click("#dataset-tab");
+  await page.locator("#results button").first().click();
+  const original=await page.textContent("#detail-tags");
+  await page.click("#edit-topics");
+  await choice("Unclassified").check();
+  await choice("Finance").check();
+  await choice("Design").check();
+  await choice("Writing").check();
+  assert.ok(!(await choice("Unclassified").isChecked()) && await choice("Meetings").isDisabled());
+  if (process.env.BYMYSELF_ACTIVITY_SCREENS && edition==="portable")
+    await page.screenshot({path:path.join(process.env.BYMYSELF_ACTIVITY_SCREENS,"topics.png")});
+  await apply();
+  assert.equal(await page.textContent("#detail-tags"),"Your correction · Finance · Design · Writing");
+  assert.match(await page.textContent("#vault-save-state"),/Unsaved/);
+  assert.ok((await page.textContent("#detail-topic-model")).includes(original));
+  await page.locator("#results button").nth(1).click();
+  await page.click("#edit-topics");
+  await choice("Unclassified").check();
+  await apply();
+  assert.equal(await page.textContent("#detail-tags"),"Your correction · Unclassified");
+  await page.check("#only-corrections");
+  assert.equal(await page.locator("#results button").count(),2);
+  await page.fill("#search","Finance");
+  assert.equal(await page.locator("#results button").count(),1);
+  await page.fill("#search","Unclassified");
+  assert.equal(await page.locator("#results button").count(),1);
+  await page.click("#classification-tab");
+  assert.match(await page.textContent("#topics-protected"),/2 corrected/);
+  await page.click("#reclassify-all");
+  await page.locator("#inference-log-count").filter({hasText:"4"}).waitFor();
+  await page.locator("#save:enabled").waitFor();
+  const download=page.waitForEvent("download");
+  await page.click("#save");
+  await (await download).saveAs(saved);
+  await page.click("#lock");
+  assert.equal(await page.textContent("#detail-topic-model"),"");
+  assert.equal(await page.textContent("#correction-count"),"");
+  await page.setViewportSize({width:320,height:680});
+  await page.goto(pathToFileURL(saved).href);
+  const unlock=async()=>{
+    await page.fill("#passphrase",pass);
+    await page.click("#unlock-button");
+    await page.click("#dataset-tab");
+  };
+  await unlock();
+  await page.check("#only-corrections");
+  assert.equal(await page.locator("#record-list button").count(),2);
+  await page.fill("#search","Finance");
+  assert.equal(await page.locator("#record-list button").count(),1);
+  assert.match(await page.textContent("#message-meta"),/Your correction.*Finance/);
+  assert.ok(await page.isDisabled("#reader-one") && await page.isDisabled("#reader-batch"));
+  assert.match(await page.textContent("#reader-batch"),/\(0\)/);
+  await page.click("#reader-edit-topics");
+  assert.equal(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+  assert.equal(await dialog.locator(".topic-message").evaluate(el=>el.clientHeight>=36),true);
+  assert.ok(await dialog.evaluate(el=>{
+    const nodes=[...el.children];
+    return nodes.every((node,i)=>!i || nodes[i-1].getBoundingClientRect().bottom <= node.getBoundingClientRect().top);
+  }),"overlapping correction controls");
+  if (process.env.BYMYSELF_ACTIVITY_SCREENS && edition==="portable")
+    await page.screenshot({path:path.join(process.env.BYMYSELF_ACTIVITY_SCREENS,"topics-narrow.png")});
+  await choice("Unclassified").check();
+  await apply();
+  assert.equal(await page.locator("#record-list button").count(),0);
+  assert.match(await page.textContent("#reader-topic-status"),/no longer matches/);
+  await page.fill("#search","Unclassified");
+  assert.equal(await page.locator("#record-list button").count(),2);
+  await page.click("#reader-edit-topics");
+  await page.dispatchEvent("#lock","click");
+  assert.equal(await dialog.count(),0);
+  assert.ok(!await page.locator("body").innerText().then(t=>t.includes(first.text)));
+  await unlock();
+  assert.match(await page.textContent("#message-meta"),/Your correction.*Finance/);
+  await page.click("#lock");
+  await page.goto(url);
+  await page.selectOption("#action","open");
+  await page.setInputFiles("#vault-file",saved);
+  await page.fill("#passphrase",pass);
+  await page.click("#authenticate-button");
+  await page.click("#dataset-tab");
+  await page.locator("#results button").first().click();
+  await page.click("#edit-topics");
+  await page.click("#topic-revert");
+  await dialog.waitFor({state:"detached"});
+  assert.equal(await page.textContent("#detail-tags"),original);
+  assert.equal(await page.textContent("#correction-count"),"(1)");
+  await page.selectOption("#source-kind","genericFolder");
+  await page.setInputFiles("#transcripts",file("tasks.json",[first,{...middle,text:"A corrected meeting record."},last]));
+  await page.click("#import");
+  await page.click('.revision [data-choice="replace"]');
+  await page.locator("#correction-count").filter({hasText:"(0)"}).waitFor();
+  await page.locator("#results button").first().click();
+  await page.click("#edit-topics");
+  await choice("Unclassified").check();
+  await page.evaluate(()=>{
+    const subtle=crypto.subtle, original=subtle.encrypt.bind(subtle);
+    Object.defineProperty(subtle,"encrypt",{configurable:true,value(...args) {
+      delete subtle.encrypt;
+      const result=original(...args);
+      return new Promise(resolve=>{window.finishTopics=()=>resolve(result);});
+    }});
+  });
+  await page.click("#topic-apply");
+  await page.waitForFunction(()=>typeof window.finishTopics==="function");
+  await page.dispatchEvent("#lock","click");
+  assert.equal(await dialog.count(),0);
+  await page.evaluate(()=>{window.finishTopics();delete window.finishTopics;});
+  await page.selectOption("#action","resume");
+  await page.fill("#passphrase",pass);
+  await page.click("#authenticate-button");
+  await page.click("#dataset-tab");
+  assert.equal(await page.textContent("#correction-count"),"(0)");
+  await page.click("#lock");
+  await page.click("#explore-sample");
+  await page.click("#dataset-tab");
+  await page.locator("#results button").first().click();
+  await page.click("#edit-topics");
+  await choice("Finance").check();
+  await apply();
+  assert.equal(await page.textContent("#correction-count"),"(1)");
+  await page.click("#exit-sample");
+  await page.click("#explore-sample");
+  await page.click("#dataset-tab");
+  assert.equal(await page.textContent("#correction-count"),"(0)");
+  await page.click("#exit-sample");
+  console.log("PASS",edition,"manual corrections, protected reclassification, exact model restoration, revision invalidation, lock during write and session-only reader/sample.");
+}
+
+// Artificially delay one existing Web Crypto operation. No key leaves the
+// page, and the controlled promise is released after the tested UI action.
+async function delayTask(page,method) {
+  await page.evaluate(method=>{
+    const subtle=crypto.subtle, run=subtle[method].bind(subtle);
+    Object.defineProperty(subtle,method,{configurable:true,value(...args) {
+      delete subtle[method];
+      const pending=run(...args);
+      return new Promise(resolve=>{window.finishTask=()=>resolve(pending);});
+    }});
+  },method);
+}
+
+async function verifySaveRaces(page,url,folder,edition) {
+  const pass=randomUUID(), total=3211;
+  await page.setViewportSize({width:1150,height:805});
+  await page.goto(url);
+  const sealed=await page.evaluate(async ({pass,total})=>{
+    const {data,key,salt}=await vaultCore.newVault(pass);
+    const id=crypto.randomUUID(), sourceID=crypto.randomUUID();
+    const review="The following is the Codex agent history added since your last approval assessment.\n"+
+      ">>> ROOT CONVERSATION START\nuser: Reconcile payroll and budget expenses.\n<<< ROOT CONVERSATION END";
+    data.sources=[{id:sourceID,name:"Codex",path:"Fixture folder",kind:"codex"}];
+    data.projects=[{id,name:"Orchard revisited",description:"Reopening work"}];
+    data.records=Array.from({length:total},(_,i)=>({
+      id:"row-"+i,sourceID,sourceName:"Codex",relativePath:"fixture.jsonl",role:"user",
+      timestamp:Date.UTC(2026,5,1,12,i),text:i===0 ? review : i===1 ? "We chose Friday for release." : "Example "+i+"."
+    }));
+    data.recordProjects={"row-0":[id]};
+    return vaultCore.sealVault(data,key,salt,'<template id="vault-payload"></template>');
+  },{pass,total});
+  const open=async()=>{
+    await page.goto(url);
+    await page.selectOption("#action","open");
+    await page.setInputFiles("#vault-file",{name:"index.html",mimeType:"text/html",buffer:Buffer.from(sealed)});
+    await unlock();
+  };
+  const unlock=async()=>{
+    await page.fill("#passphrase",pass);
+    await page.click("#authenticate-button");
+    await page.locator(".ct-review-place").waitFor();
+  };
+  const resume=async()=>{
+    await page.selectOption("#action","resume");
+    await unlock();
+  };
+  const save=async name=>{
+    const download=page.waitForEvent("download");
+    await page.click("#save");
+    const filename=path.join(folder,edition+"-"+name+".html");
+    await (await download).saveAs(filename);
+    return filename;
+  };
+  const held=()=>page.waitForFunction(()=>typeof window.finishTask==="function");
+  const release=async()=>page.evaluate(()=>{
+    window.finishTask();
+    delete window.finishTask;
+    return new Promise(requestAnimationFrame);
+  });
+  const logCount=async()=>Number((await page.textContent("#inference-log-count")).replaceAll(",",""));
+  const savedCounts=async name=>{
+    const file=await save(name), html=await fs.readFile(file,"utf8");
+    return page.evaluate(async ({pass,html})=>{
+      const {data}=await vaultCore.openVault(html,pass);
+      return [data.inferenceEvents.length,Object.keys(data.recordTags ?? {}).length];
+    },{pass,html});
+  };
+  await open();
+  await page.click(".ct-review-place");
+  await page.fill("#ct-next-step","Check the release date");
+  await page.click(".ct-save-place");
+  await page.locator(".ct-step").waitFor();
+  const saved=await save("requested");
+  await page.click("#lock");
+  for(const mode of ["open","create"]) {
+    await page.selectOption("#action",mode);
+    assert.ok(await page.locator("#discard-confirmed").evaluate(el=>el.required && !el.checked));
+  }
+  await resume();
+  // A derived cache should not invalidate a downloaded file the user still
+  // needs to verify after locking.
+  await page.click(".ct-brief");
+  await page.locator(".brief-source").first().waitFor();
+  await page.click(".brief-close");
+  await page.click("#lock");
+  await resume();
+  await page.setInputFiles("#verify-vault-file",saved);
+  await page.locator('#vault-persistence[data-state="verified"]').waitFor();
+
+  await open();
+  await page.click("#classification-tab");
+  await delayTask(page,"digest");
+  await page.click("#enable-inference");
+  await held();
+  await page.click("#lock");
+  await release();
+  assert.equal(await page.textContent("#inference-progress"),"");
+  await resume();
+  await page.click("#classification-tab");
+  await page.evaluate(()=>{
+    const progress=document.querySelector("#classification-progress");
+    const observer=new MutationObserver(()=>{
+      if (progress.value>0 && progress.value<progress.max) {
+        observer.disconnect();
+        document.querySelector("#pause-inference").click();
+      }
+    });
+    observer.observe(progress,{attributes:true,attributeFilter:["value"]});
+    document.querySelector("#enable-inference").click();
+  });
+  await page.locator("#pause-inference").filter({hasText:"Resume"}).waitFor();
+  const partial=await logCount();
+  assert.ok(partial>0 && partial<total);
+  await delayTask(page,"encrypt");
+  await page.click("#lock");
+  await held();
+  await page.evaluate(()=>{
+    Object.defineProperty(document,"hidden",{value:true,configurable:true});
+    document.dispatchEvent(new Event("visibilitychange"));
+    delete document.hidden;
+  });
+  assert.ok(await page.isDisabled("#authenticate-button"));
+  await release();
+  await resume();
+  await page.click("#classification-tab");
+  assert.equal(await logCount(),partial);
+  assert.equal(await page.getAttribute("#vault-persistence","data-state"),"dirty");
+  assert.equal(await page.textContent("#inference-state"),"Classification is off.");
+
+  await delayTask(page,"encrypt");
+  await page.click("#enable-inference");
+  await held();
+  await page.click("#lock");
+  await release();
+  await resume();
+  await page.click("#classification-tab");
+  assert.match(await page.textContent("#inference-state"),/All imported records/);
+  assert.deepEqual(await savedCounts("finished"),[partial+total,total]);
+
+  await open();
+  await page.click("#classification-tab");
+  await page.evaluate(()=>{
+    Object.defineProperty(crypto.subtle,"encrypt",{configurable:true,value() {
+      delete crypto.subtle.encrypt;
+      return Promise.reject(new Error("Simulated seal error"));
+    }});
+  });
+  await page.click("#enable-inference");
+  await page.locator("#inference-progress").filter({hasText:"could not be saved"}).waitFor();
+  assert.deepEqual(await savedCounts("retried"),[total,total]);
+  await page.click("#lock");
+  console.log("PASS",edition,"unverified saves, brief cache, delayed inputs, repeated lock, late classification and seal retry.");
+}
+
 async function verify(browser, filename, edition, folder) {
   const context = await browser.newContext({ offline: true, acceptDownloads: true, locale: "en-US" });
   const errors = [];
@@ -389,6 +850,9 @@ async function verify(browser, filename, edition, folder) {
     if (model && edition === "portable") {
       await verifyModelLink(context, pathToFileURL(path.resolve(filename)).href, errors);
     }
+    await verifyActivityHistory(page,pathToFileURL(path.resolve(filename)).href,folder,edition);
+    await verifyCorrections(page,pathToFileURL(path.resolve(filename)).href,folder,edition);
+    await verifySaveRaces(page,pathToFileURL(path.resolve(filename)).href,folder,edition);
     assert.deepEqual(errors, []);
     console.log("PASS", edition, "and encrypted reader, offline. Real narrative model", model ? "verified." : "skipped.");
   } finally {

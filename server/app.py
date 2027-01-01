@@ -266,7 +266,7 @@ class Handler(BaseHTTPRequestHandler):
                 store.revoke_user(db, user, fields[1])
                 return 200, {"ok": True}
         if fields == ["contexts"] and method == "GET":
-            return 200, {"contexts": store.contexts(db, user)}
+            return 200, {"contexts": store.contexts(db, user), "viewer_id": user["id"] if user else None}
         if fields == ["contexts"] and method == "POST":
             return 201, {"context": store.create_context(db, user, body)}
         if fields[0] != "contexts" or len(fields) < 2:

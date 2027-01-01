@@ -15,6 +15,8 @@ The Linux ZIP includes Electron and the local classifier. Choose **Explore sampl
 
 After unlock, Home shows project evidence and suggestions. Import updates in **Dataset**. Compare the new messages with your last saved review point. Click a numbered source to verify the original quote. A suggestion takes effect only after you select its conversations and approve it. Ask follow-up questions, collect excerpts and edit a handoff for a future assistant. Only an explicit review and copy puts that text on the clipboard. A sandbox may restrict clipboard access. Save the encrypted vault to persist project changes. On reimport, compare revised notes and messages with stable IDs before replacing them.
 
+**Local preview 21** adds direct project creation from a message or from unfiled search results. Save a next step with an optional link back to an exact passage. In Dataset, **Edit topics…** protects a manual correction from later classification. A new save status distinguishes an unconfirmed download request from a verified encrypted copy.
+
 ### Optional local language model
 
 One model selection works across classification and narrative generation. Where supported, the browser remembers a read-only file handle and may request **Reconnect**. Session-only installations, including the isolated desktop renderer, clear on lock or exit. **Remove model** forgets the local link without deleting the original model.

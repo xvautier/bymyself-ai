@@ -14,13 +14,59 @@ public struct VaultContents: Codable, Sendable {
     /// The latest applied Qwen result or explicit no-message skip for this record.
     public var recordTagEngines: [String: String]?
 
+    /// A missing key uses the recorded model result. An empty list is an
+    /// explicit decision to keep a message unclassified.
+    public var manualTopics: [String: [String]]?
+
+    public func topics(for record: InteractionRecord) -> [String]? {
+        manualTopics?[record.id] ?? recordTags?[record.id]
+    }
+
+    public var effectiveTopicMap: [String: [String]] {
+        guard let manualTopics, !manualTopics.isEmpty else { return recordTags ?? [:] }
+        return (recordTags ?? [:]).merging(manualTopics) { _, correction in correction }
+    }
+
+    // The record may have been refreshed while the editor was open. Corrections
+    // change the display without rewriting evidence or evaluations.
+    @discardableResult
+    public mutating func setManualTopics(_ topics: [String]?, for record: InteractionRecord) -> Bool {
+        guard let stored = records.first(where: { $0.id == record.id }),
+              stored == record, stored.text.utf8.elementsEqual(record.text.utf8) else { return false }
+        if let topics {
+            guard topics.count <= 3, Set(topics).count == topics.count,
+                  topics.allSatisfy(LocalTagger.availableTags.contains) else { return false }
+            if manualTopics == nil { manualTopics = [:] }
+            manualTopics?[record.id] = topics
+        } else {
+            manualTopics?.removeValue(forKey: record.id)
+            if manualTopics?.isEmpty == true { manualTopics = nil }
+        }
+        return true
+    }
+
+    public mutating func discardTopicResults(forID id: String) {
+        recordTags?.removeValue(forKey: id)
+        recordTagEngines?.removeValue(forKey: id)
+        manualTopics?.removeValue(forKey: id)
+        if manualTopics?.isEmpty == true { manualTopics = nil }
+    }
+
+    public func classificationRecords(qwen: Bool, recheck: Bool = false) -> [InteractionRecord] {
+        records.filter { record in
+            guard manualTopics?[record.id] == nil else { return false }
+            return recheck || (qwen ? needsQwen(record) : recordTags?[record.id] == nil)
+        }
+    }
+
     public func needsQwen(_ record: InteractionRecord) -> Bool {
+        if manualTopics?[record.id] != nil { return false }
         if recordTagEngines?[record.id] == "qwen-skipped" { return false }
         return recordTagEngines?[record.id] != "qwen" || recordTags?[record.id] == nil
     }
 
     public mutating func applyQwen(_ event: LocalInferenceEvent) {
-        guard event.isQwen else { return }
+        guard event.isQwen, manualTopics?[event.recordID] == nil else { return }
         if inferenceEvents == nil { inferenceEvents = [] }
         inferenceEvents?.append(event)
         guard event.invalidOutput != true else { return }
@@ -52,6 +98,7 @@ public struct VaultContents: Codable, Sendable {
         donationHiddenUntil: Date? = nil,
         localInferenceEnabled: Bool? = nil,
         recordTags: [String: [String]]? = nil,
+        manualTopics: [String: [String]]? = nil,
         projects: [LocalProject]? = nil,
         recordProjects: [String: [UUID]]? = nil,
         inferenceEvents: [LocalInferenceEvent]? = nil,
@@ -64,6 +111,7 @@ public struct VaultContents: Codable, Sendable {
         self.donationHiddenUntil = donationHiddenUntil
         self.localInferenceEnabled = localInferenceEnabled
         self.recordTags = recordTags
+        self.manualTopics = manualTopics
         self.projects = projects
         self.recordProjects = recordProjects
         self.inferenceEvents = inferenceEvents

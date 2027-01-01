@@ -83,6 +83,20 @@ const vaultCore = (() => {
         (record.timestamp == null || Number.isFinite(record.timestamp)))) {
       throw new Error("This vault contains an unsupported dataset.");
     }
+    if (dataset.manualTopics != null) {
+      const manual = dataset.manualTopics;
+      if (typeof manual !== "object" || Array.isArray(manual) || Object.keys(manual).length > limits.records ||
+          Object.values(manual).some(labels => !Array.isArray(labels) || labels.length > 3 ||
+            new Set(labels).size !== labels.length || labels.some(label=>typeof label!=="string" || !label.trim() || label.length > 80))) {
+        throw new Error("This vault contains unsupported topic corrections.");
+      }
+      // A removed message must never pass its correction on to a later import.
+      const ids=new Set(records.map(record=>record.id));
+      const retained=Object.entries(manual).filter(([id])=>ids.has(id));
+      if (retained.length!==Object.keys(manual).length) {
+        return {...dataset,manualTopics:retained.length ? Object.fromEntries(retained) : undefined};
+      }
+    }
     return dataset;
   }
 
@@ -123,7 +137,7 @@ const vaultCore = (() => {
 
   async function sealVault(data, key, salt, reader) {
     if (!reader.includes(slot)) throw new Error("The offline reader is unavailable.");
-    validate(data);
+    data=validate(data);
     const prepared = data.projectBriefCache ? ProjectBrief.pruned(data) : data;
     let plaintext = encode.encode(JSON.stringify(prepared));
     // An optional derived index must never prevent the owner from saving their data.
@@ -154,7 +168,7 @@ const vaultCore = (() => {
   const shareContext = encode.encode(shareSchema);
   const identifierPatterns = [
     ["secret", /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|$)/],
-    ["secret", /\b(?:api[_-]?key|access[_-]?token|password|(?:client[_-]?)?secret)["']?\s*[:=]\s*["']?[^\s"',;}]+/],
+    ["secret", /\b(?:bearer\s+|(?:api[._ -]?(?:key|token)|(?:access|auth|refresh|session|security)[._ -]?token|password|passwd|passphrase|(?:client[._ -]?)?secret)["']?\s*[:=]\s*)(?:"(?:\\[^\r\n]|[^"\\\r\n])*"?|'(?:\\[^\r\n]|[^'\\\r\n])*'?|“[^”\r\n]*”?|‘[^’\r\n]*’?|\x60[^\x60\r\n]*\x60?|[^\s"',;}\x60“‘]+)/],
     ["secret", /\b(?:bearer\s+[\w.+/=-]+|(?:gh[pousr]_|github_pat_|sk-|xox[baprs]-)[a-z0-9_-]{8,}|AKIA[A-Z0-9]{16})\b/],
     ["link", /\b(?:(?:https?|ftp|file):\/\/|www\.)[^\s<>"']+/],
     ["email", /\b[\w.!#$%&'*+/=?^_`{|}~-]+@[\w-]+(?:\.[\w-]+)+\b/],
@@ -312,21 +326,74 @@ const vaultCore = (() => {
       .map(block => clean(block.text)).filter(Boolean).join("\n\n"));
   }
 
+  // Forwarded records may carry an author inside message, while Claude
+  // progress/system wrappers can also contain a copy of an existing turn.
+  // Decide provenance before reading text, including for Full Import.
+  const metadataTypes = new Set(["progress","summary","queue-operation","file-history-snapshot","last-prompt",
+    "system","developer","tool","tool_result","tool_use","function_call","function_call_output","thinking",
+    "assistant.message_delta","run_command"]);
+  function isMetadata(row) {
+    return row?.isMeta === true || row?.isCompactSummary === true ||
+      metadataTypes.has(lower(row?.type)) || metadataTypes.has(lower(row?.role));
+  }
+
+  function authorMessage(row) {
+    let message=row, role=null;
+    for (let depth=0;depth<5;depth++) {
+      if (isMetadata(message)) return null;
+      for (const value of [message.role,message.sender,message.type]) {
+        const speaker=roleFor(value);
+        // A forwarded assistant reply must not become a user's own decision.
+        if (speaker && role!=="assistant") role=speaker;
+      }
+      if (message.message && typeof message.message==="object" && !Array.isArray(message.message)) {
+        message=message.message;
+        continue;
+      }
+      const text=textFor(message.content ?? message.text ?? message.message);
+      return role && text ? {role,text} : null;
+    }
+    return null;
+  }
+
+  // Compare full paths only in this temporary parser. An ambiguous file
+  // must not attach its first workspace to every conversation record.
+  function workspaceHint() {
+    let previous, mixed=false, leaf;
+    function observe(row) {
+      if (mixed || isMetadata(row)) return;
+      for (const cwd of [row?.cwd,row?.payload?.cwd,row?.context?.cwd,row?.message?.cwd]) {
+        if (typeof cwd!=="string" || !cwd.trim()) continue;
+        if (cwd.length>4096) { mixed=true; return; }
+        const parts=cwd.split(/[\\/]/).filter(Boolean);
+        if (!parts.length) continue;
+        const key=parts.join("/");
+        if (previous!==undefined && previous!==key) { mixed=true; return; }
+        previous=key;
+        const name=parts.at(-1);
+        if (name.length<=80 && !/^(?:[.]|[a-z]:$|(?:users|home|tmp|desktop|documents|downloads|projects|dev)$)/i.test(name)
+            && !/[\u0000-\u001f]/.test(name) && !/^(users|home)$/i.test(parts.at(-2))) leaf=name;
+      }
+    }
+    return {observe, result:()=>mixed ? {mixedWorkspace:true} : leaf ? {projectHint:leaf} : {}};
+  }
+
   function detectKind(row) {
     if (!row || typeof row !== "object") return "genericFolder";
     if (row.payload && typeof row.payload === "object" &&
         ["event_msg", "response_item", "session_meta", "turn_context", "compacted"].includes(row.type)) return "codex";
     if (["user.message", "assistant.message"].includes(row.type) && row.data) return "githubCopilotCLI";
-    if (["USER_INPUT", "PLANNER_RESPONSE"].includes(row.type) || Number.isInteger(row.step_index ?? row.step)) {
+    if (["USER_INPUT", "PLANNER_RESPONSE", "RUN_COMMAND"].includes(row.type)) {
       return "antigravity";
     }
+    if (row.type==="gemini") return "geminiCLI";
     if (row.message && typeof row.message === "object" && ["user", "assistant"].includes(row.type)) return "claudeCode";
     return "genericFolder";
   }
 
   function geminiText(value, skipContext) {
     const parts = Array.isArray(value) ? value : [value];
-    return clean(parts.map(part => clean(part) ?? (part?.thought === true ? null : clean(part?.text)))
+    return clean(parts.map(part => clean(part) ?? (part?.thought === true || isMetadata(part) ? null : clean(part?.text)))
       .filter(text => text && (!skipContext || !/^<(?:session|hook)_context>/.test(text.trimStart())))
       .join("\n\n"));
   }
@@ -338,7 +405,10 @@ const vaultCore = (() => {
   function geminiLogMessages(lines) {
     const messages = new Map();
     const add = message => {
-      if (typeof message?.id === "string" && typeof message.type === "string") messages.set(message.id, message);
+      if (!message || !(typeof message.id==="string" || message.type==="gemini" || roleFor(message.type) ||
+          roleFor(message.role) || message.message != null)) return;
+      // Only an explicit string ID can be patched or rewound by ID.
+      messages.set(typeof message.id==="string" ? message.id : Symbol(), message);
     };
     for (const row of lines) {
       if (typeof row?.$rewindTo === "string") {
@@ -377,7 +447,7 @@ const vaultCore = (() => {
   }
 
   function parseMessage(row, kind, rowIndex) {
-    if (!row || typeof row !== "object") return null;
+    if (!row || typeof row !== "object" || isMetadata(row)) return null;
     let role = null, content = null, format = null, key = String(rowIndex + 1);
     if (kind === "codex") {
       const payload = row.payload;
@@ -392,15 +462,19 @@ const vaultCore = (() => {
       }
       const stripped = content?.trim() ?? "";
       if (role === "user" && ((stripped.startsWith("<environment_context>") && stripped.endsWith("</environment_context>")) ||
-        (stripped.startsWith("# AGENTS.md instructions") && stripped.includes("<INSTRUCTIONS>")))) return null;
+        (stripped.startsWith("# AGENTS.md instructions") && stripped.includes("<INSTRUCTIONS>") &&
+         (!stripped.includes("</INSTRUCTIONS>") || stripped.endsWith("</INSTRUCTIONS>"))))) return null;
     } else if (kind === "claudeCode") {
-      if (row.isMeta === true || row.isCompactSummary === true) return null;
-      role = roleFor(row.type);
-      content = textFor(row.message?.content);
+      const author=authorMessage(row);
+      if (!author) return null;
+      role=author.role;
+      content=author.text;
       key = typeof row.uuid === "string" ? row.uuid : key;
     } else if (kind === "geminiCLI") {
-      role = { user: "user", gemini: "assistant" }[row.type];
-      content = geminiText(role === "user" ? row.displayContent ?? row.content : row.content, role === "user");
+      const forwarded = row.message != null ? authorMessage(row) : null;
+      role = row.type==="gemini" ? "assistant" : forwarded?.role ?? roleFor(row.role) ?? roleFor(row.type);
+      const raw = row.content ?? row.text ?? forwarded?.text;
+      content = geminiText(role === "user" ? row.displayContent ?? raw : raw, role === "user");
       key = typeof row.id === "string" ? row.id : key;
     } else if (kind === "githubCopilotCLI") {
       if (row.ephemeral === true || row.agentId != null) return null;
@@ -419,9 +493,10 @@ const vaultCore = (() => {
         if (request) content = clean(request[1].replace(/^\r?\n|\r?\n$/g, ""));
       }
     } else if (kind === "genericFolder") {
-      const message = row.message && typeof row.message === "object" ? row.message : row;
-      role = roleFor(message.role ?? row.sender ?? row.type);
-      content = textFor(message.content ?? message.text ?? message.message);
+      const author=authorMessage(row);
+      if (!author) return null;
+      role=author.role;
+      content=author.text;
       key = typeof row.id === "string" ? row.id : key;
     }
     if ((role !== "user" && role !== "assistant") || !content) return null;
@@ -447,6 +522,7 @@ const vaultCore = (() => {
     }
     let lines, invalid = 0;
     let gemini = kind === "geminiCLI";
+    const workspace=workspaceHint();
     if ((automatic || gemini || kind === "genericFolder") && extension === ".json") {
       let decoded;
       try {
@@ -455,6 +531,7 @@ const vaultCore = (() => {
         return { messages: [], invalid: 1 };
       }
       gemini ||= automatic && isGeminiSession(decoded);
+      if (Array.isArray(decoded?.messages) || Array.isArray(decoded?.conversation)) workspace.observe(decoded);
       lines = Array.isArray(decoded) ? decoded : decoded?.messages ?? decoded?.conversation ?? [decoded];
       if (!Array.isArray(lines)) return { messages: [], invalid: 1 };
     } else if (extension === ".jsonl") {
@@ -467,39 +544,42 @@ const vaultCore = (() => {
           return null;
         }
       });
-      gemini ||= automatic && lines.some(isGeminiSession);
-      if (gemini) lines = geminiLogMessages(lines);
+      // A non-Gemini record can carry sessionId and projectHash as ordinary
+      // metadata. Do not reinterpret the rest of a mixed transcript for it.
+      const header=lines.find(row=>row && typeof row==="object" && !isMetadata(row));
+      gemini ||= automatic && isGeminiSession(header) && header.message==null && header.payload==null;
+      if (gemini) {
+        for (const row of lines) if (isGeminiSession(row)) workspace.observe(row);
+        lines = geminiLogMessages(lines);
+      }
     } else {
       throw new Error("The chosen format does not support this file extension.");
     }
-    let projectHint;
     const messages = [];
-    const equivalent = new Map();
+    let previous;
     lines.forEach((row, index) => {
-      if (!projectHint) {
-        const cwd = row?.cwd ?? row?.payload?.cwd ?? row?.context?.cwd;
-        if (typeof cwd === "string" && cwd.length <= 4096) {
-          const parts = cwd.split(/[\\/]/).filter(Boolean), leaf=parts.at(-1);
-          if (leaf && leaf.length <= 80 && !/^(?:[.]|(?:users|home|tmp|desktop|documents|downloads|projects|dev)$)/i.test(leaf)
-              && !/[\u0000-\u001f]/.test(leaf) && !(parts.length===2 && /^(users|home)$/i.test(parts[0]))) projectHint=leaf;
-        }
+      const format=gemini ? "geminiCLI" : automatic ? detectKind(row) : kind;
+      if (format==="codex" && ["session_meta","turn_context"].includes(row?.type)) {
+        workspace.observe(row);
+        previous=undefined;
       }
-      const parsed = parseMessage(row, gemini ? "geminiCLI" : automatic ? detectKind(row) : kind, index);
+      const parsed = parseMessage(row, format, index);
       if (!parsed) return;
-      if (parsed.format) {
-        const match = parsed.role + "\0" + parsed.text;
-        const other = parsed.format === "event" ? "response" : "event";
-        const formats = equivalent.get(match) ?? { event: 0, response: 0 };
-        if (formats[other]) {
-          formats[other] -= 1;
-          return;
-        }
-        formats[parsed.format] += 1;
-        equivalent.set(match, formats);
+      workspace.observe(row);
+      // The two Codex representations are adjacent visible copies. Never
+      // collapse the same request on opposite sides of another user turn.
+      if (parsed.format && previous && index-previous.index<=12 &&
+          (previous.message.timestamp==null || parsed.timestamp==null ||
+            Math.abs(parsed.timestamp-previous.message.timestamp)<=5000) &&
+          previous.message.format!==parsed.format && previous.message.role===parsed.role &&
+          previous.message.text===parsed.text) {
+        previous=undefined;
+        return;
       }
+      previous=parsed.format ? {index,message:parsed} : undefined;
       messages.push(parsed);
     });
-    return { messages, invalid, ...(projectHint ? { projectHint } : {}) };
+    return {messages,invalid,...workspace.result()};
   }
 
   async function recordID(kind, relativePath, message) {

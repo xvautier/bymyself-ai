@@ -11,6 +11,7 @@ struct LocalInferenceProgress {
     var completed: Int
     let total: Int
     var phase: Phase = .tagging
+    var timing: QwenPace.Snapshot?
 }
 
 struct SourceSuggestions: Equatable {
@@ -31,6 +32,14 @@ final class DatasetModel: ObservableObject {
         didSet {
             if !publishingBriefCache {
                 briefRevision &+= 1
+                if !ReviewMode.enabled {
+                    activity.evaluations.synchronize(contents?.inferenceEvents ?? [])
+                    if oldValue?.records != contents?.records || oldValue?.recordTags != contents?.recordTags ||
+                        oldValue?.manualTopics != contents?.manualTopics ||
+                        oldValue?.recordTagEngines != contents?.recordTagEngines {
+                        recountPending()
+                    }
+                }
                 // A changed source or project can revoke access to a quoted passage.
                 if contents == nil || oldValue?.records != contents?.records ||
                     oldValue?.projects != contents?.projects ||
@@ -48,7 +57,10 @@ final class DatasetModel: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var canStopImport = false
     @Published private(set) var localInferenceProgress: LocalInferenceProgress?
-    @Published private(set) var localInferenceWorkingHistory: [LocalInferenceEvent]?
+    private(set) var pendingQwen = 0
+    private(set) var correctedCount = 0
+    private(set) var hasPendingTags = false
+    private(set) var hasAppliedTags = false
     @Published private(set) var status: String?
     @Published private(set) var failure: String?
     @Published private(set) var sourceSuggestions: SourceSuggestions?
@@ -103,7 +115,6 @@ final class DatasetModel: ObservableObject {
         presentedStartupSuggestions = false
         canStopImport = false
         localInferenceProgress = nil
-        localInferenceWorkingHistory = nil
         status = nil
         failure = nil
         busy = false
@@ -323,8 +334,7 @@ final class DatasetModel: ObservableObject {
             ProjectEvidence.removeDecisions(forSource: source.id, in: &contents)
             let removedIDs = Set(contents.records.lazy.filter { $0.sourceID == source.id }.map(\.id))
             for id in removedIDs {
-                contents.recordTags?.removeValue(forKey: id)
-                contents.recordTagEngines?.removeValue(forKey: id)
+                contents.discardTopicResults(forID: id)
                 contents.recordProjects?.removeValue(forKey: id)
             }
             contents.inferenceEvents?.removeAll { removedIDs.contains($0.recordID) }
@@ -352,25 +362,59 @@ final class DatasetModel: ObservableObject {
         update(nil) { $0.coverWhenInactive = enabled }
     }
 
-    func saveProject(id: UUID?, name: String, description: String) throws {
-        guard let contents, !busy else { return }
+    /// Save a project and its first explicitly chosen conversation together.
+    /// A failed write does not leave an empty project or dismiss the editor.
+    func saveProject(
+        id: UUID?, name: String, description: String, including record: InteractionRecord?,
+        revision: Int, completion: @escaping @MainActor (UUID?, String?) -> Void
+    ) throws {
+        guard var contents, !busy, continuity.revision == revision else { throw ProjectValidationError.stale }
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let detail = description.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, title.utf16.count <= 55 else { throw ProjectValidationError.name }
-        guard !detail.isEmpty, detail.utf16.count <= 500 else { throw ProjectValidationError.description }
+        guard detail.utf16.count <= 500 else { throw ProjectValidationError.description }
         var projects = contents.projects ?? []
         guard !projects.contains(where: {
             $0.id != id && $0.name.compare(title, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
         }) else { throw ProjectValidationError.duplicateName }
 
-        let project = LocalProject(id: id ?? UUID(), name: title, description: detail)
-        if let index = projects.firstIndex(where: { $0.id == project.id }) {
-            guard projects[index] != project else { return }
+        let project = LocalProject(id: id ?? UUID(), name: title,
+                                   description: detail.isEmpty ? "Conversations about \(title)." : detail)
+        if let id {
+            guard record == nil, let index = projects.firstIndex(where: { $0.id == id }) else {
+                throw ProjectValidationError.stale
+            }
+            if projects[index] == project {
+                continuity.select(id)
+                completion(id, nil)
+                return
+            }
             projects[index] = project
         } else {
             projects.append(project)
         }
-        update("Project saved.") { $0.projects = projects }
+        contents.projects = projects
+        if let record {
+            guard contents.records.contains(record),
+                  ProjectEvidence.setDecision(true, projectID: project.id, record: record, in: &contents)
+            else { throw ProjectValidationError.stale }
+        }
+        let updated = contents
+        run { generation in
+            do {
+                try await self.storage.save(updated, generation: generation)
+                guard self.generation == generation else { return }
+                self.contents = updated
+                self.continuity.select(project.id)
+                self.status = record == nil ? "Project saved in your encrypted vault." :
+                    "Project and conversation saved in your encrypted vault."
+                completion(project.id, nil)
+            } catch {
+                guard self.generation == generation else { return }
+                completion(nil, error.localizedDescription)
+                throw error
+            }
+        }
     }
 
     func removeProject(_ id: UUID) {
@@ -393,7 +437,7 @@ final class DatasetModel: ObservableObject {
         }
         setProjectEvidence(true, projectID: project.id, recordIndex: index, record: record) { error in
             self.failure = error
-            self.status = error == nil ? "Conversation added to \(project.name)." : nil
+            self.status = error == nil ? "Conversation added to \(project.name) in your encrypted vault." : nil
         }
     }
 
@@ -431,6 +475,7 @@ final class DatasetModel: ObservableObject {
             }
             guard self.generation == generation else { return }
             self.contents = updated
+            self.continuity.select(projectID)
             completion(nil)
         }
     }
@@ -471,21 +516,32 @@ final class DatasetModel: ObservableObject {
         }
     }
 
+    func setTopics(_ record: InteractionRecord, _ topics: [String]?) {
+        guard !ReviewMode.enabled, !busy, var updated = contents else { return }
+        guard updated.setManualTopics(topics, for: record) else {
+            failure = "This message or topic choice has changed. Reopen the message to review it."
+            return
+        }
+        let text = topics == nil ? "Correction removed. Model results are unchanged."
+            : "Correction saved. Classification will skip this message."
+        update(text) { $0 = updated }
+    }
+
     func startQwen(_ scope: QwenSession.Scope, file: URL) {
         guard !busy, let contents else { return }
         let request = generation
         let store = storage
-        let job = activity.qwen.start(scope, file: file, data: contents, log: activity) { [weak self] updated, checkpoint in
+        let job = activity.qwen.start(scope, file: file, data: contents, log: activity,
+                                      liveLedger: activity.evaluations) { [weak self] updated, checkpoint in
             // A final completed batch may be saved while locking. Never restore the old UI.
             if checkpoint { try await store.saveInferenceHistory(updated, generation: request) }
             guard let self, request == self.generation else { return }
-            self.localInferenceWorkingHistory = updated.inferenceEvents
             if checkpoint { self.contents = updated }
         } ended: { [weak self] in
             guard let self, request == self.generation else { return }
             self.busy = false
             self.operation = nil
-            self.localInferenceWorkingHistory = nil
+            self.activity.evaluations.synchronize(self.contents?.inferenceEvents ?? [])
             if self.activity.qwen.failed { self.failure = self.activity.qwen.status }
             else { self.status = self.activity.qwen.status }
         }
@@ -497,18 +553,32 @@ final class DatasetModel: ObservableObject {
         }
     }
 
-    func hasPendingLocalInference(in contents: VaultContents) -> Bool {
-        contents.records.contains { contents.recordTags?[$0.id] == nil }
+    // Buttons need these values when a batch stops, not on every token.
+    private func recountPending() {
+        pendingQwen = 0
+        correctedCount = 0
+        hasPendingTags = false
+        hasAppliedTags = false
+        guard let contents else { return }
+        for record in contents.records {
+            if contents.manualTopics?[record.id] != nil { correctedCount += 1 }
+            if contents.needsQwen(record) { pendingQwen += 1 }
+            if let tags = contents.topics(for: record) {
+                if !tags.isEmpty { hasAppliedTags = true }
+            } else {
+                hasPendingTags = true
+            }
+        }
     }
 
     @discardableResult
     func startLocalInference(reclassifyAll: Bool = false) -> Bool {
         guard let contents, !busy else { return false }
         let existing = contents.recordTags ?? [:]
-        let pending = reclassifyAll ? contents.records : contents.records.filter { existing[$0.id] == nil }
-        guard contents.localInferenceEnabled != true || !pending.isEmpty else { return false }
+        let pending = contents.classificationRecords(qwen: false, recheck: reclassifyAll)
+        guard !pending.isEmpty else { return false }
 
-        localInferenceWorkingHistory = contents.inferenceEvents ?? []
+        activity.evaluations.synchronize(contents.inferenceEvents ?? [])
         localInferenceProgress = .init(completed: 0, total: pending.count)
         run(cancellable: .localInference) { generation in
             guard LocalTagger.isAvailable else { throw LocalInferenceError.modelUnavailable }
@@ -536,7 +606,7 @@ final class DatasetModel: ObservableObject {
                     completed = end
                     if clock.now >= nextProgressUpdate || completed == pending.count || progress.phase == .pausing {
                         progress.completed = completed
-                        self.localInferenceWorkingHistory = history
+                        self.activity.evaluations.synchronize(history)
                         self.localInferenceProgress = progress
                         nextProgressUpdate = clock.now + .milliseconds(80)
                     }
@@ -838,10 +908,11 @@ final class DatasetModel: ObservableObject {
                 record = scanned
             }
             if let position = positions[record.id] {
-                if contents.records[position] != record {
-                    if contents.records[position].text != record.text {
-                        contents.recordTags?.removeValue(forKey: record.id)
-                        contents.recordTagEngines?.removeValue(forKey: record.id)
+                let old = contents.records[position]
+                let changed = old.role != record.role || !old.text.utf8.elementsEqual(record.text.utf8)
+                if changed || old != record {
+                    if changed {
+                        contents.discardTopicResults(forID: record.id)
                         contents.recordProjects?.removeValue(forKey: record.id)
                     }
                     contents.records[position] = record
@@ -933,7 +1004,9 @@ final class DatasetModel: ObservableObject {
                     self.busy = false
                     self.canStopImport = false
                     self.localInferenceProgress = nil
-                    self.localInferenceWorkingHistory = nil
+                    if cancellable == .localInference {
+                        self.activity.evaluations.synchronize(self.contents?.inferenceEvents ?? [])
+                    }
                     self.operation = nil
                 }
             }
@@ -960,13 +1033,14 @@ private enum LocalInferenceError: LocalizedError {
 }
 
 private enum ProjectValidationError: LocalizedError {
-    case name, description, duplicateName
+    case name, description, duplicateName, stale
 
     var errorDescription: String? {
         switch self {
         case .name: "Enter a project name up to 55 characters."
-        case .description: "Enter a short description up to 500 characters."
+        case .description: "Keep the optional description to 500 characters or fewer."
         case .duplicateName: "A project already uses that name."
+        case .stale: "The vault changed. Close this editor and review the project or conversation again."
         }
     }
 }
@@ -990,6 +1064,12 @@ private actor VaultSession {
         guard generation >= self.generation else { throw CancellationError() }
         if generation > self.generation { vault.lock() }
         self.generation = generation
+        if ReviewMode.enabled {
+            guard !create else { throw CancellationError() }
+            // Drop the write session and key before handing over the read-only value.
+            defer { vault.lock() }
+            return try vault.unlock(passphrase: passphrase)
+        }
         if create && !vault.exists {
             return try vault.create(passphrase: passphrase)
         }
@@ -1005,6 +1085,7 @@ private actor VaultSession {
     func export(_ draft: ShareDraft, protection: ShareProtection, generation: Int) throws -> ShareDraftExport {
         try Task.checkCancellation()
         guard generation == self.generation else { throw CancellationError() }
+        guard !ReviewMode.enabled else { throw CancellationError() }
         return try draft.export(inVaultDirectory: vault.folder, protection: protection)
     }
 

@@ -131,6 +131,7 @@ enum OfflineProjectCheck {
         try checkNarrative(model, in: folder, project: project, data: example)
         try checkDiscovery()
         try checkActivity()
+        try checkPace()
         try checkContinuity(in: folder)
         if let model { try checkQwen(model) }
     }
@@ -148,7 +149,43 @@ enum OfflineProjectCheck {
         let code = try classifier.classify(common + "\nuser: Refactor this JavaScript code and debug the failing unit test in my Node.js application.")
         guard money.cleaned, code.cleaned, money.tags == first.tags, code.tags == second.tags,
               money.inputTokens == first.inputTokens, code.inputTokens == second.inputTokens else { throw Failure.activity }
+        let reduced = try classifier.classify("Forecast our company budget and reconcile invoices with payroll expenses.",
+                                              reducedCPU: true)
+        let again = try classifier.classify("Refactor this JavaScript code and debug the failing unit test in my Node.js application.")
+        guard reduced == first && again == second else { throw Failure.activity }
         print("PASS Qwen classification — distinct budget and software requests survived the same long review history.")
+        print("PASS native Qwen — reduced CPU and restored automatic scheduling preserve classification results.")
+    }
+
+    private static func checkPace() throws {
+        let start = ContinuousClock.now
+        var pace = QwenPace(at: start, reducedCPU: false, manual: 17)
+        func estimate(_ seconds: Int) -> QwenPace.Snapshot {
+            pace.snapshot(at: start + .seconds(seconds), remaining: 1_000, skipped: 1, rejected: 0)
+        }
+        // A slow shared prefix and an empty record must not establish a rate.
+        pace.finishMessage(at: start + .seconds(1), skipped: true)
+        pace.finishMessage(at: start + .seconds(20), skipped: false)
+        for second in [22, 24] { pace.finishMessage(at: start + .seconds(second), skipped: false) }
+        guard estimate(24).remainingSeconds == nil else { throw Failure.activity }
+        pace.finishMessage(at: start + .seconds(26), skipped: false)
+        pace.pause(at: start + .seconds(26))
+        let held = estimate(126)
+        guard held.remainingSeconds == 2_000, held.activeSeconds == 26,
+              held.manual == 17, held.skipped == 1, !held.reducedCPU else { throw Failure.activity }
+        pace.resume(at: start + .seconds(126))
+        pace.finishMessage(at: start + .seconds(128), skipped: false)
+        guard estimate(128).remainingSeconds == 2_000, estimate(128).activeSeconds == 28 else {
+            throw Failure.activity
+        }
+        pace.switchMode(reducedCPU: true, at: start + .seconds(128))
+        guard estimate(128).remainingSeconds == nil else { throw Failure.activity }
+        for second in [132, 136, 140] { pace.finishMessage(at: start + .seconds(second), skipped: false) }
+        guard estimate(140).reducedCPU, estimate(140).remainingSeconds == 4_000,
+              estimate(140).activeSeconds == 40 else { throw Failure.activity }
+        for second in 141...172 { pace.finishMessage(at: start + .seconds(second), skipped: true) }
+        guard estimate(172).remainingSeconds == nil else { throw Failure.activity }
+        print("PASS Qwen timing — cold start, pause, resume, mode change, protected choices and skipped rows.")
     }
 
     private static func checkContinuity(in folder: URL) throws {
@@ -226,12 +263,82 @@ enum OfflineProjectCheck {
         guard log.labelCounts == ["Design": 1] else { throw Failure.activity }
         log.closeBrief()
         guard log.calls.last?.passes == [pass] else { throw Failure.activity }
+        let duplicate = log.start(project: "Another record", classification:true)
+        log.receive(pass,for:duplicate)
+        log.finish(duplicate,state:"Completed",detail:"Design")
+        guard log.calls.last?.comparison?.contains("identical prompt") == true else { throw Failure.activity }
+        let different = log.start(project:"Same size",classification:true)
+        log.receive(.init(index:1,total:1,prompt:"Different input",inputTokens:2,response:"Design",
+                          outputTokens:1,isComplete:true),for:different)
+        log.finish(different,state:"Completed",detail:"Design")
+        guard log.calls.last?.comparison?.contains("different prompt") == true else { throw Failure.activity }
         let pending = log.start(project: "Example")
         log.clear()
         log.receive(pass, for: pending)
         log.finish(pending, state: "Completed")
         guard log.calls.isEmpty, log.labelCounts.isEmpty, !log.keepUntilLock else { throw Failure.activity }
         print("PASS model activity — completion, cancellation, retention, clearing and late callbacks.")
+        try checkLongSession(log: log, pass: pass)
+    }
+
+    private static func checkLongSession(log: ModelActivityLog, pass: ProjectNarrative.Activity) throws {
+        guard VaultWindowIdentity.title(review: true, version: "1.0", build: "42") == "bymyself.ai · Read-only review",
+              VaultWindowIdentity.title(review: false, version: "1.0", build: "42").contains("Build 42")
+        else { throw Failure.activity }
+        let ledger = log.evaluations
+        var saved: [LocalInferenceEvent] = []
+        for n in 1...3_211 {
+            let id = log.start(project: "Fictional message \(n)", classification: true)
+            log.receive(pass, for: id)
+            log.finish(id, state: "Completed", detail: n.isMultiple(of: 2) ? "Design" : "Data")
+            saved.append(LocalInferenceEvent(recordID: "\(n)", inputTokens: 2, tags: ["Data"], projectNames: []))
+        }
+        ledger.synchronize(saved)
+        guard log.visible.count == 50, log.visible.first?.number == 3_211,
+              log.labelCounts == ["Design": 1_605, "Data": 1_606],
+              ledger.counts.tagged == 3_211, ledger.visible.count == 50, ledger.page.last(3_211) == 64
+        else { throw Failure.activity }
+
+        var page = log.page
+        page.move(to: 64, count: 3_211)
+        log.display(page)
+        ledger.page = page
+        guard let pinned = log.visible.last, pinned.number == 1, log.visible.count == 11,
+              ledger.visible.count == 11, ledger.visible.first == saved.first else { throw Failure.activity }
+        log.select(pinned.id)
+        ledger.selection = saved.first?.id
+        log.preferredDetail = false
+        let extra = log.start(project: "Later", classification: true)
+        log.receive(pass, for: extra)
+        log.finish(extra, state: "Rejected")
+        let newer = [
+            LocalInferenceEvent(recordID: "new", inputTokens: 2, tags: [], projectNames: []),
+            LocalInferenceEvent(recordID: "invalid", inputTokens: 2, tags: [], projectNames: [], invalidOutput: true),
+            LocalInferenceEvent(recordID: "skip", inputTokens: 0, tags: [], projectNames: [], skipped: true),
+        ]
+        ledger.append(contentsOf: newer)
+        ledger.synchronize(saved + newer)
+        log.preferredDetail = true
+        guard log.selection == pinned.id, log.visible.last?.id == pinned.id, log.page.newCount(log.calls.count) == 1,
+              log.labelCounts["Design"] == 1_605, ledger.page.newCount(ledger.counts.total) == 3,
+              ledger.visible.first?.id == ledger.selection, ledger.counts.total == 3_214,
+              ledger.counts.abstained == 1, ledger.counts.rejected == 1, ledger.counts.skipped == 1
+        else { throw Failure.activity }
+        log.display(ActivityPage())
+        guard log.page.following, log.selection == nil, log.visible.first?.id == extra else { throw Failure.activity }
+        ledger.synchronize(saved)
+        guard ledger.page.following, ledger.selection == nil, ledger.counts.tagged == 3_211,
+              ledger.counts.total == 3_211, ledger.counts.abstained == 0 else { throw Failure.activity }
+
+        log.clear()
+        guard log.visible.isEmpty, ledger.counts.total == 3_211 else { throw Failure.activity }
+        log.reset()
+        log.receive(pass, for: extra)
+        guard log.visible.isEmpty, log.preferredDetail == nil, ledger.visible.isEmpty,
+              ledger.counts.total == 0, log.start(project: "Fresh session") != extra,
+              log.visible.first?.number == 1 else { throw Failure.activity }
+        log.reset()
+        print("PASS 3,211 calls — bounded rows, selected history, live counts, follow, reset and build titles.")
     }
 
     private static func checkNarrative(_ model: URL?, in folder: URL, project: LocalProject,

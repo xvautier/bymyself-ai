@@ -222,13 +222,148 @@ const ModelInstaller = (() => {
   return { mount, unlock, lock, resolve, get file() { return file; } };
 })();
 
+// Corrections belong to a single message. They do not change project scope,
+// earlier evaluations or the latest classifier result. [] is an explicit choice.
+const TopicCorrections = (() => {
+  let editor;
+  function get(data, record) {
+    const topics = data?.manualTopics;
+    if (!topics || !record || !Object.hasOwn(topics,record.id)) return null;
+    const values = topics[record.id];
+    return Array.isArray(values) ? values : null;
+  }
+  function apply(data, record, values, labels) {
+    if (!data?.records?.includes(record) || data.records.some(r=>r!==record && r.id===record.id)) {
+      throw new Error("This message changed. Reopen it in Dataset.");
+    }
+    if (values !== null && (!Array.isArray(values) || values.length>3 ||
+        new Set(values).size!==values.length || values.some(tag=>!labels.includes(tag)))) {
+      throw new Error("Choose up to three supported topics.");
+    }
+    const manualTopics = Object.assign(Object.create(null),data.manualTopics);
+    if (values === null) delete manualTopics[record.id];
+    else manualTopics[record.id]=values.slice();
+    const next={...data,manualTopics};
+    if (!Object.keys(manualTopics).length) delete next.manualTopics;
+    return next;
+  }
+  function close() {
+    if (!editor) return;
+    const previous=editor;
+    editor=null;
+    previous.close();
+    previous.replaceChildren();
+    previous.remove();
+  }
+  function open({data,record,model,labels,temporary,commit}) {
+    if (editor || !data || !record) return;
+    const dialog=editor=document.createElement("dialog");
+    dialog.id="topic-review";
+    dialog.setAttribute("aria-labelledby","topic-review-title");
+    const el=(type,text,cls)=>{
+      const node=document.createElement(type);
+      if (text) node.textContent=text;
+      if (cls) node.className=cls;
+      return node;
+    };
+    const button=(label,id,action)=>{
+      const control=el("button",label);
+      control.type="button";
+      control.id=id;
+      control.addEventListener("click",action);
+      return control;
+    };
+    const title=el("h2","Edit topics");
+    title.id="topic-review-title";
+    const previous=get(data,record);
+    const selected=previous ?? model;
+    const summary=Array.isArray(model) ? model.join(" · ") || "Unclassified" : "No result yet";
+    const original=el("p","Last model result · "+summary,"topic-note");
+    const excerpt=el("p",record.text.slice(0,240)+(record.text.length>240?"…":""),"topic-message");
+    const note=el("p",temporary ? "For this session only. Changes clear on lock or exit." :
+      "Save the encrypted vault to keep your correction.","topic-note");
+    const choices=el("fieldset");
+    choices.append(el("legend","Choose up to three topics for this message"));
+    const grid=el("div","","topic-grid");
+    const inputs=[];
+    for (const name of [...labels,"Unclassified"]) {
+      const input=document.createElement("input");
+      input.type="checkbox";
+      input.value=name;
+      input.checked=Array.isArray(selected) && (name==="Unclassified" ? !selected.length : selected.includes(name));
+      const label=el("label");
+      label.append(input,document.createTextNode(name));
+      grid.append(label);
+      inputs.push(input);
+    }
+    choices.append(grid);
+    const none=inputs.at(-1);
+    // Preserve the user's priority order, including corrections made on Mac.
+    const selectedValues=new Set(Array.isArray(selected) ? selected.filter(tag=>labels.includes(tag)) : []);
+    let saving=false;
+    const feedback=el("p","","topic-note");
+    feedback.setAttribute("role","status");
+    const cancel=button("Cancel","topic-cancel",close);
+    const submit=button(temporary ? "Apply for session" : "Apply correction","topic-apply",()=>save([...selectedValues]));
+    submit.className="primary";
+    const revert=button("Use model result","topic-revert",()=>save(null));
+    revert.hidden=previous===null;
+    const actions=el("div","","topic-actions");
+    actions.append(submit,revert,cancel);
+    function refresh() {
+      const count=selectedValues.size;
+      for (const input of inputs) input.disabled=input!==none && !input.checked && count>=3;
+      feedback.textContent=none.checked ? "Unclassified selected." :
+        count===3 ? "Three topics selected. Deselect one to choose another." : count+" of 3 topics selected.";
+      submit.disabled=saving || (!count && !none.checked);
+    }
+    for (const box of inputs) box.addEventListener("change",()=>{
+      if (box===none && box.checked) {
+        for (const item of inputs) if (item!==none) item.checked=false;
+        selectedValues.clear();
+      } else if (box.checked) {
+        none.checked=false;
+        selectedValues.add(box.value);
+      } else selectedValues.delete(box.value);
+      refresh();
+    });
+    async function save(values) {
+      if (saving || editor!==dialog || !dialog.open || (values!==null && submit.disabled)) return;
+      saving=true;
+      choices.disabled=submit.disabled=revert.disabled=cancel.disabled=true;
+      feedback.textContent="Applying…";
+      try {
+        await commit(apply(data,record,values,labels));
+        if (editor===dialog) close();
+      } catch {
+        if (editor!==dialog) return;
+        saving=choices.disabled=revert.disabled=cancel.disabled=false;
+        refresh();
+        feedback.textContent="Couldn’t apply the correction. Your previous topics are unchanged.";
+      }
+    }
+    dialog.addEventListener("cancel",event=>{ event.preventDefault(); if (!saving) close(); });
+    dialog.addEventListener("close",()=>{ if (editor===dialog) close(); },{once:true});
+    dialog.append(title,excerpt,original,choices,feedback,
+      el("p","Both classifiers skip your corrections. “Use model result” restores the previous result and lets you classify this message again. Projects stay unchanged.","topic-note"),
+      note,actions);
+    document.body.append(dialog);
+    refresh();
+    dialog.showModal();
+    (inputs.find(item=>item.checked) || inputs[0]).focus();
+  }
+  return {get,apply,open,close};
+})();
+
 // One instance per document. Model text is never attached to the vault or exported.
 const ModelActivity = (() => {
-  const calls = [];
-  const labelCounts = new Map();
-  let ui, selected = null, choose, page = 0, state = "", keep = false;
+  const calls = [], active = new Set(), labelCounts = new Map();
+  let ui, selected = null, choose, options = {}, pageEnd = 0, state = "", issue = "", keep = false;
+  let filter = "", matches = [], cleared = false, lastClassification = null;
   const pageSize = 40;
   const time = new Intl.DateTimeFormat(undefined, {hour:"numeric", minute:"2-digit", second:"2-digit"});
+  const visible = () => filter ? matches : calls;
+  const following = () => !filter && !selected;
   function el(tag, text, cls) {
     const item = document.createElement(tag);
     if (text !== undefined) item.textContent = text;
@@ -241,6 +376,64 @@ const ModelActivity = (() => {
     b.addEventListener("click", action);
     return b;
   }
+  function updateText(node,value) {
+    if (node.textContent !== value) node.textContent = value;
+  }
+  // Event arrays are immutable vault snapshots or append-only in-flight runs.
+  // No records, prompts, or labels enter the memoized counters.
+  const totals = new WeakMap();
+  function countEvents(events) {
+    let result = totals.get(events);
+    if (!result || events.length < result.length) {
+      result = {length:0, builtin:0, qwen:0, skipped:0, terms:0, input:0, output:0};
+      totals.set(events,result);
+    }
+    while (result.length < events.length) {
+      const event = events[result.length++];
+      const input = Number.isSafeInteger(event?.inputTokens) ? event.inputTokens : 0;
+      if (event?.engine === "qwen") {
+        if (event.skipped) result.skipped++;
+        else result.qwen++;
+        result.input += input;
+        result.output += Number.isSafeInteger(event.outputTokens) ? event.outputTokens : 0;
+      } else {
+        result.builtin++;
+        result.terms += input;
+      }
+    }
+    return result;
+  }
+  function summary(parts) {
+    const result = {length:0, builtin:0, qwen:0, skipped:0, terms:0, input:0, output:0};
+    for (const part of parts) {
+      if (!Array.isArray(part)) continue;
+      const values = countEvents(part);
+      for (const field of Object.keys(result)) result[field] += values[field];
+    }
+    return result;
+  }
+  // Only estimate a long Qwen batch once there is enough observed active
+  // processing time. Model loading, paused time and skipped-only runs cannot
+  // supply a useful estimate. Run objects are never retained by this timer.
+  const clocks = new WeakMap();
+  function estimate(run) {
+    if (!run?.qwen || run.canceled || run.saving || run.completed >= run.total) return "";
+    const now = Date.now();
+    let clock = clocks.get(run);
+    if (!clock) {
+      clock = {time:0, last:null};
+      clocks.set(run,clock);
+    }
+    if (clock.last !== null) clock.time += Math.max(0,now - clock.last);
+    clock.last = run.paused || run.completed === 0 ? null : now;
+    const observed = run.completed - 1;
+    if (run.paused || observed < 8 || clock.time < 5000 || run.skipped > observed / 4) return "";
+    const seconds = clock.time * (run.total - run.completed) / observed / 1000;
+    const approx = seconds >= 3600 ? (Math.round(seconds/360) / 10).toLocaleString() + " h" :
+      seconds >= 60 ? Math.ceil(seconds/60) + " min" : Math.max(1,Math.ceil(seconds)) + " sec";
+    return "About " + approx + " left";
+  }
+
   function build() {
     const dialog = el("dialog");
     dialog.id = "model-activity-dialog";
@@ -248,23 +441,70 @@ const ModelActivity = (() => {
     const bar = el("div", undefined, "ma-bar");
     const status = el("p", undefined, "ma-status");
     const counts = el("p", undefined, "ma-counts");
+    const history = el("div",undefined,"ma-bar ma-history");
+    const totals = el("span");
+    const evaluations = button("View evaluations",()=>{ dialog.close(); options.evaluations?.(); },"ma-evaluations");
+    history.append(totals,evaluations);
+    const runBar = el("div",undefined,"ma-bar ma-run");
+    const runState = el("span");
+    const progress = el("progress");
+    progress.setAttribute("aria-label","Classification progress");
+    const pause = button("Pause",()=>options.pause?.(),"ma-pause");
+    const stop = button("Stop",()=>options.stop?.(),"ma-stop");
+    runBar.append(runState,progress,pause,stop);
     const list = el("div", undefined, "ma-list");
     const detail = el("div", undefined, "ma-detail");
     const selector = el("select");
     selector.setAttribute("aria-label", "Model call");
-    selector.addEventListener("change", () => inspect(calls[Number(selector.value)]));
-    const follow = button("Follow latest", () => inspect(null), "ma-follow");
-    const clearButton = button("Clear log", () => { forgetCalls(); inspect(null); }, "ma-clear");
+    selector.addEventListener("change", () => {
+      inspect(calls[Number(selector.value)]);
+      browse(false);
+    });
+    const search = el("input",undefined,"ma-search");
+    search.type = "search";
+    search.placeholder = "Label, excerpt, source or #";
+    search.setAttribute("aria-label","Find a call by label, excerpt, source or number");
+    search.autocomplete="off";
+    search.spellcheck=false;
+    search.maxLength=140;
+    search.setAttribute("autocorrect","off");
+    search.value=filter;
+    search.addEventListener("input",()=>findCalls(search.value));
+    const follow = button("Follow latest", () => findCalls(""), "ma-follow");
+    const clearButton = button("Clear log", () => {
+      if (clearButton.disabled) return;
+      forgetCalls();
+      cleared = true;
+      render();
+    }, "ma-clear");
+    clearButton.title="Clear Qwen prompts and replies in this session. Evaluation history is unchanged.";
     const setup = button("Set up classification", () => { dialog.close(); choose?.(); }, "ma-setup");
     const install = el("div", undefined, "model-installer");
     install.id = "activity-installer";
-    const unmount = ModelInstaller.mount(install);
+    const setupHint=el("p");
+    const unmount = ModelInstaller.mount(install,()=>{
+      setup.textContent=ModelInstaller.file ? "Open classification" : "Set up classification";
+      setupHint.textContent=ModelInstaller.file ?
+        "Qwen is ready on this device. Open classification and try one message to see its exact prompt and reply." :
+        "To try a message, install the local Qwen2.5 1.5B Instruct Q4_K_M file (about 940 MiB), then open classification.";
+    });
     const close = button("Back", () => dialog.close(), "ma-close");
+    close.autofocus = true;
     const body = el("div", undefined, "ma-body");
     const side = el("div", undefined, "ma-side");
-    const paging = el("div", undefined, "ma-bar");
-    const older = button("Older", () => inspect(calls[(page-1)*pageSize]));
-    const newer = button("Newer", () => inspect(calls[(page+1)*pageSize]));
+    const toggle = button("Find",()=>browse(!side.classList.contains("ma-browsing")),"ma-browse");
+    toggle.setAttribute("aria-expanded","false");
+    toggle.setAttribute("aria-label","Search and page through calls");
+    function browse(show) {
+      side.classList.toggle("ma-browsing",show);
+      toggle.setAttribute("aria-expanded",String(show));
+      toggle.textContent=show ? "Done" : "Find";
+      if (show) search.focus();
+    }
+    const paging = el("div", undefined, "ma-bar ma-paging");
+    const older = button("Older", () => movePage(-1),"ma-older");
+    const newer = button("Newer", () => movePage(1),"ma-newer");
+    const range = el("span",undefined,"ma-range");
     const opt = el("label");
     const check = el("input");
     check.type = "checkbox";
@@ -275,115 +515,246 @@ const ModelActivity = (() => {
     const lock = document.getElementById("lock");
     if (lock && !lock.hidden && !lock.disabled) bar.append(button("Lock vault", () => lock.click(), "ma-lock"));
     bar.append(close);
-    paging.append(older, newer);
-    side.append(list, paging);
+    paging.append(older,range,newer);
+    side.append(toggle,selector,search,list,paging);
     body.append(side, detail);
     const foot = el("div", undefined, "ma-bar");
-    foot.append(el("small","Classification text stays in memory until cleared or locked."), opt);
-    dialog.append(bar, status, counts, selector, body, foot);
+    foot.append(el("small","Classification prompts and replies stay in memory until cleared or locked."), opt);
+    dialog.append(bar, history, runBar, status, counts, body, foot);
     dialog.addEventListener("close", () => {
       if (ui?.dialog !== dialog || dialog.open) return;
       unmount();
+      dialog.replaceChildren();
       dialog.remove();
       ui = null;
-      selected = null;
-      page = 0;
+      // Keep the user's place until lock, explicit clear, or Follow latest.
     });
     document.body.append(dialog);
-    return { dialog, install, unmount, list, detail, selector, status, counts, follow, clearButton, setup, older, newer, paging };
+    return {dialog,install,unmount,list,detail,selector,status,counts,follow,clearButton,setup,setupHint,
+      older,newer,paging,range,search,history,totals,evaluations,runBar,progress,runState,pause,stop};
   }
-  function inspect(call) {
+  function inspect(call,end=following() ? visible().length : pageEnd) {
     selected = call;
-    page = call ? Math.floor(calls.indexOf(call) / pageSize) : 0;
+    pageEnd = end || visible().length;
     if (ui) ui.detail.scrollTop = 0;
     render();
   }
+  function movePage(direction) {
+    const view=visible();
+    const end = following() ? view.length : pageEnd;
+    const target = Math.min(view.length,end + direction*pageSize);
+    if (target <= 0 || target === end) return;
+    inspect(view[target-1],target);
+    ui.list.scrollTop=0;
+  }
+  function excerpt(call) {
+    return (call.kind === "classification" && call.passes.get(1)?.preview) || call.title;
+  }
+  function findCalls(value) {
+    filter=value.trim();
+    const query=filter.startsWith("#") ? filter.replace(/[,\s]/g,"") : filter.toLocaleLowerCase();
+    // Search is an intentional snapshot, keeping results steady during a run.
+    matches=filter ? calls.filter(c=>query.startsWith("#") ? "#"+(c.index+1)===query :
+      [c.title,c.label,excerpt(c)].some(s=>s?.toLocaleLowerCase().includes(query))) : [];
+    ui.rowCount = -1;
+    if (!filter) ui.search.value="";
+    inspect(matches.at(-1) || null,matches.length);
+    ui.list.scrollTop=0;
+  }
+  function updateRows(current) {
+    const view=visible();
+    const end=following() ? view.length : pageEnd, lo=Math.max(0,end-pageSize);
+    if (ui.first !== view[lo] || ui.last !== view[end-1] || ui.rowCount !== end-lo) {
+      ui.first=view[lo];
+      ui.last=view[end-1];
+      ui.rowCount=end-lo;
+      ui.list.replaceChildren();
+      ui.selector.replaceChildren();
+      ui.rows=[];
+      for (let i=end-1;i>=lo;i--) {
+        const call=view[i];
+        const node=button("",()=>inspect(call),"ma-call");
+        const title=el("strong"), preview=el("span",undefined,"ma-excerpt"), stamp=el("small");
+        const option=new Option("",String(call.index));
+        node.title=call.title;
+        node.append(title,preview,stamp);
+        ui.list.append(node);
+        ui.selector.add(option);
+        ui.rows.push({call,node,title,preview,stamp,option});
+      }
+      if (following()) ui.list.scrollTop=0;
+    }
+    for (const row of ui.rows) {
+      const call=row.call;
+      if (row.version!==call.version) {
+        row.version=call.version;
+        const text="#" + (call.index+1) + " · " + (call.label || call.state);
+        updateText(row.title,text);
+        updateText(row.preview,excerpt(call));
+        updateText(row.stamp,time.format(call.when) + (call.label ? " · " + call.state : ""));
+        updateText(row.option,text+" · "+excerpt(call));
+      }
+      if (row.selected !== (call===current)) {
+        row.selected=call===current;
+        row.node.setAttribute("aria-pressed",String(row.selected));
+        row.option.selected=row.selected;
+      }
+    }
+    ui.selector.hidden=!view.length;
+    ui.search.hidden=!calls.length;
+    ui.older.disabled=lo===0;
+    ui.newer.disabled=end===view.length;
+    ui.paging.hidden=view.length<=pageSize && !filter;
+    const pageLabel = filter ? (view.length-end+1).toLocaleString()+"–"+(view.length-lo).toLocaleString()+" of "+view.length.toLocaleString()
+      : "#"+(lo+1)+(lo+1===end ? "" : "–"+end);
+    updateText(ui.range,view.length ? pageLabel : "0 matches");
+    ui.dialog.classList.toggle("ma-empty", !calls.length);
+  }
+
   function render(refreshList = true) {
     if (!ui?.dialog.open) return;
-    const current = selected || calls.at(-1);
-    const active = state || calls.findLast(c => !c.done)?.state;
-    ui.clearButton.disabled = Boolean(active) || !calls.length;
-    ui.follow.disabled = !selected;
-    ui.status.textContent = "Qwen2.5 1.5B Instruct · " + (active || "Idle") + " · " +
-      calls.length.toLocaleString() + (calls.length === 1 ? " call" : " calls");
+    const current = following() ? calls.at(-1) : selected;
+    const run = options.run?.();
+    const latest = active.values().next().value;
+    const busy = Boolean(run || state || latest);
+    ui.clearButton.disabled = busy || !calls.length;
+    ui.follow.disabled = following();
+    ui.follow.hidden = !calls.length;
+    ui.clearButton.hidden = !calls.length;
+    const view = following() ? "" : filter ? " · Search snapshot · " + visible().length.toLocaleString() + (visible().length===1 ? " match" : " matches") :
+      " · Viewing #" + (current.index+1).toLocaleString();
+    const now = run?.canceled ? "Stopping" : run?.paused ? "Paused" : state || latest?.state || (run?.qwen && !run.saving ? "Running" : "Idle");
+    updateText(ui.status,"Qwen2.5 1.5B · " + (run && !run.qwen && !latest ? "Idle" : now) + " · " +
+      calls.length.toLocaleString() + (calls.length === 1 ? " session call" : " session calls") + view + (issue ? " · "+issue : ""));
+    ui.runBar.hidden = !run;
+    if (run) {
+      const eta = estimate(run);
+      updateText(ui.runState, (run.qwen ? "Qwen" : "Built-in") + " · " +
+        (run.saving ? "Saving" : run.canceled ? "Stopping" : run.paused ? "Paused" : "Checked") + " " +
+        run.completed.toLocaleString() + " of " + run.total.toLocaleString() + (eta ? " · " + eta : ""));
+      ui.progress.max = run.total;
+      ui.progress.value = run.completed;
+      ui.stop.disabled = ui.pause.disabled = Boolean(run.saving || run.canceled);
+      updateText(ui.pause,run.paused ? "Resume" : "Pause");
+    }
     if (refreshList) {
+      const history=summary(options.history?.() || []);
+      ui.history.hidden=!history.length;
+      updateText(ui.totals,(options.reader ? "Saved evaluations" : "Evaluations") + " · " +
+        history.builtin.toLocaleString() + " built-in · " + history.qwen.toLocaleString() + " Qwen" +
+        (history.skipped ? " · "+history.skipped.toLocaleString()+" skipped" : ""));
+      ui.evaluations.hidden=!options.evaluations || Boolean(document.querySelector("#brief-dialog[open]"));
       ui.counts.hidden = !labelCounts.size;
-      ui.counts.textContent = !labelCounts.size ? "" : "Labels in this log · " + [...labelCounts]
+      updateText(ui.counts, !labelCounts.size ? "" : "Labels in this log · " + [...labelCounts]
         .sort(([a, n], [b, m]) => m - n || a.localeCompare(b))
-        .map(([label, count]) => label + " " + count.toLocaleString()).join(" · ");
-      ui.selector.replaceChildren();
-      ui.list.replaceChildren();
-      if (!selected) page = Math.max(0, Math.floor((calls.length - 1) / pageSize));
-      const lo = page * pageSize;
-      for (let i = Math.min(calls.length, lo + pageSize) - 1; i >= lo; i--) {
-        const call = calls[i];
-        const pass = call.passes.get(1);
-        const title = "#" + (i+1) + " · " + (call.label || call.state);
-        const excerpt = (call.kind === "classification" && pass?.preview) || call.title;
-        const b = button("", () => inspect(call), "ma-call");
-        b.title = call.title;
-        b.append(el("strong", title), el("span", excerpt, "ma-excerpt"),
-          el("small", time.format(call.when) + (call.label ? " · " + call.state : "")));
-        b.setAttribute("aria-pressed", String(call === current));
-        ui.list.append(b);
-        ui.selector.add(new Option(title + " · " + excerpt, String(i), false, call === current));
-      }
-      if (!selected) ui.list.scrollTop = 0;
-      ui.selector.hidden = !calls.length;
-      ui.older.disabled = page === 0;
-      ui.newer.disabled = lo + pageSize >= calls.length;
-      ui.paging.hidden = calls.length <= pageSize;
-      ui.dialog.classList.toggle("ma-empty", !current);
+        .map(([label, count]) => label + " " + count.toLocaleString()).join(" · "));
+      updateRows(current);
     }
     if (!current) {
-      ui.detail.replaceChildren(el("h3", active || "No Qwen calls yet"),
-        el("p", "The built-in classifier runs separately. Install a local Qwen2.5 1.5B Instruct Q4_K_M file (about 940 MiB) to classify messages and generate narratives offline."));
-      if (!active) ui.detail.append(ui.install);
-      if (choose && !active && !document.querySelector("#brief-dialog[open]")) ui.detail.append(ui.setup);
+      const heading = filter ? "No matching calls" : run && !run.qwen ? "Built-in classification" :
+        run?.paused ? "Classification paused" : state || (cleared ? "Qwen log cleared" : "No Qwen calls yet");
+      if (ui.emptyState === heading && ui.emptyBusy === busy) return;
+      ui.emptyState = heading;
+      ui.emptyBusy = busy;
+      ui.current=null;
+      ui.passes=null;
+      ui.info=ui.label=null;
+      ui.detail.replaceChildren(el("h3",heading));
+      if (filter) {
+        ui.detail.append(el("p","Try another label, source or excerpt. Follow latest to view all calls."));
+        return;
+      }
+      ui.detail.append(el("p","Built-in tagging runs without Qwen. Evaluation history keeps labels and counts. Only Qwen prompts and replies from this session appear here."));
+      if (!busy) {
+        ui.detail.append(ui.setupHint,ui.install);
+        if (choose && !document.querySelector("#brief-dialog[open]")) ui.detail.append(ui.setup);
+      }
       return;
     }
-    const content = [el("h3", current.title), el("p", time.format(current.when) + " · " + current.state +
-      (current.detail ? " · " + current.detail : ""), "ma-info")];
-    if (current.label) content.unshift(el("strong", current.label, "ma-label"));
-    if (current.redacted) content.push(el("p","Narrative text cleared when the brief closed."));
-    for (const pass of [...current.passes.values()].reverse()) {
-      content.push(el("h4", "Pass " + pass.index + " of " + pass.total + " · " + pass.inputTokens +
-        " input · " + pass.outputTokens + " output tokens" +
-        (pass.cleaned ? " · wrapper removed" : "") + (pass.truncated ? " · shortened input" : "")));
-      if (current.redacted) continue;
-      content.push(el("strong",current.kind === "classification" ? "Response · restricted to known topics or Unclassified" : "Raw response"), el("pre",pass.response ||
-        (pass.isComplete || current.done ? "No text returned." : "Waiting for the first token…"), "ma-response"),
-        el("strong","Exact prompt"), el("pre",pass.prompt, "ma-prompt"));
+    ui.emptyState=null;
+    // Keep selectable prompt text, focus and scroll position intact as the
+    // model emits tokens. New passes are prepended without touching old ones.
+    if (ui.current===current && ui.version===current.version) return;
+    if (ui.current!==current || ui.redacted!==current.redacted) {
+      ui.detail.scrollTop=0;
+      ui.current=current;
+      ui.redacted=current.redacted;
+      ui.info=el("p","","ma-info");
+      ui.label=el("strong","","ma-label");
+      ui.passes=new Map();
+      ui.detail.replaceChildren(ui.label,el("h3",current.title),ui.info);
+      if (current.redacted) ui.detail.append(el("p","Narrative text cleared when the brief closed."));
     }
-    ui.detail.replaceChildren(...content);
+    ui.version=current.version;
+    ui.label.hidden=!current.label;
+    updateText(ui.label,current.label || "");
+    updateText(ui.info,time.format(current.when)+" · "+current.state+
+      (current.comparison ? " · "+current.comparison : "")+
+      (current.detail && !current.label ? " · "+current.detail : ""));
+    for (const pass of current.passes.values()) {
+      let row=ui.passes.get(pass.index);
+      if (!row) {
+        row={heading:el("h4"),response:el("pre","","ma-response"),prompt:el("pre","","ma-prompt")};
+        ui.passes.set(pass.index,row);
+        const elements=[row.heading];
+        if (!current.redacted) {
+          elements.push(el("strong",current.kind==="classification" ?
+            "Response · one topic or Unclassified" : "Raw response"),row.response,
+            el("strong","Exact prompt"),row.prompt);
+        }
+        // The model emits passes in ascending order. Place them newest first.
+        (current.redacted ? ui.info.nextElementSibling : ui.info).after(...elements);
+      }
+      updateText(row.heading,"Pass "+pass.index+" of "+pass.total+" · "+pass.inputTokens+
+        " input · "+pass.outputTokens+" output tokens"+
+        (pass.cleaned ? " · wrapper removed" : "")+(pass.truncated ? " · shortened input" : ""));
+      if (current.redacted) continue;
+      updateText(row.response,pass.response || (pass.isComplete || current.done ?
+        "No text returned." : "Waiting for the first token…"));
+      updateText(row.prompt,pass.prompt);
+    }
   }
   function open() {
     ui ??= build();
     if (!ui.dialog.open) ui.dialog.showModal();
-    inspect(null);
+    render();
+    ui.list.querySelector('[aria-pressed="true"]')?.scrollIntoView({block:"nearest"});
   }
   function start(kind, title) {
+    issue="";
     const call = {kind, title: (kind === "classification" ? "Classification · " : "Narrative · ") + title,
-      state: kind === "classification" ? "Preparing input" : "Loading model", when: new Date(), passes: new Map()};
+      state: kind === "classification" ? "Preparing input" : "Loading model", when: new Date(), passes: new Map(),
+      index:calls.length,version:0};
     calls.push(call);
+    active.add(call);
     render();
     return {
       receive(snapshot) {
         if (call.done) return;
         call.passes.set(snapshot.index, snapshot);
+        call.version++;
         const prev = call.state;
         call.state = snapshot.isComplete ? "Checking result" : snapshot.outputTokens ? "Generating" : "Reading prompt";
-        if (!selected || selected === call || prev !== call.state) render(prev !== call.state);
+        render(prev !== call.state);
       },
       finish(status, detail = "") {
         if (call.done) return;
         call.done = true;
+        active.delete(call);
+        call.version++;
         call.state = status;
         call.detail = detail;
         // Count the validated label once per completed classification. Raw model
         // text, narratives and interrupted or rejected responses are not outcomes.
         if (kind === "classification" && status === "Completed" && detail) {
           call.label = detail;
+          const previous=lastClassification;
+          const prompt=call.passes.get(1)?.prompt, prior=previous?.passes.get(1)?.prompt;
+          if (previous?.label===detail && prompt && prior) {
+            call.comparison="Same topic as call "+(previous.index+1).toLocaleString()+" · "+
+              (prior===prompt ? "identical prompt. The original messages may differ." : "different prompt.");
+          }
+          lastClassification=call;
           labelCounts.set(detail, (labelCounts.get(detail) || 0) + 1);
         }
         render();
@@ -393,26 +764,34 @@ const ModelActivity = (() => {
   function closeBrief(onlyFinished = false) {
     for (const call of calls) {
       if (call.kind !== "narrative" || call.redacted || (onlyFinished && !call.done)) continue;
-      if (!call.done) { call.done = true; call.state = "Canceled"; }
+      if (!call.done) { call.done = true; call.state = "Canceled"; active.delete(call); }
       if (!keep) {
         call.redacted = true;
         for (const [i,p] of call.passes) call.passes.set(i, {...p, response:"",prompt:"",preview:""});
       }
+      call.version++;
     }
     render();
   }
   function forgetCalls() {
     for (const call of calls) { call.done = true; call.passes.clear(); }
+    active.clear();
     calls.length = 0;
     labelCounts.clear();
+    lastClassification=null;
+    selected = null;
+    pageEnd = 0;
+    filter = issue = "";
+    matches = [];
+    if (ui) ui.search.value="";
   }
   function clear() {
     forgetCalls();
     keep = false;
+    cleared = false;
     state = "";
     const previous = ui;
-    ui = selected = null;
-    page = 0;
+    ui = null;
     if (previous) {
       previous.unmount();
       previous.dialog.close();
@@ -420,8 +799,9 @@ const ModelActivity = (() => {
       previous.dialog.remove();
     }
   }
-  return { start, open, clear, closeBrief, configure(action) { choose = action; },
-    loading(message) { state = message || "Loading model"; render(); },
-    idle(message) { state = ""; render(); if (message && ui) ui.status.textContent += " · " + message; }
+  return {start,open,clear,closeBrief,summary,estimate,topics:TopicCorrections,refresh:()=>render(),
+    configure(action,host={}) { choose=action; options=host; },
+    loading(message) { issue=""; state=message || "Loading model"; render(); },
+    idle(message) { state=""; issue=message || ""; render(); }
   };
 })();

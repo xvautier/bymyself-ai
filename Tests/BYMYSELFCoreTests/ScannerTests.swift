@@ -312,3 +312,100 @@ private final class ScanFixture {
         return file
     }
 }
+
+@Test func mixedClaudeRowsKeepNestedMessagesButNeverBorrowToolOrProgressRoles() throws {
+    let fixture = try ScanFixture()
+    let rows = """
+    {"type":"progress","cwd":"/private/ignored/tracker","message":{"role":"user","content":"Not a decision"}}
+    {"type":"system","message":{"role":"assistant","content":"Not a report"}}
+    {"type":"summary","message":{"role":"user","content":"Generated summary"}}
+    {"isMeta":true,"message":{"role":"user","content":"Internal details"}}
+    {"type":"user","message":{"role":"tool","content":"Nested tool output"}}
+    {"type":"assistant","message":{"type":"thinking","content":"Internal text"}}
+    {"type":"user","uuid":"u","cwd":"/fixture/Acacia","message":{"content":"First request"}}
+    {"type":"message","message":{"role":"assistant","content":"Forwarded reply"}}
+    {"type":"forwarded","message":{"type":"user","text":"Second request"}}
+    {"role":"assistant","message":{"message":{"content":"Nested reply"}}}
+    {"type":"assistant","message":{"role":"user","content":"Quoted user words"}}
+    {"type":"message","role":"user","step":4,"text":"Last request"}
+    """
+    for kind in [SourceKind.claudeCode, .fullImport, .genericFolder] {
+        try fixture.write(kind.rawValue + "/project/session.jsonl", rows)
+        let source = fixture.source(kind)
+        let first = try LocalScanner.scan(source)
+        #expect(first.records.map(\.text) == ["First request", "Forwarded reply", "Second request", "Nested reply",
+                                             "Quoted user words", "Last request"])
+        #expect(first.records.map(\.role) == ["user", "assistant", "user", "assistant", "assistant", "user"])
+        #expect(first.records.allSatisfy { $0.projectHint == "Acacia" })
+        #expect(try LocalScanner.scan(source).records.map(\.id) == first.records.map(\.id))
+    }
+}
+
+@Test func ambiguousWorkspaceDoesNotRetagTheThreadOrRenumberItsMessages() throws {
+    let fixture = try ScanFixture()
+    let source = fixture.source(.codex)
+    let file = try fixture.write("codex/rollout-workspaces.jsonl", """
+    {"type":"session_meta","payload":{"cwd":"/workspace/Alpha/service"}}
+    {"type":"event_msg","payload":{"type":"user_message","message":"Continue."}}
+    {"type":"response_item","payload":{"type":"message","role":"user","content":"Continue."}}
+    {"type":"event_msg","payload":{"type":"agent_message","message":"Which release?"}}
+    {"type":"response_item","payload":{"type":"message","role":"user","content":"Continue."}}
+    {"type":"turn_context","payload":{"cwd":"/workspace/Alpha/service/"}}
+    """)
+    let initial = try LocalScanner.scan(source)
+    #expect(initial.records.map(\.text) == ["Continue.", "Which release?", "Continue."])
+    #expect(initial.records.allSatisfy { $0.projectHint == "service" })
+    let update = try String(contentsOf: file, encoding: .utf8) + "\n" + """
+    {"type":"turn_context","payload":{"cwd":"/workspace/Beta/service"}}
+    {"type":"event_msg","payload":{"type":"user_message","message":"Check the index."}}
+    """
+    try update.write(to: file, atomically: true, encoding: .utf8)
+    let next = try LocalScanner.scan(source)
+    #expect(next.records.count == 4)
+    #expect(next.records.prefix(3).map(\.id) == initial.records.map(\.id))
+    #expect(next.records.allSatisfy { $0.projectHint == nil })
+}
+
+@Test func fullImportReplaysRenamedGeminiLogsAndKeepsVisibleAlternateFormats() throws {
+    let fixture = try ScanFixture()
+    try fixture.write("fullImport/renamed.jsonl", """
+    {"sessionId":"example","projectHash":"garden"}
+    {"id":"first","type":"user","content":[{"text":"Prompt"}]}
+    {"type":"gemini","content":{"text":"No id response"}}
+    {"id":"draft","type":"gemini","content":"Draft"}
+    {"$patch":{"updates":[{"id":"draft","content":[{"thought":true,"text":"Internal"},{"text":"Revised answer"}]}]}}
+    {"id":"temp","type":"user","content":"Removed question"}
+    {"$rewindTo":"temp"}
+    {"role":"assistant","text":"Final reply"}
+    """)
+    let result = try LocalScanner.scan(fixture.source(.fullImport))
+    #expect(result.records.map(\.text) == ["Prompt", "No id response", "Revised answer", "Final reply"])
+    #expect(result.records.map(\.role) == ["user", "assistant", "assistant", "assistant"])
+}
+
+@Test func codexKeepsDelayedRepeatsAndDeduplicatesAdjacentPairsInEitherOrder() throws {
+    let fixture = try ScanFixture()
+    try fixture.write("codex/rollout-same-words.jsonl", """
+    {"type":"event_msg","timestamp":"2026-05-01T03:00:00Z","payload":{"type":"user_message","message":"Continue."}}
+    {"type":"response_item","timestamp":"2026-05-01T06:00:00Z","payload":{"type":"message","role":"user","content":"Continue."}}
+    {"type":"event_msg","timestamp":"2026-05-01T06:00:01Z","payload":{"type":"user_message","message":"Continue."}}
+    {"type":"event_msg","timestamp":"2026-05-01T06:00:04Z","payload":{"type":"user_message","message":"More details."}}
+    {"type":"response_item","timestamp":"2026-05-01T06:00:04.002Z","payload":{"type":"message","role":"user","content":"More details."}}
+    """)
+    let source = fixture.source(.codex)
+    let scan = try LocalScanner.scan(source)
+    #expect(scan.records.map(\.text) == ["Continue.", "Continue.", "More details."])
+    #expect(try LocalScanner.scan(source).records.map(\.id) == scan.records.map(\.id))
+}
+
+@Test func geminiRepeatedSessionFieldsKeepTheAuthorAndIgnoreTools() throws {
+    let fixture = try ScanFixture()
+    try fixture.write("fullImport/gemini.jsonl", """
+    {"sessionId":"run","projectHash":"demo","type":"user","id":"a","content":"Question"}
+    {"sessionId":"run","projectHash":"demo","type":"gemini","id":"b","content":[{"type":"tool_result","text":"Hidden"},{"text":"Answer"}]}
+    {"type":"message","message":{"role":"user","content":"Follow-up"}}
+    """)
+    let scan = try LocalScanner.scan(fixture.source(.fullImport))
+    #expect(scan.records.map(\.text) == ["Question", "Answer", "Follow-up"])
+    #expect(scan.records.map(\.role) == ["user", "assistant", "user"])
+}

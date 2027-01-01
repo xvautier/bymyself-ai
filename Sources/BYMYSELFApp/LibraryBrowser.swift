@@ -8,11 +8,20 @@ struct LibraryBrowser: View {
     @Binding var search: String
     var canEditProjects = false
     var addToProject: ((InteractionRecord, LocalProject) -> Void)? = nil
+    var newProject: ((InteractionRecord) -> Void)? = nil
+    var openOnHome: ((UUID) -> Void)? = nil
+    var editTopics: ((InteractionRecord, [String]?) -> Void)? = nil
+    var temporaryTopics = false
+    @State private var editingTopics: InteractionRecord?
+    @State private var correctionsOnly = false
     @State private var conversation: InteractionRecord?
     @FocusState private var searchFocused: Bool
 
     var body: some View {
-        let matches = contents.searchRecords(search, sourceID: sourceID)
+        let hasCorrections = contents.manualTopics?.isEmpty == false
+        let records = contents.searchRecords(search, sourceID: sourceID)
+        let matches = correctionsOnly && hasCorrections
+            ? records.filter { contents.manualTopics?[$0.id] != nil } : records
         let current = matches.first { $0.id == selectedRecord } ?? matches.first
         // Keep the highlighted row and detail in sync as a search narrows.
         let selection = Binding<String?>(get: { current?.id }, set: { selectedRecord = $0 })
@@ -24,6 +33,13 @@ struct LibraryBrowser: View {
                     .textFieldStyle(.plain)
                     .focused($searchFocused)
                     .accessibilityIdentifier("library-search")
+                if hasCorrections {
+                    Toggle("My corrections", isOn: $correctionsOnly)
+                        .toggleStyle(.button)
+                        .fixedSize()
+                        .help("Show only messages with topics you set")
+                        .accessibilityIdentifier("filter-topic-corrections")
+                }
                 if !search.isEmpty {
                     Button {
                         search = ""
@@ -75,6 +91,14 @@ struct LibraryBrowser: View {
                 }
             }
         }
+        .onChange(of: hasCorrections) { _, present in
+            if !present { correctionsOnly = false }
+        }
+        .sheet(item: $editingTopics) { record in
+            if let editTopics {
+                TopicEditor(record: record, contents: contents, temporary: temporaryTopics, save: editTopics)
+            }
+        }
         .sheet(item: $conversation) { record in
             ConversationView(contents: contents, record: record, highlightMatch: true)
         }
@@ -92,17 +116,55 @@ struct LibraryBrowser: View {
                 if let date = record.timestamp {
                     Text(date.formatted()).font(.callout).foregroundStyle(WorkbenchTheme.muted)
                 }
-                if let labels = contents.recordTags?[record.id], !labels.isEmpty {
-                    Label(labels.joined(separator: ", "), systemImage: "tag")
+                if let labels = contents.topics(for: record) {
+                    let manual = contents.manualTopics?[record.id] != nil
+                    let title = manual ? "Your topics" : "Model topics"
+                    let list = labels.isEmpty ? "Unclassified" : labels.joined(separator: ", ")
+                    Label(title + " · " + list, systemImage: manual ? "checkmark.seal" : "tag")
                         .font(.callout.weight(.medium))
                         .foregroundStyle(WorkbenchTheme.blue)
                         .textSelection(.enabled)
-                        .accessibilityLabel("Tags: " + labels.joined(separator: ", "))
+                        .accessibilityIdentifier("record-topics")
+                }
+                if editTopics != nil {
+                    Button("Edit topics…", systemImage: "tag") { editingTopics = record }
+                        .buttonStyle(WorkbenchButtonStyle())
+                        .disabled(!canEditProjects)
+                        .help("Correct the topics on this one message or restore the model result")
+                        .accessibilityIdentifier("edit-topics")
                 }
                 Button("Open conversation", systemImage: "text.bubble") { conversation = record }
                     .buttonStyle(WorkbenchButtonStyle())
+                if let newProject {
+                    Button("New project from chat…", systemImage: "folder.badge.plus") { newProject(record) }
+                        .buttonStyle(WorkbenchButtonStyle())
+                        .disabled(!canEditProjects)
+                        .accessibilityIdentifier("new-record-project")
+                        .help("Create a project with this whole conversation")
+                }
                 if let addToProject, let projects = contents.projects, !projects.isEmpty {
                     let saved = ProjectEvidence.effectiveProjectIDs(for: record, in: contents)
+                    if let openOnHome, !saved.isEmpty {
+                        let members = projects.filter { saved.contains($0.id) }
+                        if members.count == 1, let member = members.first {
+                            Button {
+                                openOnHome(member.id)
+                            } label: {
+                                Label("Open \(member.name) on Home", systemImage: "house")
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+                            }
+                            .buttonStyle(.plain).foregroundStyle(WorkbenchTheme.blue)
+                            .disabled(!canEditProjects)
+                        } else {
+                            Menu("Open on Home") {
+                                ForEach(members) { project in
+                                    Button(project.name) { openOnHome(project.id) }
+                                }
+                            }
+                            .disabled(!canEditProjects)
+                        }
+                    }
                     Menu("Add to project…") {
                         ForEach(projects) { project in
                             if saved.contains(project.id) {
@@ -123,6 +185,93 @@ struct LibraryBrowser: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
         }
+    }
+}
+
+private struct TopicEditor: View {
+    let record: InteractionRecord
+    let modelResult: [String]?
+    let corrected: Bool
+    let temporary: Bool
+    let save: (InteractionRecord, [String]?) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var choices: Set<String>
+    @State private var unclassified: Bool
+
+    init(record: InteractionRecord, contents: VaultContents, temporary: Bool,
+         save: @escaping (InteractionRecord, [String]?) -> Void) {
+        self.record = record
+        self.temporary = temporary
+        self.save = save
+        modelResult = contents.recordTags?[record.id]
+        corrected = contents.manualTopics?[record.id] != nil
+        let topics = contents.topics(for: record)
+        let selected = (topics ?? []).filter(LocalTagger.availableTags.contains)
+        _choices = State(initialValue: Set(selected.prefix(3)))
+        _unclassified = State(initialValue: topics?.isEmpty == true)
+    }
+
+    private var result: String {
+        guard let modelResult else { return "No model result yet" }
+        return modelResult.isEmpty ? "Unclassified" : modelResult.joined(separator: ", ")
+    }
+
+    private func submit(_ topics: [String]?) {
+        save(record, topics)
+        dismiss()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Edit topics").font(WorkbenchTheme.mono(19, bold: true))
+            Text(verbatim: record.text).lineLimit(3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10).background(WorkbenchTheme.sky)
+            Text("Model · " + result).font(.callout).foregroundStyle(WorkbenchTheme.muted)
+            Text("Choose up to three topics for this message.").font(.headline)
+            LazyVGrid(columns: [.init(.flexible()), .init(.flexible())], alignment: .leading, spacing: 8) {
+                ForEach(LocalTagger.availableTags, id: \.self) { topic in
+                    Toggle(topic, isOn: Binding(get: { choices.contains(topic) }, set: { state in
+                        if state {
+                            choices.insert(topic)
+                            unclassified = false
+                        } else { choices.remove(topic) }
+                    }))
+                    .disabled(choices.count >= 3 && !choices.contains(topic))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            Toggle("Unclassified", isOn: Binding(get: { unclassified }, set: { state in
+                if state { choices.removeAll() }
+                unclassified = state
+            }))
+            Divider()
+            Text(temporary ? "This correction clears when you exit the sample."
+                 : "Both classifiers skip corrected messages. Your choice stays in this encrypted vault. Model history and projects stay unchanged.")
+                .font(.callout).foregroundStyle(WorkbenchTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                if corrected {
+                    Button(modelResult == nil ? "Remove correction" : "Use model result") { submit(nil) }
+                        .accessibilityIdentifier("revert-topics")
+                }
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save topics") {
+                    submit(unclassified ? [] : LocalTagger.availableTags.filter(choices.contains))
+                }
+                .buttonStyle(WorkbenchButtonStyle(prominent: true))
+                .disabled(choices.isEmpty && !unclassified)
+                .accessibilityIdentifier("save-topics")
+            }
+            .buttonStyle(WorkbenchButtonStyle())
+        }
+        .toggleStyle(.checkbox)
+        .padding(18)
+        .frame(width: 484)
+        .background(WorkbenchTheme.paper)
+        .background { WindowProtection().frame(width: 0, height: 0) }
     }
 }
 

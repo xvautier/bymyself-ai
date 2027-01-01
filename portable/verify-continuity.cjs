@@ -105,6 +105,9 @@ async function verifyHandoff(page, chosen, omitted) {
   assert.ok(await copy.isDisabled());
   await approved.check();
   assert.ok(await copy.isEnabled());
+  await dialog.locator("#ct-request").fill("Set password='synthetic alpha beta' then use api_token=sampleonly981.");
+  assert.doesNotMatch(await preview.inputValue(),/synthetic|alpha beta|sampleonly981/);
+  assert.ok(!await approved.isChecked() && await copy.isDisabled());
   await dialog.locator("#ct-request").fill("Check placement. Contact example@mail.test");
   assert.match(await preview.inputValue(),/Check placement/);
   assert.doesNotMatch(await preview.inputValue(),/example@mail/);
@@ -377,9 +380,7 @@ async function verifyEditedAndRemoved(page, initial, password, filename) {
   await locked(page);
 }
 
-async function lockDuringPendingWrite(page,password) {
-  await page.click(".ct-review-place");
-  await page.fill("#ct-next-step","A draft never approved for the next session");
+async function holdNextEncryption(page) {
   // Intercept only the next synthetic encryption to make this race deterministic.
   await page.evaluate(() => {
     const subtle = crypto.subtle;
@@ -390,7 +391,9 @@ async function lockDuringPendingWrite(page,password) {
       return new Promise(resolve => { window.finishSyntheticSave = () => resolve(result); });
     }});
   });
-  await page.click(".ct-save-place");
+}
+
+async function lockBeforeCompletion(page,password) {
   await page.waitForFunction(()=>typeof window.finishSyntheticSave==="function");
   await page.dispatchEvent("#lock","click");
   await locked(page);
@@ -398,6 +401,14 @@ async function lockDuringPendingWrite(page,password) {
   await page.selectOption("#action","resume");
   await page.fill("#passphrase",password);
   await page.click("#authenticate-button");
+}
+
+async function lockDuringPendingWrite(page,password) {
+  await page.click(".ct-review-place");
+  await page.fill("#ct-next-step","A draft never approved for the next session");
+  await holdNextEncryption(page);
+  await page.click(".ct-save-place");
+  await lockBeforeCompletion(page,password);
   await page.locator(".ct-step").filter({hasText:anchor}).waitFor();
   assert.doesNotMatch(await page.textContent("#home-panel"),/A draft never approved/);
   await page.click("#lock");
@@ -476,7 +487,33 @@ async function roundTrip(page,dir,edition,url,password) {
 async function editedImport(page,dir,edition,url,password) {
   await page.setViewportSize({width:1140,height:850});
   await openInApp(page,url,path.join(dir,edition+"-latest.html"),password);
-  await checkpoint(page,anchor);
+  await ask(page,"Why did we move the Tamarind release?");
+  await page.click(".ct-review-place");
+  const option = page.locator("#ct-bookmark option").filter({hasText:"Wednesday"}).first();
+  await page.selectOption("#ct-bookmark",await option.getAttribute("value"));
+  await page.click(".ct-bookmark-preview .ct-cite");
+  assert.equal(await page.textContent(".ct-source mark"),newEvidence);
+  await page.click(".ct-source .ct-close");
+  await page.evaluate(()=>{
+    const original=crypto.subtle.digest.bind(crypto.subtle);
+    Object.defineProperty(crypto.subtle,"digest",{configurable:true,value(...args){
+      delete crypto.subtle.digest;
+      const stamp=original(...args);
+      return new Promise(resolve=>{ window.releaseBookmark=()=>resolve(stamp); });
+    }});
+  });
+  await page.click(".ct-save-place");
+  await page.waitForFunction(()=>typeof window.releaseBookmark==="function");
+  for (const selector of ["#ct-bookmark","#ct-next-step",".ct-save-place"]) assert.ok(await page.isDisabled(selector));
+  await page.evaluate(()=>{window.releaseBookmark(); delete window.releaseBookmark;});
+  await page.locator(".ct-bookmark .ct-cite").waitFor();
+  const savedJump=path.join(dir,edition+"-saved-jump.html");
+  await saveFile(page,password,savedJump);
+  await page.click("#lock");
+  await openInApp(page,url,savedJump,password);
+  await page.click(".ct-bookmark .ct-cite");
+  assert.equal(await page.textContent(".ct-source mark"),newEvidence);
+  await page.click(".ct-source .ct-close");
   const revised = "We moved the Tamarind release to Thursday because the power failed.";
   async function load(text,action) {
     await page.click("#dataset-tab");
@@ -508,6 +545,8 @@ async function editedImport(page,dir,edition,url,password) {
   await load(revised,null);
   assert.match(await page.textContent("#status"),/Imported 0 interactions.*34 already/);
   await page.click("#home-tab");
+  await page.locator(".ct-hint").filter({hasText:"saved passage changed"}).waitFor();
+  assert.equal(await page.locator(".ct-bookmark").count(),0);
   await page.click(".ct-changes");
   await page.locator(".ct-answer").filter({hasText:/0 added.*1 edited.*0 removed/}).waitFor();
   await checkQuote(page,revised,true);
@@ -527,6 +566,183 @@ async function editedImport(page,dir,edition,url,password) {
   assert.doesNotMatch(await page.locator("body").innerText(),/A private replacement/);
 }
 
+async function projectFromAnswers(page,url,password) {
+  await page.goto(url);
+  await page.setViewportSize({width:390,height:800});
+  await page.fill("#passphrase",password);
+  await page.fill("#confirm",password);
+  await page.click("#authenticate-button");
+  await page.click("#dataset-tab");
+  await page.selectOption("#source-kind","genericFolder");
+  const quote="We chose Tuesday for our blackberry planting.";
+  await page.setInputFiles("#transcripts",[
+    file("morning.json",[user(quote,5),user("Bring gloves for the volunteers.",6)]),
+    file("later.json",[user("We moved the library meeting to Friday.",8)])
+  ]);
+  await page.click("#import");
+  await page.locator("#status").filter({hasText:/Imported 3 interactions/}).waitFor();
+  await page.click("#home-tab");
+  await page.click(".ct-choose-unfiled");
+  assert.equal(await page.locator(".ct-review .ct-choice").count(),2);
+  assert.equal(await page.locator(".ct-review input:checked").count(),0);
+  await page.keyboard.press("Escape");
+  await ask(page,'"blackberry planting"');
+  await checkQuote(page,quote);
+  await page.click(".ct-from-results");
+  const review=page.locator(".ct-review[open]");
+  assert.equal(await review.locator(".ct-choice").count(),1);
+  assert.equal(await review.locator("input:checked").count(),0);
+  assert.match(await review.textContent(),/2 messages/);
+  await review.locator("summary").click();
+  await review.locator("pre").filter({hasText:"gloves for the volunteers"}).waitFor();
+  assert.match(await review.textContent(),/gloves for the volunteers/);
+  assert.doesNotMatch(await review.textContent(),/library meeting/);
+  await review.locator(".ct-choice input").check();
+  assert.ok(await review.locator(".ct-accept").isDisabled());
+  await review.locator("#ct-project-name").fill("Berry planting");
+  await review.locator(".ct-accept").click();
+  await page.locator(".ct-content h2").filter({hasText:"Berry planting"}).waitFor();
+  await ask(page,"What did we decide?");
+  await checkQuote(page,quote);
+  assert.equal(await page.locator(".ct-from-results").count(),0);
+  await page.click("#lock");
+  await locked(page);
+}
+
+// Start from a message in a large, otherwise unrelated vault. The user can
+// create one project, verify its saved copy, then resume without another import.
+async function projectFromDataset(page,dir,edition,url,password) {
+  await page.setViewportSize({width:1200,height:820});
+  await page.goto(url);
+  const state = value => page.locator('#vault-persistence[data-state="'+value+'"]').waitFor();
+  const title = "Alder release";
+  const note = "Schedule the Alder rehearsal.";
+  const chosen = "We decided to make the Alder shipment on Friday.";
+  const earlier = "Alder is the working name for the next shipment.";
+  const select = async () => {
+    await page.click("#dataset-tab");
+    await page.fill("#search","Alder shipment");
+    await page.locator("#results button").press("Enter");
+    await page.locator("#new-record-project").press("Enter");
+    await page.locator("#record-project[open]").waitFor();
+    assert.equal(await page.evaluate(()=>document.activeElement.id),"record-project-name");
+    assert.match(await page.textContent("#record-project-scope"),/2 messages/);
+  };
+  await page.fill("#passphrase",password);
+  await page.fill("#confirm",password);
+  await page.click("#authenticate-button");
+  await state("new");
+  await page.click("#dataset-tab");
+  await page.selectOption("#source-kind","genericFolder");
+  await page.setInputFiles("#transcripts",[
+    file("alder.json",[user(earlier,1),user(chosen,2)]),
+    file("unrelated.json",Array.from({length:3209},(_,i)=>({role:"assistant",text:"Unrelated sample row "+i})))
+  ]);
+  await page.click("#import");
+  await state("dirty");
+  assert.equal(await page.textContent("#summary"),"3,211 interactions");
+  await select();
+  await page.fill("#record-project-name","Draft");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.inputValue("#record-project-name"),"");
+  await page.click("#new-record-project");
+  await page.fill("#record-project-name","   ");
+  await page.press("#record-project-name","Enter");
+  await page.locator("#record-project-error").filter({hasText:/name/}).waitFor();
+  await page.locator("#record-project-name").evaluate(el=>{el.value="X".repeat(56);});
+  await page.press("#record-project-name","Enter");
+  await page.locator("#record-project-error").filter({hasText:/55/}).waitFor();
+  await page.setViewportSize({width:320,height:715});
+  await geometry(page,"narrow new project");
+  await page.fill("#record-project-name",title);
+  await page.press("#record-project-name","Enter");
+  await page.locator(".ct-content h2").filter({hasText:title}).waitFor();
+  assert.match(await page.textContent(".ct-content"),/2 messages.*1 conversation/);
+  assert.doesNotMatch(await page.textContent(".ct-content"),/Unrelated sample/);
+  await ask(page,"What did we decide?");
+  await checkQuote(page,chosen);
+  await page.setViewportSize({width:1060,height:810});
+  await checkpoint(page,note);
+  await page.click("#dataset-tab");
+  assert.equal(await page.textContent("#detail-text"),chosen);
+  await page.click("#new-record-project");
+  await page.fill("#record-project-name","  ALDER RELEASE ");
+  await page.press("#record-project-name","Enter");
+  await page.locator("#record-project-error").filter({hasText:/different project name/}).waitFor();
+  // A late encryption after lock must not create even an empty project.
+  await page.fill("#record-project-name","Canceled pending project");
+  await holdNextEncryption(page);
+  await page.press("#record-project-name","Enter");
+  await lockBeforeCompletion(page,password);
+  await state("dirty");
+  assert.equal(await page.inputValue("#record-project-name"),"");
+  assert.equal(await page.textContent("#record-project-source"),"");
+  await page.click("#projects-tab");
+  assert.equal(await page.locator("#projects-list li").count(),1);
+  await page.fill("#project-name","Other notes");
+  await page.press("#project-name","Enter");
+  await page.locator("#projects-list li").filter({hasText:"Other notes"}).waitFor();
+  await page.click("#dataset-tab");
+  await page.fill("#search","Unrelated sample row 3000");
+  await page.locator("#results button").press("Enter");
+  await page.click("#add-to-project-label");
+  await page.locator("#library-projects button").filter({hasText:"Other notes"}).click();
+  await page.locator("#status").filter({hasText:"Conversation added"}).waitFor();
+  await page.click("#home-tab");
+  await page.locator(".ct-content h2").filter({hasText:"Other notes"}).waitFor();
+  const saved = path.join(dir,edition+"-dataset.html");
+  const html = await saveFile(page,password,saved);
+  for (const privateText of [title,note,chosen,earlier]) assert.ok(!html.includes(privateText));
+  await state("requested");
+  await page.setInputFiles("#verify-vault-file",{name:"wrong.html",mimeType:"text/html",buffer:Buffer.from("unrelated")});
+  await page.locator("#status").filter({hasText:"differs"}).waitFor();
+  await state("requested");
+  await page.click("#lock");
+  await locked(page);
+  assert.equal(await page.textContent("#record-project-source"),"");
+  assert.equal(await page.textContent("#vault-save-state"),"");
+  await page.fill("#passphrase",password);
+  await page.click("#authenticate-button");
+  await state("requested");
+  await page.setInputFiles("#verify-vault-file",saved);
+  await state("verified");
+  await page.click("#lock");
+  await page.goto(url);
+  await page.selectOption("#action","open");
+  await page.setInputFiles("#vault-file",saved);
+  await page.fill("#passphrase",password);
+  await page.click("#authenticate-button");
+  await state("opened");
+  await projectButton(page,title).click();
+  assert.match(await page.textContent(".ct-step"),/Schedule the Alder/);
+  await checkpoint(page,"Try one more date.");
+  await state("dirty");
+  await page.evaluate(()=>{window.showSaveFilePicker=async()=>{throw new DOMException("Canceled","AbortError");};});
+  await page.click("#save");
+  await page.locator("#status").filter({hasText:"Save canceled"}).waitFor();
+  await state("dirty");
+  await page.click("#lock");
+  await page.selectOption("#action","create");
+  assert.ok(await page.locator("#discard-confirmed").evaluate(el=>el.required && !el.checked));
+  await page.selectOption("#action","resume");
+  await page.fill("#passphrase",password);
+  await page.click("#authenticate-button");
+  await state("dirty");
+  await page.evaluate(()=>{
+    window.showSaveFilePicker=async()=>({createWritable:async()=>({
+      write:async blob=>{window.testVault=await blob.text();},
+      close:async()=>{window.testClosed=true;}
+    })});
+  });
+  await page.click("#save");
+  await state("written");
+  assert.ok(await page.evaluate(()=>window.testClosed && window.testVault.includes("vault-payload") &&
+    !window.testVault.includes("Try one more date.")));
+  await page.click("#lock");
+  await locked(page);
+  assert.ok(!await page.locator("#locked-save-note").isVisible());
+}
+
 async function runFile(browser, fileName, dir, edition) {
   const context = await browser.newContext({acceptDownloads:true, offline:true, locale:"en-US", timezoneId:"UTC"});
   const unexpected = [];
@@ -535,7 +751,7 @@ async function runFile(browser, fileName, dir, edition) {
   });
   context.on("page", page => page.on("pageerror",e => unexpected.push(e.message)));
   await context.addInitScript(() => {
-    Object.defineProperty(window,"showSaveFilePicker",{value:undefined});
+    Object.defineProperty(window,"showSaveFilePicker",{configurable:true,writable:true,value:undefined});
     window.fixtureCopies = [];
     Object.defineProperty(navigator,"clipboard",{value:{writeText: async text => { window.fixtureCopies.push(text); }}});
   });
@@ -558,6 +774,10 @@ async function runFile(browser, fileName, dir, edition) {
     await roundTrip(page,dir,edition,url,password);
     await editedImport(page,dir,edition,url,password);
     console.log("PASS",edition,"import cancel, compare, retain, replace, repeat, reopen, keep both and lock");
+    await projectFromAnswers(page,url,password);
+    console.log("PASS",edition,"manual recent picker and cited search to a reviewed project without inference");
+    await projectFromDataset(page,dir,edition,url,password);
+    console.log("PASS",edition,"3,211 messages, keyboard project creation, changed scope, encrypted copy check and recovery");
     assert.deepEqual(unexpected,[]);
   } catch (error) {
     console.error(edition,unexpected,await page.locator(".ct-alert, .ct-error, .ct-content, #status").allTextContents()

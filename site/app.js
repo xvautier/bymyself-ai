@@ -18,7 +18,7 @@ function selectForCopy(element) {
 }
 
 function wireChecksums() {
-  for (const details of all(".package details")) {
+  for (const details of all(".package details, .model-digest")) {
     const copy = document.createElement("button");
     copy.type = "button";
     copy.className = "copy";
@@ -37,6 +37,154 @@ function wireChecksums() {
     details.addEventListener("toggle", () => { if (!details.open) copy.textContent = "Copy checksum"; });
     details.append(copy);
   }
+}
+
+// This is a set of public instructions, shared by the page and its plain-text
+// download. No file picker, account, persistent state or device detection.
+function wireGuide() {
+  const section = one("#get-started");
+  const edition = one("#guide-edition");
+  const tasks = all(".journey-nav a");
+  const panels = all(".journey");
+  const download = one("#save-guide");
+  const version = one("#release").textContent;
+  const editionName = () => edition.selectedOptions[0].textContent;
+  const active = () => panels.find(panel => !panel.hidden);
+  function announce() {
+    one("#guide-status").textContent = editionName() + " · " + active().querySelector("h3").textContent;
+  }
+  function text(element) {
+    const copy = element.cloneNode(true);
+    copy.querySelectorAll("[hidden]").forEach(node => node.remove());
+    return copy.textContent.replace(/\s+/g, " ").trim();
+  }
+  function refresh() {
+    for (const clause of section.querySelectorAll("[data-for]")) {
+      clause.hidden = !clause.dataset.for.split(" ").includes(edition.value);
+    }
+    const lines = ["bymyself.ai · " + version + " · " + editionName(),
+      "Open the app on this computer. These instructions work without a connection.",
+      "Keep your passphrase private. Back up your encrypted vault before updating."];
+    for (const panel of panels) {
+      lines.push("",text(panel.querySelector("h3")));
+      const steps = panel.querySelectorAll(".steps li");
+      steps.forEach((item, i) => {
+        lines.push((i+1) + ". " + text(item.querySelector("h4")), text(item.querySelector("p")));
+      });
+    }
+    lines.push("", "Useful reminders",
+      "Open a project by name on Home before saving a next step. Use All conversations to search across projects.",
+      "A single-message test uses the next pending message, or the first record when none are pending.",
+      "",text(one(".reader-help summary")),text(one(".reader-help p")),
+      "", "Optional model", "Qwen2.5 1.5B Instruct · Q4_K_M GGUF · about 940 MiB",
+      "Use a fully downloaded, trusted local file. The app never downloads weights.",
+      "Tested file · Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
+      "SHA-256 · 183715c435899236895da3869489cc30ac241476b4971a20285b1a462818a5b4",
+      "", "Comparing repeated labels", text(one("#same-response p")),
+      "", "New in local preview 21 (separate from the public beta)",
+      "Use Start project from results for unfiled chats. Review every included conversation.",
+      "When saving a next step, choose Return to a passage to keep an exact source on Home.",
+      "Edit topics lets you correct a model result. Both classifiers skip corrected records.",
+      ...(edition.value==="mac" ? ["Use less CPU slows down long classification runs so you can use your Mac for other work."] : []),
+      "", "Privacy", "Other apps can read your clipboard. Check the privacy rules of the destination before pasting.",
+      "", "The website’s demo uses fictional conversations. It cannot open your vault.");
+    download.download = "bymyself-guide-" + edition.value + ".txt";
+    download.href = "data:text/plain;charset=utf-8," + encodeURIComponent(lines.join("\n") + "\n");
+    download.setAttribute("aria-label","Save the offline " + editionName() + " guide as a text file");
+    announce();
+  }
+  function route() {
+    const task = tasks.find(link => link.hash === location.hash);
+    if (!task && location.hash !== "#get-started" && section.classList.contains("guide-ready")) return;
+    const current = task || tasks[0];
+    for (const link of tasks) {
+      if (link === current) link.setAttribute("aria-current","step");
+      else link.removeAttribute("aria-current");
+    }
+    for (const panel of panels) panel.hidden = "#" + panel.id !== current.hash;
+    announce();
+    if (task) {
+      current.focus({preventScroll:true});
+      section.scrollIntoView({block:"start"});
+    }
+  }
+  // Re-selecting a task does not fire hashchange. Keep the selector on
+  // screen even when another link points to the already active panel.
+  document.addEventListener("click", event => {
+    const link = event.target.closest('a[href^="#"]');
+    if (!link || event.defaultPrevented || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return;
+    if (link.hash === location.hash && tasks.some(task=>task.hash===location.hash)) {
+      event.preventDefault();
+      route();
+    }
+  });
+  edition.addEventListener("change", refresh);
+  window.addEventListener("hashchange",route);
+  window.addEventListener("pageshow",()=>{ refresh(); route(); });
+  one(".edition-choice").hidden = false;
+  one("#guide-privacy").hidden = false;
+  download.hidden = false;
+  route();
+  refresh();
+  section.classList.add("guide-ready");
+}
+
+// Ask about the intended computer explicitly. Download visitors may be on
+// a different machine, and no fingerprint or browser hint is needed.
+function wireEditions() {
+  const choices = one("#platforms");
+  const rows = all("#packages .package");
+  const hasNative = key => rows.some(row => row.dataset.platform === key);
+  const hint = one("#edition-hint");
+  const options = [
+    ["all", "All", "Compare editions below. The source ZIP is for building the app yourself."],
+    ["macos", "Mac", "On macOS 14 or later, start with the desktop app or use the portable edition."],
+    ["linux", "Linux", "On Ubuntu x64, start with the desktop app. Use the portable edition for other systems."],
+    ["windows", "Windows", "The desktop edition uses Windows Sandbox. The portable edition runs in a browser."]
+  ];
+  const guide = one("#edition-guide");
+  const edition = one("#guide-edition");
+  function syncGuide() {
+    // The guide can also be changed independently. Following the platform
+    // link must always show instructions for the named edition.
+    const key = guide.dataset.edition;
+    if (!key || edition.value === key) return;
+    edition.value = key;
+    edition.dispatchEvent(new Event("change"));
+  }
+  guide.addEventListener("click",syncGuide);
+  function choose(key) {
+    const allPlatforms = key === "all";
+    for (const button of choices.children) button.setAttribute("aria-pressed",String(button.value === key));
+    for (const row of rows) row.hidden = !allPlatforms && ![key, "portable"].includes(row.dataset.platform);
+    guide.hidden = allPlatforms;
+    if (!allPlatforms) {
+      const native = hasNative(key) && (key === "macos" || key === "linux");
+      guide.dataset.edition = native ? (key === "macos" ? "mac" : "linux") : "portable";
+      syncGuide();
+      guide.textContent = "Setup steps · " + edition.selectedOptions[0].textContent;
+    }
+    hint.textContent = allPlatforms || hasNative(key) ? options.find(item => item[0] === key)[2] :
+      "Choose Portable. This release has no verified native download for that system.";
+  }
+  for (const [key, title] of options) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = title;
+    button.value = key;
+    button.setAttribute("aria-controls","packages");
+    button.addEventListener("click", () => choose(key));
+    choices.append(button);
+  }
+  window.addEventListener("hashchange", () => {
+    const target = document.getElementById(location.hash.slice(1));
+    if (target?.matches("#packages .package")) {
+      choose("all");
+      target.scrollIntoView({block:"nearest"});
+    }
+  });
+  one("#edition-picker").hidden = false;
+  choose("all");
 }
 
 // Fixed sample questions keep private text out of the website. Neither the
@@ -66,13 +214,31 @@ function wireOrchard() {
         : ["You chose Monday ", 2, ". These chats don’t confirm that the release went out."]
     }
   ];
+  questions.push({
+    title: "What was the previous plan?",
+    answer: () => ["The plan was Friday ", 1, ". The later message moved it to Monday ", 2, "."]
+  }, {
+    title: "Find “offline sync”",
+    answer: included => included
+      ? ["The exact phrase appears in the delay ", 2, ", the test results ", 3, " and the follow-up question ", 4, "."]
+      : ["The exact phrase appears in the explanation for the delay ", 2, ". The suggested QA note is outside this project."]
+  });
   const parts = {
     plan: "The Orchard mobile release is planned for Monday.",
     why: "Offline sync failed on older phones.",
     tests: "Offline sync passed on the new phone. The older phone still needs a second test.",
     owner: "The QA note leaves the retest owner open.",
-    task: "Draft a short test plan. Ask me before assuming the release is ready."
+    next: "My next step is to check both phones before announcing the release."
   };
+  const instructions = {
+    plan: "Propose the next three steps and flag anything I need to confirm first.",
+    decision: "Compare the decisions in the excerpts. Explain what changed and where the evidence is incomplete.",
+    risk: "Identify the main risks and suggest a check for each one.",
+    none: ""
+  };
+  const requests = all("input[name=request]");
+  const delta = one("#changes");
+  const backToSource = one("#source-return");
   const tabs = all(".switch [role=tab]");
   const approval = one("#approval");
   const copyButton = one("#copy-handoff");
@@ -90,6 +256,25 @@ function wireOrchard() {
   let scope = "suggested";
   let question = 0;
   let revision = 0;
+  let origin;
+  let reviewed = null;
+  let changesOnly = false;
+
+  function filterChanges(on) {
+    changesOnly = on;
+    for (const item of all("[data-before-review]")) item.hidden = changesOnly;
+    delta.setAttribute("aria-pressed",String(changesOnly));
+    delta.textContent = changesOnly ? "Show all dates" : "Show changes";
+    one("#change-count").textContent = included() ? "2 updates since May 03" : "1 update since May 03";
+  }
+  delta.addEventListener("click", () => {
+    filterChanges(!changesOnly);
+    showSource(included() ? 3 : 2);
+  });
+  one("#delta").hidden = false;
+  backToSource.addEventListener("click", () => {
+    if (origin && origin.getClientRects().length) reveal(origin);
+  });
   const included = () => scope === "included";
 
   function reveal(element) {
@@ -100,7 +285,9 @@ function wireOrchard() {
     }
   }
 
-  function showSource(id, move = false) {
+  function showSource(id, move = false, from = null) {
+    origin = from;
+    backToSource.hidden = !origin;
     const reviewing = id === 3 && !included();
     all("[data-passage]").forEach(article => { article.hidden = Number(article.dataset.passage) !== id; });
     all("[data-source]").forEach(button => {
@@ -137,28 +324,56 @@ function wireOrchard() {
       }
     }
     one("#conversation").replaceChildren(prompt, answer);
-    for (const next of all("#prompts button")) next.hidden = Number(next.dataset.question) === index;
+    for (const next of all("#prompts button")) {
+      const number = Number(next.dataset.question);
+      next.hidden = number === index || number === history.at(-1);
+    }
     askReview.hidden = included();
     askReview.textContent = scope === "excluded" ? "Revisit excluded QA note" : "Review suggested QA notes";
     if (view === "ask") showSource(latest);
   }
 
+  function reviewSources(chosen) {
+    const notes = one("#source-list");
+    const ids = { plan:2, why:2, tests:3, owner:4, next:0 };
+    const sources = new Set(chosen.map(box => ids[box.value]));
+    notes.replaceChildren();
+    for (const id of sources) {
+      const passage = id ? one('[data-passage="' + id + '"]') : one(".timeline .saved");
+      const title = document.createElement("span");
+      title.className = "byline";
+      title.textContent = id ? passage.querySelector("h4").textContent : "Your saved next step";
+      const quote = document.createElement("p");
+      quote.append(title);
+      quote.append(id ? passage.querySelector("mark").textContent :
+        passage.querySelector("p").textContent.split(" · ").at(-1));
+      notes.append(quote);
+    }
+    one("#handoff-sources").hidden = !chosen.length;
+  }
+
   function updateDraft() {
     revision++;
+    reviewed = null;
     approval.checked = false;
     copyButton.disabled = true;
     feedback.textContent = footnote;
     const chosen = selections.filter(box => box.checked && !box.disabled);
     approval.disabled = chosen.length === 0;
+    const task = instructions[requests.find(input => input.checked)?.value] || "";
     draft.textContent = chosen.length
-      ? chosen.map(box => parts[box.value]).join(" ")
+      ? [chosen.map(box => parts[box.value]).join(" "),task].filter(Boolean).join("\n\n")
       : "Choose at least one detail to create a draft.";
     draft.classList.toggle("empty", !chosen.length);
+    reviewSources(chosen);
+    one("#draft-count").textContent = chosen.length ? chosen.length + (chosen.length===1?" detail":" details") +
+      " · " + draft.textContent.split(/\s+/).length + " words" : "";
   }
 
   function updateScope(next) {
     scope = next;
     history.length = 0;
+    filterChanges(changesOnly);
     for (const el of all("[data-qa-only]")) {
       el.hidden = !included();
       const box = el.querySelector("input");
@@ -197,7 +412,9 @@ function wireOrchard() {
 
   function restart() {
     question = 0;
-    for (const box of selections) box.checked = box.defaultChecked;
+    for (const box of [...selections,...requests]) box.checked = box.defaultChecked;
+    filterChanges(false);
+    one("#handoff-sources").open = false;
     updateScope("suggested");
     selectTab("home", true);
     status.textContent = "The fictional project has been reset.";
@@ -220,7 +437,7 @@ function wireOrchard() {
   }
   one(".workbench").addEventListener("click", event => {
     const source = event.target.closest("button[data-source]");
-    if (source) showSource(Number(source.dataset.source), true);
+    if (source) showSource(Number(source.dataset.source), true, source);
   });
   tabs.forEach((tab, index) => {
     const activate = node => selectTab(node.id.split("-")[0], true);
@@ -253,26 +470,32 @@ function wireOrchard() {
     });
     one("#prompts").append(button);
   });
-  for (const box of selections) box.addEventListener("change", updateDraft);
+  for (const box of [...selections,...requests]) box.addEventListener("change", updateDraft);
   approval.addEventListener("change", () => {
-    copyButton.disabled = approval.disabled || !approval.checked;
+    reviewed = approval.checked && !approval.disabled ? draft.textContent : null;
+    copyButton.disabled = !reviewed;
     feedback.textContent = footnote;
   });
   copyButton.addEventListener("click", async () => {
     if (!approval.checked || approval.disabled || copyButton.disabled || view !== "handoff") return;
+    if (!reviewed || reviewed !== draft.textContent) { updateDraft(); return; }
     const version = revision;
+    const text = reviewed;
+    reviewed = null;
     copyButton.disabled = true;
     approval.checked = false;
     try {
-      await navigator.clipboard.writeText(draft.textContent);
+      await navigator.clipboard.writeText(text);
       if (version === revision) feedback.textContent = "Sample copied. Nothing was sent.";
     } catch {
-      if (version !== revision) return;
+      if (version !== revision || draft.textContent !== text) return;
       selectForCopy(draft);
       feedback.textContent = "Use your device’s Copy command on the sample text.";
     }
   });
 
+  one("#show-draft").addEventListener("click", () => reveal(draft));
+  one("#show-selection").addEventListener("click", () => reveal(selections[0]));
   one("#restart").addEventListener("click", restart);
   for (const el of [one("#restart"), one(".sample-nav"), one("#suggestion")]) el.hidden = false;
   updateScope("suggested");
@@ -282,7 +505,11 @@ function wireOrchard() {
     const hash = location.hash.slice(1);
     const legacy = ["sample", "demo", "highlights", "timeline", "related", "continuity"];
     const downloads = ["download", "software", "updates", "release", "vault"];
-    if (legacy.includes(hash) || ["project-home", "ask-project", "handoff"].includes(hash)) {
+    if (hash === "suggestion") {
+      selectTab("home");
+      if (included()) showSource(3,true,reviewNote);
+      else review();
+    } else if (legacy.includes(hash) || ["project-home", "ask-project", "handoff"].includes(hash)) {
       selectTab(hash === "ask-project" ? "ask" : hash === "handoff" ? "handoff" : "home");
       one("#project-briefs").scrollIntoView();
     } else if (downloads.includes(hash) || (hash.startsWith("download-") && !document.getElementById(hash))) {
@@ -297,5 +524,7 @@ function wireOrchard() {
 
 if (one("#project-briefs")) {
   wireOrchard();
-  wireChecksums();
+  wireGuide();
+  wireEditions();
 }
+wireChecksums();

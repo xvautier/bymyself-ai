@@ -187,6 +187,9 @@ func continuityVaultInterchange() throws {
     #expect(mobile.messageCount == 4 && mobile.conversationCount == 3)
     #expect(mobile.added == 0 && mobile.changed == 0 && mobile.removed == 0)
     #expect(mobile.nextStep == "Check spare phone 7C")
+    let pinned = try #require(mobile.resume?.sources.first)
+    let highlighted = try #require(Continuity.resolve(pinned, projectID: mobile.id, in: data))
+    #expect(String(highlighted.record.text[highlighted.range]) == "The older phone still needs a second test.")
     #expect(mobile.reviewedAt == Date(timeIntervalSince1970: 1_810_000_000.125))
     #expect(Continuity.hasDismissed(in: data) && home.suggestions.isEmpty)
     Continuity.restoreSuggestions(in: &data)
@@ -196,18 +199,28 @@ func continuityVaultInterchange() throws {
     let cite = try #require(answer.claims.flatMap(\.sources).first { $0.recordID.hasPrefix("portable:") })
     let source = try #require(Continuity.resolve(cite, projectID: mobile.id, in: data))
     let record = source.record
+    #expect(data.topics(for: record) == ["Engineering","Data"])
+    #expect(data.recordTags?[record.id] == ["Finance"])
+    #expect(!data.needsQwen(record))
+    let other = try #require(data.records.first { $0.id == "orchard-1" })
+    #expect(data.topics(for:other) == [])
+    let edited = data.setManualTopics(["Planning"], for: other)
+    try #require(edited)
     #expect(record.sourceID == data.sources.first?.id && record.timestamp == nil)
     #expect(data.projectEvidenceOverrides?[mobile.id.uuidString.lowercased()]?[ProjectEvidence.conversationKey(for: record)] == true)
     #expect(cite.start == "📱 Cafe\u{301} QA notes.\r\n".utf16.count)
     #expect(String(record.text[source.range]) == "The older phone still needs a second test.")
 
-    try Continuity.review(projectID: mobile.id, nextStep: "Confirm device 9D", in: &data)
+    let priorPlan = try Continuity.ask("Why did the release move?", projectID: mobile.id, context: [], in: data)
+    let picked = try #require(priorPlan.claims.first { $0.text.contains("Monday") }?.sources.first)
+    try Continuity.review(projectID: mobile.id, nextStep: "Confirm device 9D", passage: picked, in: &data)
     func message(_ id: String, _ text: String) -> InteractionRecord {
         InteractionRecord(id: id, sourceID: record.sourceID, sourceName: record.sourceName, relativePath: record.relativePath,
                           role: record.role, text: text, timestamp: record.timestamp, projectHint: record.projectHint,
                           importAnchor: id == record.id ? record.importAnchor : nil)
     }
     let index = try #require(data.records.firstIndex { $0.id == record.id })
+    data.discardTopicResults(forID: record.id)
     data.records[index] = message(record.id, record.text.replacingOccurrences(of: "second", with: "third"))
     data.records.append(message("added-in-swift", "We decided to retest the tablet in the lab."))
     let prior = try #require(data.records.first { $0.id == "orchard-0" })

@@ -125,9 +125,12 @@ public enum ProjectNarrative {
         }
 
         public func classify(
-            _ text: String, activity: (@Sendable (Activity) -> Void)? = nil
+            _ text: String, reducedCPU: Bool = false, activity: (@Sendable (Activity) -> Void)? = nil
         ) throws -> Classification {
             try Task.checkCancellation()
+            // This classifier owns one native handle. Prior synchronous
+            // matrix jobs have returned before the next message begins.
+            bm_narrative_set_reduced_cpu(runtime.kernel, reducedCPU ? 1 : 0)
             return try autoreleasepool {
                 let plan = runtime.plan
                 guard let prompt = plan.invokeMethod("prompt", withArguments: [text])?.toArray() as? [Int],

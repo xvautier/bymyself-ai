@@ -65,7 +65,30 @@ form .hint, form + .hint { margin-top: .5rem; }
 #status:not(:empty) { padding: .38rem .6rem; border-left: 2px solid var(--edge); background: var(--sky); }
 .overview { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0 0 .55rem; }
 #summary:not(:empty) { margin-top: .28rem; }
-.workspace-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.workspace-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: .42rem .5rem; }
+.vault-persistence { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: .3rem .75rem; align-items: center; justify-content: flex-end; color: var(--muted); font-size:.84rem; }
+.vault-persistence[data-state="dirty"],.vault-persistence[data-state="new"] { color: var(--ink); font-weight:600; }
+.vault-persistence[data-state="dirty"] #vault-save-state::before,.vault-persistence[data-state="new"] #vault-save-state::before { content: "● "; color: var(--accent); }
+#verify-vault { border:0; background:none; text-decoration:underline; text-underline-offset:3px; padding:.2rem 0; font:inherit; }
+#locked-save-note { padding:.6rem .8rem; background:var(--sky); border-left: 3px solid var(--edge); }
+#discard-session { display:flex; gap:.6rem; align-items:baseline; font-size:.89rem; }
+#discard-confirmed { width:auto; flex:none; }
+#record-project { width:min(31rem, calc(100% - 2rem)); }
+#record-project-source { overflow-wrap:anywhere; margin-top:.5rem; font-weight:600; }
+#record-project-scope { padding:.6rem .8rem; background:var(--sky); border-left:3px solid var(--edge); }
+#record-project-error:not(:empty) { margin-top:.6rem; }
+#record-project button { overflow-wrap:anywhere; max-width:100%; }
+#record-project-form .inference-actions { margin-top:1rem; }
+#record-project-form .inference-actions button { margin-top:0; }
+@media (min-width: 44rem) {
+  .workspace-actions { display:grid; grid-template-columns:auto auto; justify-items:end; }
+  .vault-persistence { grid-column:1 / -1; }
+  #save { grid-column:2; }
+}
+@media (max-width: 32rem) {
+  .header-actions #lock { white-space:nowrap; }
+  body > header .product p { font-size:1.1rem; }
+}
 .grid { display: grid; grid-template-columns: minmax(15rem, 1fr) minmax(0, 1.9fr); gap: 1rem; align-items: start; }
 #ai-histories:not([hidden]) + #importer { margin-top: 1.25rem; padding-top: .65rem; border-top: 1px solid var(--outline); }
 #ai-histories fieldset { margin: 0; padding: 0; min-width: 0; border: 0; }
@@ -86,7 +109,9 @@ form .hint, form + .hint { margin-top: .5rem; }
 #results li { min-width: 0; border-top: 1px solid var(--outline); }
 #results button { display: block; width: 100%; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; border: 0; }
 #detail { overflow-wrap: anywhere; }
-#read-conversation { margin: .5rem 0 .25rem; }
+#detail-actions { margin: .5rem 0 .25rem; }
+#detail-actions button { overflow-wrap:anywhere; max-width:100%; }
+#add-scope { margin-top:.4rem; }
 #project-conversation-messages li[aria-current="true"] { border-inline-start: .25rem solid var(--accent); background: var(--sky); }
 #project-conversation-title { overflow-wrap: anywhere; }
 #add-to-project { margin: .6rem 0; }
@@ -358,6 +383,7 @@ footer { text-align: center; padding: .65rem var(--gutter) 1.35rem; }
   .result-meta, .result-snippet { display: block; overflow-wrap: anywhere; }
   .result-snippet { color: var(--ink); font: .94rem/1.48 Tahoma, Verdana, sans-serif; }
   .overview { align-items: flex-start; flex-direction: column; }
+  .workspace-actions,.vault-persistence { justify-content:flex-start; }
   .overview:has(#exit-sample:not([hidden])) { flex-direction: row; align-items: center; gap:.4rem; }
   .overview #exit-sample { flex:none; }
   .overview:has(#exit-sample:not([hidden])) h1 { font-size:1.34rem; }
@@ -372,4 +398,35 @@ footer { text-align: center; padding: .65rem var(--gutter) 1.35rem; }
   overflow-wrap: anywhere;
   max-height: 18rem;
   overflow: auto;
+}
+
+/* The workspace title and the save state already identify Home. Give the
+   active project and first response priority on a small screen. */
+@media(max-width:43rem) {
+  body > header { gap:.5rem; min-height:3rem; }
+  body > header .product { gap:.15rem .5rem; }
+  body > header .product p { flex-basis:100%; font-size:clamp(.9rem,4.35vw,1.14rem); }
+  body > header .product small {font-size:.72rem}
+  #workspace:has(#home-panel:not([hidden])) .overview:has(#vault-actions:not([hidden])){
+    display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:.35rem .5rem;
+  }
+  #workspace:has(#home-panel:not([hidden])) #workspace-title { font-size:1.35rem }
+  #workspace:has(#home-panel:not([hidden])) #summary {font-size:.8rem; margin-top:.1rem}
+  #workspace:has(#home-panel:not([hidden])) #vault-actions:not([hidden]) {display:contents}
+  #workspace:has(#home-panel:not([hidden])) #vault-persistence {grid-column:1/-1;justify-content:flex-start}
+  #workspace:has(#home-panel:not([hidden])) #save {font-size:.8rem; padding:.48rem .55rem}
+  #home-panel .ct-homebar:has(.ct-refresh)>div {display:none}
+  #home-panel .ct-homebar {padding:0;justify-content:flex-end}
+  #home-panel .ct-layout {gap:.6rem}
+  #home-panel button.ct-refresh {font-size:.78rem; padding:.34rem .55rem; min-height:1.8rem}
+  #home-panel .ct-ask + .ct-suggestions {gap:.28rem}
+  #home-panel .ct-prompt-link {font-size:.77rem}
+}
+@media(max-width:24rem){
+  #workspace:has(#home-panel:not([hidden])) .workspace-tabs {display:grid; grid-template-columns:repeat(3,auto); gap:.12rem}
+  #workspace:has(#home-panel:not([hidden])) #model-activity {margin-left:0; grid-column:span 2}
+}
+@media(max-width:20rem) {
+  body > header .product small {font-size:.68rem}
+  #workspace:has(#home-panel:not([hidden])) #save {max-width:9rem}
 }

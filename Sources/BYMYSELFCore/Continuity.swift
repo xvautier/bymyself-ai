@@ -1,5 +1,6 @@
 import Foundation
 import JavaScriptCore
+import CryptoKit
 
 /// Shared with portable and saved readers. Only review decisions and fingerprints
 /// enter the encrypted vault. Questions, answers, excerpts and handoffs do not.
@@ -15,6 +16,13 @@ public enum Continuity {
         var nextStep: String
         var fingerprints: [String: String]
         var removed: Int?
+        var bookmark: Bookmark?
+    }
+
+    struct Bookmark: Codable, Sendable, Equatable {
+        let recordID: String
+        let start, end: Int
+        let stamp: String
     }
 
     public struct Citation: Decodable, Identifiable, Sendable, Equatable {
@@ -45,6 +53,8 @@ public enum Continuity {
         public let name, nextStep: String
         public let messageCount, conversationCount, added, changed, removed: Int
         public let updatedAt, reviewedAt: Date?
+        public fileprivate(set) var resume: Claim?
+        public fileprivate(set) var bookmarkMissing: Bool?
         public fileprivate(set) var claims: [Claim]
     }
 
@@ -69,12 +79,15 @@ public enum Continuity {
     public struct Home: Decodable, Sendable, Equatable {
         public fileprivate(set) var projects: [Project]
         public fileprivate(set) var suggestions: [Suggestion]
+        public fileprivate(set) var unfiled: Suggestion?
+        public let unfiledCount: Int?
     }
 
     public struct Answer: Decodable, Sendable, Equatable {
         public let answer: String
         public fileprivate(set) var claims: [Claim]
         public let context, followUps: [String]
+        public fileprivate(set) var selection: Suggestion?
     }
 
     public enum Failure: LocalizedError {
@@ -163,21 +176,54 @@ public enum Continuity {
         }
     }
 
+    private static func bindChoice(_ idea: Suggestion, groups: [String: [InteractionRecord]]) throws -> Suggestion {
+        var bound = idea
+        for item in idea.conversations {
+            guard let messages = groups[item.key], messages.count == item.messageCount else { throw Failure.invalid }
+            bound.originals[item.key] = messages
+        }
+        return bound
+    }
+
+    /// The encrypted checkpoint stores a position and a change check only.
+    /// Use the same length-prefixed UTF-8 fields as the standalone reader.
+    private static func bookmark(_ cite: Citation, _ record: InteractionRecord, projectID: UUID) -> Bookmark {
+        let time = record.timestamp.map { String(Int64(($0.timeIntervalSince1970 * 1_000 + 0.5).rounded(.down))) } ?? ""
+        let fields = [projectID.uuidString.lowercased(), record.id, record.sourceID.uuidString.lowercased(),
+                      record.relativePath, record.sourceName, record.role, time, String(cite.start), String(cite.end), record.text]
+        var hash = SHA256()
+        for field in fields {
+            hash.update(data: Data("\(field.utf8.count):".utf8))
+            hash.update(data: Data(field.utf8))
+        }
+        let stamp = hash.finalize().map { String(format: "%02x", $0) }.joined()
+        return Bookmark(recordID: record.id, start: cite.start, end: cite.end, stamp: stamp)
+    }
+
     public static func home(in data: VaultContents) throws -> Home {
         var result: Home = try evaluate("homeSteps", data: data)
         let records = Dictionary(data.records.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for i in result.projects.indices {
             let id = result.projects[i].id
             try bind(&result.projects[i].claims, scope: id, records: records)
-        }
-        if !result.suggestions.isEmpty {
-            let groups = Dictionary(grouping: data.records, by: ProjectEvidence.conversationKey(for:))
-            for i in result.suggestions.indices {
-                for item in result.suggestions[i].conversations {
-                    guard let messages = groups[item.key], messages.count == item.messageCount else { throw Failure.invalid }
-                    result.suggestions[i].originals[item.key] = messages
+            if let saved = data.continuity?.checkpoints[id.uuidString.lowercased()]?.bookmark {
+                if let claim = result.projects[i].resume, let cite = claim.sources.first,
+                   let r = records[cite.recordID], saved == bookmark(cite,r,projectID:id) {
+                    var items = [claim]
+                    try bind(&items, scope: id, records: records)
+                    result.projects[i].resume = items.first
+                } else {
+                    result.projects[i].resume = nil
+                    result.projects[i].bookmarkMissing = true
                 }
+            } else {
+                result.projects[i].resume = nil
             }
+        }
+        if !result.suggestions.isEmpty || result.unfiled != nil {
+            let groups = Dictionary(grouping: data.records, by: ProjectEvidence.conversationKey(for:))
+            result.suggestions = try result.suggestions.map { try bindChoice($0, groups: groups) }
+            result.unfiled = try result.unfiled.map { try bindChoice($0, groups: groups) }
         }
         return result
     }
@@ -189,6 +235,12 @@ public enum Continuity {
         var result: Answer = try evaluate("askSteps", data: data, args: [String(question.prefix(1200)), options])
         let records = Dictionary(data.records.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         try bind(&result.claims, scope: projectID, records: records)
+        if let selection = result.selection {
+            let selected = Set(selection.conversations.map(\.key))
+            let groups = Dictionary(grouping: data.records.filter { selected.contains(ProjectEvidence.conversationKey(for: $0)) },
+                                    by: ProjectEvidence.conversationKey(for:))
+            result.selection = try bindChoice(selection, groups: groups)
+        }
         return result
     }
 
@@ -269,15 +321,20 @@ public enum Continuity {
         data.continuity?.dismissed = []
     }
 
-    public static func review(projectID: UUID, nextStep: String, in data: inout VaultContents) throws {
+    public static func review(projectID: UUID, nextStep: String, passage: Citation? = nil, in data: inout VaultContents) throws {
         struct Fingerprints: Decodable { let fingerprints: [String: String] }
         guard data.projects?.contains(where: { $0.id == projectID }) == true else { throw Failure.stale }
         let text = nextStep.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.utf16.count <= 1200 else { throw Failure.note }
+        let link: Bookmark?
+        if let passage {
+            guard let source = resolve(passage, projectID: projectID, in: data) else { throw Failure.stale }
+            link = bookmark(passage,source.record,projectID:projectID)
+        } else { link = nil }
         let mark: Fingerprints = try evaluate("checkpoint", data: data, args: [projectID.uuidString])
         var state = data.continuity ?? State()
         state.checkpoints[projectID.uuidString.lowercased()] = .init(reviewedAt: Date(), nextStep: text,
-                                                                     fingerprints: mark.fingerprints)
+                                                                     fingerprints: mark.fingerprints, bookmark: link)
         data.continuity = state
     }
 
@@ -296,6 +353,9 @@ public enum Continuity {
             }
             let previous = checkpoint.fingerprints.count
             checkpoint.fingerprints = checkpoint.fingerprints.filter { assignments[$0.key]?.contains(id) == true }
+            if let link = checkpoint.bookmark, checkpoint.fingerprints[link.recordID] == nil {
+                checkpoint.bookmark = nil
+            }
             checkpoint.removed = min(100_000_000, max(0, min(100_000_000, checkpoint.removed ?? 0)) + previous - checkpoint.fingerprints.count)
             state.checkpoints[key] = checkpoint
         }

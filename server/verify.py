@@ -170,6 +170,224 @@ async function main() {
     assert.equal(await at(".ct-dialog").count(),0);
     assert.equal(await at("#context-home").textContent(),"");
     assert.equal(await at("#entry-list").textContent(),"");
+    // A tab can remain open while credentials or grants change elsewhere.
+    // The old document must contain no readable entries, drafts, handles or
+    // management data during a pause or the verification round trip.
+    const login = async token => {
+      const result = await ctx.request.post(address + "/api/login",{data:{token}});
+      assert.equal(result.status(),200);
+      await page.reload();
+      await at("#ct-question:enabled").waitFor();
+    };
+    const scrubbed = async (account="") => {
+      assert.ok(await at("#workspace").isHidden());
+      assert.equal(await at("#session-name").textContent(),account);
+      for (const id of ["context-name","context-description","entry-list","context-home",
+                        "people-list","source-list","grant-list","grant-person","secret-message",
+                        "delete-name","confirm-message"]) assert.equal(await at("#"+id).textContent(),"",id);
+      assert.equal(await at("#entry-form input").inputValue(),"");
+      assert.equal(await at("#entry-form textarea").inputValue(),"");
+      assert.equal(await at("#source-form [name=origin]").inputValue(),"");
+      assert.equal(await at("#new-token").inputValue(),"");
+      assert.equal(await at("dialog[open]").count(),0);
+      assert.equal(await at("#export").getAttribute("href"),null);
+      assert.doesNotMatch(await page.title(),/Orchard/);
+      assert.doesNotMatch(await at("body").textContent(),/Orchard|offline sync failed|private fixture|kumquats/);
+    };
+    const pause = async () => {
+      await page.evaluate(()=>{
+        Object.defineProperty(document,"hidden",{configurable:true,value:true});
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await scrubbed();
+      assert.equal(await at("#context-list").textContent(),"");
+    };
+    const resume = () => page.evaluate(()=>{
+      delete document.hidden;
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    const compose = async () => {
+      await at('[data-view="entries"]').click();
+      if (!await at("#entry-compose").evaluate(el=>el.open)) await at("#entry-compose summary").click();
+      await at("#entry-form input").fill("private fixture title");
+      await at("#entry-form textarea").fill("private fixture body");
+    };
+    const heldResponse = async path => {
+      await page.evaluate(target=>{
+        const request=window.fetch;
+        window.fetch=async function(input,options) {
+          const response=await request(input,options);
+          const match = target.endsWith("?before=") ? String(input).startsWith(target) : String(input)===target;
+          if (!match) return response;
+          window.fetch=request;
+          await new Promise(resolve=>{window.releaseResponse=resolve;});
+          return response;
+        };
+      },path);
+    };
+    const release = async () => {
+      await page.evaluate(()=>{window.releaseResponse(); delete window.releaseResponse;});
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    };
+    await login(owner);
+    await compose();
+    await pause();
+    await heldResponse("/api/contexts/"+orchard);
+    await resume();
+    await page.waitForFunction(()=>!!window.releaseResponse);
+    await scrubbed();
+    assert.equal(await at("#context-list").textContent(),"");
+    await release();
+    await at("#entries-panel").waitFor();
+    assert.equal(await at("#entry-form textarea").inputValue(),"private fixture body");
+    assert.equal(await at("#entry-form input").inputValue(),"private fixture title");
+    // The same account in a new session cannot inherit the prior draft.
+    await pause();
+    assert.equal((await ctx.request.post(address+"/api/login",{data:{token:owner}})).status(),200);
+    await resume();
+    await at("#ct-question:enabled").waitFor();
+    assert.equal(await at("#entry-form textarea").inputValue(),"");
+
+    await at('[data-view="sources"]').click();
+    await at("#source-list").filter({hasText:"Orchard QA"}).waitFor();
+    await at("#source-form [name=origin]").fill("private fixture endpoint");
+    await at("#source-form [name=authorized]").check();
+    await pause();
+    await resume();
+    await at("#source-list").filter({hasText:"Orchard QA"}).waitFor();
+    assert.ok(!await at("#source-form [name=authorized]").isChecked());
+    assert.equal(await at("#source-form [name=origin]").inputValue(),"");
+    await at('[data-view="sharing"]').click();
+    await at("#grant-list li").first().waitFor();
+    await at("#manage-people").click();
+    await at("#people-list li").first().waitFor();
+    await at("#person-form input").fill("private fixture member");
+    await at("#person-form button").click();
+    await at("#secret-dialog[open]").waitFor();
+    assert.equal((await at("#new-token").inputValue()).length,43);
+    await pause();
+    await resume();
+    await at("#grant-list li").first().waitFor();
+    assert.equal(await at("#new-token").inputValue(),"");
+    assert.equal(await at("dialog[open]").count(),0);
+    await at("#delete-context").click();
+    await at("#delete-form input").fill("Orchard");
+    await pause();
+    await resume();
+    await at("#grant-list li").first().waitFor();
+    assert.equal(await at("#delete-form input").inputValue(),"");
+    assert.equal(await at("#delete-name").textContent(),"");
+
+    await compose();
+    const second = await ctx.newPage();
+    await second.goto(address+"/#context="+other);
+    await second.click("#logout-button");
+    await second.locator("#login-button").waitFor();
+    await page.bringToFront();
+    await pause();
+    await resume();
+    await at("#welcome-title").filter({hasText:"Context unavailable"}).waitFor();
+    assert.equal((await ctx.request.get(address+"/api/contexts/"+orchard)).status(),404);
+    assert.doesNotMatch(await text("#context-list"),/Orchard/);
+    await scrubbed();
+    await second.close();
+
+    // No delayed body may repopulate the workspace after access loss.
+    await login(owner);
+    await heldResponse("/api/contexts/"+orchard+"/sources");
+    await at('[data-view="sources"]').click();
+    await page.waitForFunction(()=>!!window.releaseResponse);
+    await pause();
+    await release();
+    await scrubbed();
+    await resume();
+    await at("#source-list").filter({hasText:"Orchard QA"}).waitFor();
+    await heldResponse("/api/users");
+    await at("#people-button").click();
+    await page.waitForFunction(()=>!!window.releaseResponse);
+    await pause();
+    await release();
+    await scrubbed();
+    await resume();
+    await at("#source-list").filter({hasText:"Orchard QA"}).waitFor();
+
+    // A token can be created by the server before the browser receives
+    // the response. Never show a delayed credential after suspension.
+    await at("#people-button").click();
+    await at("#people-list li").first().waitFor();
+    await heldResponse("/api/users");
+    await at("#person-form input").fill("Delayed fixture token");
+    await at("#person-form button").click();
+    await page.waitForFunction(()=>!!window.releaseResponse);
+    await pause();
+    await release();
+    await scrubbed();
+    await resume();
+    await at("#source-list").filter({hasText:"Orchard QA"}).waitFor();
+    assert.equal(await at("#new-token").inputValue(),"");
+    assert.equal(await at("dialog[open]").count(),0);
+    await at('[data-view="home"]').click();
+    await at("#ct-question:enabled").waitFor();
+    await heldResponse("/api/contexts/"+orchard+"?before=");
+    await at("#home-more").click();
+    await page.waitForFunction(()=>!!window.releaseResponse);
+    await go(other);
+    await at("#context-name").filter({hasText:"Trail Guide"}).waitFor();
+    await release();
+    assert.doesNotMatch(await at("#workspace").textContent(),/Orchard|kumquats|offline sync failed/);
+    await go(orchard);
+    await at("#ct-question:enabled").waitFor();
+
+    // Simulate an administrator changing grants from another client.
+    const ownerHeaders = {Authorization:"Bearer "+owner};
+    const fresh = await ctx.request.post(address+"/api/users",{headers:ownerHeaders,data:{name:"Temporary writer"}});
+    assert.equal(fresh.status(),201);
+    const person = await fresh.json();
+    const grants = address+"/api/contexts/"+orchard+"/grants";
+    const grant = role => ctx.request.post(grants,{headers:ownerHeaders,data:{user_id:person.user.id,role}});
+    assert.equal((await grant("contributor")).status(),200);
+    await login(person.token);
+    await compose();
+    await pause();
+    assert.equal((await grant("reader")).status(),200);
+    await resume();
+    await at("#context-role").filter({hasText:"Reader"}).waitFor();
+    assert.equal(await at("#entry-form textarea").inputValue(),"");
+    assert.ok(await at("#entry-compose").isHidden());
+    assert.ok(await at('[data-view="sources"]').isHidden());
+    assert.equal((await ctx.request.delete(grants+"/"+person.user.id,{headers:ownerHeaders})).status(),200);
+    await at('[data-view="entries"]').click();
+    await at("#welcome-title").filter({hasText:"Context unavailable"}).waitFor();
+    // This sign-in remains valid. Only the selected context was revoked.
+    await scrubbed("Temporary writer");
+    // Losing access during pagination must also purge the cached sidebar.
+    assert.equal((await grant("reader")).status(),200);
+    await page.reload();
+    await at("#ct-question:enabled").waitFor();
+    assert.equal((await ctx.request.delete(grants+"/"+person.user.id,{headers:ownerHeaders})).status(),200);
+    await at("#home-more").click();
+    await at("#welcome-title").filter({hasText:"Context unavailable"}).waitFor();
+    await scrubbed();
+    // A save attempted after a role change fails closed on HTTP 403.
+    assert.equal((await grant("contributor")).status(),200);
+    await page.reload();
+    await at("#ct-question:enabled").waitFor();
+    await compose();
+    assert.equal((await grant("reader")).status(),200);
+    await at("#entry-form button").click();
+    await at("#welcome-title").filter({hasText:"Context unavailable"}).waitFor();
+    await scrubbed();
+    // The real second-tab logout event must clear an already visible,
+    // authenticated document even without a visibilitychange event.
+    await login(owner);
+    await compose();
+    const logout = await ctx.newPage();
+    await logout.goto(address+"/#context="+other);
+    await logout.click("#logout-button");
+    await logout.locator("#ct-question").waitFor();
+    await at("#welcome-title").filter({hasText:"Context unavailable"}).waitFor();
+    await scrubbed();
+    await logout.close();
     assert.deepEqual(errors,[]);
   } finally {await browser.close();}
 }
@@ -305,7 +523,7 @@ def verify(archive, folder, ui=False, previous=None):
         stop(process)
     return {"version": version, "artifactSHA256": hashlib.sha256(archive.read_bytes()).hexdigest(),
             "system": platform.system(), "architecture": platform.machine(), "python": platform.python_version(),
-            "verified": [*(["0.1.0 upgrade, reader grants and author isolation"] if previous else []), "console assets", "continuity resources", *(["isolated context home UI"] if ui else []),
+            "verified": [*(["0.1.0 upgrade, reader grants and author isolation"] if previous else []), "console assets", "continuity resources", *(["isolated context home UI", "session and role isolation across tab changes"] if ui else []),
                          "blank offline classifier", "private context", "named reader", "source registration",
                          "JSONL ingestion and retry", "export provenance", "read-only permissions",
                          "explicit publication", "withdrawal", "restart persistence"]}

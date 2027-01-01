@@ -32,13 +32,27 @@ async function interchange(mode) {
     data.sources.push({ id: sourceID, name: "QA notes", kind: message.sourceKind, path: "Files selected in BYMYSELF.ai Portable" });
     data.records = data.records.map(r => r.relativePath !== "device-tests.md" ? r : r.id === "orchard-2"
       ? { ...r, sourceID, id: recordID, importAnchor, text, timestamp: message.timestamp } : { ...r, sourceID });
+    data.recordTags={ [recordID]:["Finance"] };
+    data.manualTopics={ [recordID]:["Engineering","Data"], "orchard-1":[] };
     const ideas = ContinuityEngine.home(data).suggestions;
     const qa = ideas.find(s => s.projectID === projectID);
     data = Continuity.accept(data, qa, [qa.conversations[0].key], qa.name).data;
     data = Continuity.dismissed(data, ideas.find(s => s.name === "Compass"));
-    data = Continuity.checkpoint(data, projectID, "Check spare phone 7C", 1810000000125);
+    const prior=ContinuityEngine.ask(data,"What still needs testing?",{projectID});
+    Continuity.bind(data,projectID,prior.claims);
+    const jump=prior.claims.find(c=>c.sources[0].recordID===recordID).sources[0];
+    data=await Continuity.savePlace(data,projectID,"Check spare phone 7C",jump);
+    data.continuity.checkpoints[projectID.toLowerCase()].reviewedAt=1810000000125;
   }
   const { projects: [p], suggestions } = ContinuityEngine.home(data);
+  await Continuity.restorePlaces(data,[p],new AbortController().signal);
+  assert.ok(p.resume);
+  const saved=p.resume.sources[0];
+  const exact=Continuity.resolve(data,projectID,saved);
+  assert.ok(exact);
+  assert.equal(saved.quote,writing ? "The older phone still needs a second test." :
+    "We moved the mobile release to Monday because offline sync failed on older phones.");
+  assert.equal(exact.record.text.slice(saved.start,saved.end),saved.quote);
   const key = projectID.toLowerCase();
   assert.equal(projectID, writing ? key : key.toUpperCase());
   assert.deepEqual(Object.keys(data.continuity.checkpoints), [key]);
@@ -60,6 +74,9 @@ async function interchange(mode) {
     assert.ok(!encrypted.includes(p.nextStep));
     process.stdout.write(encrypted);
   } else {
+    assert.deepEqual(Array.from(data.manualTopics["orchard-1"]),["Planning"]);
+    assert.equal(data.manualTopics[recordID],undefined);
+    assert.equal(data.recordTags?.[recordID],undefined);
     assert.ok(answer.claims.some(c => c.sources[0].recordID === "added-in-swift"));
     assert.ok(!answer.claims.some(c => c.sources[0].recordID === "orchard-0"));
   }

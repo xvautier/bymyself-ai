@@ -6,21 +6,19 @@ struct ClassificationView: View {
     @EnvironmentObject private var installation: ModelInstallation
     let contents: VaultContents
 
-    @Binding var selectedEventID: UUID?
+    @ObservedObject var ledger: EvaluationLedger
     let showQwen: () -> Void
     @State private var showMap = false
 
     private var enabled: Bool { contents.localInferenceEnabled == true }
     private var progress: LocalInferenceProgress? { model.localInferenceProgress }
-    private var events: [LocalInferenceEvent] {
-        model.localInferenceWorkingHistory ?? contents.inferenceEvents ?? []
-    }
-
     var body: some View {
         VStack(spacing: 14) {
             controls
-            ClassifierHistory(contents: contents, events: events, active: progress != nil,
-                              selectedEventID: $selectedEventID, showMap: { showMap = true })
+            ClassifierHistory(contents: contents, events: ledger.visible,
+                              active: progress != nil || model.activity.qwen.progress != nil,
+                              selectedEventID: $ledger.selection, showMap: model.hasAppliedTags ? { showMap = true } : nil,
+                              counts: ledger.counts, retainedPage: $ledger.page)
             if let message = model.failure ?? model.status {
                 Text(message)
                     .font(.callout)
@@ -40,22 +38,22 @@ struct ClassificationView: View {
             HStack(spacing: 10) {
                 Text("Classification").font(WorkbenchTheme.mono(21, bold: true))
                 Spacer(minLength: 0)
-                if progress == nil {
+                if progress == nil && model.activity.qwen.progress == nil {
                     if enabled {
                         Button("Turn off", action: model.disableLocalInference)
                             .help("Turn off local classification")
                     }
-                    if !events.isEmpty || contents.recordTags?.isEmpty == false {
-                        Button("Reclassify All") {
-                            if model.startLocalInference(reclassifyAll: true) { selectedEventID = nil }
+                    if ledger.counts.total > 0 || contents.recordTags?.isEmpty == false {
+                        Button(model.correctedCount > 0 ? "Reclassify uncorrected" : "Reclassify All") {
+                            model.startLocalInference(reclassifyAll: true)
                         }
-                        .help("Recheck every interaction and append the results to classification history")
-                        .disabled(contents.records.isEmpty)
+                        .help("Check every message without a correction and append the results to history")
+                        .disabled(model.correctedCount >= contents.records.count)
                     }
-                    let pending = model.hasPendingLocalInference(in: contents)
+                    let pending = model.hasPendingTags
                     if pending || contents.records.isEmpty {
                         Button(enabled ? "Classify new records" : "Start classification") {
-                            if model.startLocalInference() { selectedEventID = nil }
+                            model.startLocalInference()
                         }
                         .buttonStyle(WorkbenchButtonStyle(prominent: true))
                         .disabled(!pending)
@@ -67,12 +65,16 @@ struct ClassificationView: View {
             if let progress {
                 ClassificationProgressView(progress: progress, pause: model.pauseLocalInference,
                                            resume: model.resumeLocalInference, stop: model.stopLocalInference)
+            } else if model.activity.qwen.progress != nil {
+                ActiveQwenProgress(session: model.activity.qwen, showQwen: showQwen)
             } else {
                 HStack(spacing: 12) {
                     Text(enabled ? "Classification enabled" : "Classification off")
                         .font(WorkbenchTheme.mono(12, bold: true))
                         .accessibilityIdentifier("classification-state")
-                    Text("Built-in tagging uses a statistical classifier.")
+                    Text(model.correctedCount > 0
+                         ? "\(model.correctedCount.formatted()) manually corrected · skipped by both classifiers"
+                         : "Built-in tagging uses a statistical classifier.")
                         .font(.callout)
                     Spacer()
                     if case .available = installation.phase, model.activity.qwen.file == nil {
@@ -106,11 +108,29 @@ struct ClassificationView: View {
             }
             .padding(12)
             .background(WorkbenchTheme.paper)
-            InferenceMapView(model: model, records: contents.records, tags: contents.recordTags ?? [:], projects: [])
+            InferenceMapView(model: model, records: contents.records, tags: contents.effectiveTopicMap, projects: [])
         }
         .frame(minWidth: 720, idealWidth: 900, minHeight: 450, idealHeight: 570)
         .background(WorkbenchTheme.paper)
         .background { WindowProtection().frame(width: 0, height: 0) }
+    }
+}
+
+/// Keep the worker controls available while the user inspects evaluations.
+/// Only this small toolbar observes model progress.
+private struct ActiveQwenProgress: View {
+    @ObservedObject var session: QwenSession
+    let showQwen: () -> Void
+
+    var body: some View {
+        if let progress = session.progress {
+            HStack {
+                QwenPowerControl(session: session)
+                Spacer()
+                Button("Show prompts", action: showQwen).buttonStyle(WorkbenchButtonStyle()).fixedSize()
+            }
+            ClassificationProgressView(progress: progress, pause: session.pause, resume: session.resume, stop: session.stop)
+        }
     }
 }
 
@@ -122,24 +142,39 @@ struct ClassifierHistory: View {
     @Binding var selectedEventID: UUID?
     var showMap: (() -> Void)? = nil
 
-    @State private var recordsByID: [String: InteractionRecord] = [:]
-    @State private var historyPage = 0
-    @State private var historyAnchor: Int?
-    private let historyPageSize = 50
-
-    private var historyCount: Int { min(historyAnchor ?? events.count, events.count) }
-    private var lastHistoryPage: Int { max(0, (historyCount - 1) / historyPageSize) }
+    // The sample supplies its own small list. Vault views receive one page
+    // plus the ledger's incremental counts and session-scoped position.
+    var counts: EvaluationCounts?
+    var retainedPage: Binding<ActivityPage>?
+    // Keep positions only while this panel is mounted. Never hold original
+    // message bodies in a second long-lived lookup table.
+    @State private var positions: [String: Int] = [:]
+    @State private var localPage = ActivityPage()
+    private var page: Binding<ActivityPage> { retainedPage ?? $localPage }
+    private var total: Int { counts?.total ?? events.count }
 
     private var visibleEvents: ReversedCollection<ArraySlice<LocalInferenceEvent>> {
-        let end = historyCount - min(historyPage, lastHistoryPage) * historyPageSize
-        return events[max(0, end - historyPageSize)..<end].reversed()
+        let range = retainedPage == nil ? page.wrappedValue.range(total) : events.indices
+        return events[range].reversed()
     }
 
     private var currentEvent: LocalInferenceEvent? {
-        if let selectedEventID, let event = events.first(where: { $0.id == selectedEventID }) {
+        if let selectedEventID, let event = visibleEvents.first(where: { $0.id == selectedEventID }) {
             return event
         }
         return visibleEvents.first
+    }
+
+    private func index(_ records: [InteractionRecord]) {
+        var next = [String: Int](minimumCapacity: records.count)
+        for i in records.indices where next[records[i].id] == nil { next[records[i].id] = i }
+        positions = next
+    }
+
+    private func record(for event: LocalInferenceEvent) -> InteractionRecord? {
+        guard let i = positions[event.recordID], contents.records.indices.contains(i),
+              contents.records[i].id == event.recordID else { return nil }
+        return contents.records[i]
     }
 
     var body: some View {
@@ -147,22 +182,12 @@ struct ClassifierHistory: View {
             HStack(spacing: 12) {
                 Text("Classification history").font(WorkbenchTheme.mono(16, bold: true))
                     .accessibilityAddTraits(.isHeader)
-                let abstained = events.lazy.filter { $0.tags.isEmpty && $0.invalidOutput != true && $0.skipped != true }.count
-                let rejected = events.lazy.filter { $0.invalidOutput == true }.count
-                let skipped = events.lazy.filter { $0.skipped == true }.count
-                let tagged = events.count - abstained - rejected - skipped
-                let totals = ["\(tagged.formatted()) tagged", "\(abstained.formatted()) unclassified",
-                              rejected > 0 ? "\(rejected) rejected" : nil, skipped > 0 ? "\(skipped) skipped" : nil]
-                    .compactMap { $0 }.joined(separator: " · ")
+                let totals = (counts ?? EvaluationCounts(events)).summary
                 Text(totals)
                     .font(WorkbenchTheme.mono(11)).foregroundStyle(WorkbenchTheme.muted)
-                    .accessibilityLabel("\(events.count) evaluations, \(totals)")
+                    .accessibilityLabel("\(total) evaluations, \(totals)")
                 Spacer(minLength: 0)
-                if selectedEventID != nil || historyAnchor != nil {
-                    Button("Follow Latest") { showHistoryPage(0) }
-                        .buttonStyle(WorkbenchButtonStyle())
-                }
-                if let showMap, contents.recordTags?.values.contains(where: { !$0.isEmpty }) == true {
+                if let showMap {
                     Button("Data Map", action: showMap)
                         .buttonStyle(WorkbenchButtonStyle())
                 }
@@ -180,13 +205,11 @@ struct ClassifierHistory: View {
                 )
             } else {
                 HSplitView {
-                    VStack(spacing: 0) {
-                        eventList
-                        if lastHistoryPage > 0 { historyPaging }
-                    }
-                    .frame(minWidth: 270, idealWidth: 370, maxWidth: 470)
+                    eventList
+                        .frame(minWidth: 270, idealWidth: 370, maxWidth: 470)
                     if let event = currentEvent {
-                        details(for: event).id(event.id)
+                        EvaluationDetails(event: event, record: record(for: event),
+                                          correction: contents.manualTopics?[event.recordID]).equatable().id(event.id)
                             .frame(minWidth: 310, maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
@@ -194,74 +217,46 @@ struct ClassifierHistory: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .workbenchPanel()
-        .onChange(of: contents.records, initial: true) { _, records in
-            recordsByID = Dictionary(records.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        }
-        .onChange(of: active) { _, running in
-            if running { showHistoryPage(0) }
-        }
-        .onChange(of: events.count) { previous, count in
-            if !active, count > previous, selectedEventID == nil { showHistoryPage(0) }
-        }
+        .onAppear { index(contents.records) }
+        .onChange(of: contents.records) { _, records in index(records) }
+        .onDisappear { positions.removeAll() }
     }
 
     private var eventList: some View {
         ScrollViewReader { reader in
-            List(selection: $selectedEventID) {
-                ForEach(visibleEvents) { event in
-                    eventRow(event).tag(event.id).id(event.id)
+            VStack(spacing: 0) {
+                let selection = Binding<UUID?>(
+                    get: { selectedEventID },
+                    set: { id in
+                        guard let id, visibleEvents.contains(where: { $0.id == id }) else { return }
+                        page.wrappedValue.hold(total)
+                        selectedEventID = id
+                    }
+                )
+                List(selection: selection) {
+                    ForEach(visibleEvents) { event in
+                        eventRow(event).tag(event.id)
+                    }
                 }
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .onChange(of: visibleEvents.first?.id) { _, latest in
-                if selectedEventID == nil, let latest { reader.scrollTo(latest, anchor: .top) }
-            }
-            .onChange(of: selectedEventID) { _, selection in
-                if selection != nil {
-                    if historyAnchor == nil { historyAnchor = events.count }
-                } else {
-                    if historyPage == 0 { historyAnchor = nil }
-                    if let latest = visibleEvents.first?.id { reader.scrollTo(latest, anchor: .top) }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .onAppear {
+                    if let selectedEventID { reader.scrollTo(selectedEventID, anchor: .center) }
+                }
+                .onChange(of: visibleEvents.first?.id) { _, newest in
+                    if selectedEventID == nil, let newest { reader.scrollTo(newest, anchor: .top) }
+                }
+                ActivityPager(page: page.wrappedValue, count: total) { next in
+                    page.wrappedValue = next
+                    selectedEventID = nil
+                    if next.following, let id = visibleEvents.first?.id { reader.scrollTo(id, anchor: .top) }
                 }
             }
         }
-    }
-
-    private var historyPaging: some View {
-        VStack(spacing: 0) {
-            Rectangle().fill(WorkbenchTheme.rule).frame(height: 1)
-            HStack {
-                Button("Newer") { showHistoryPage(historyPage - 1) }
-                    .buttonStyle(WorkbenchButtonStyle())
-                    .disabled(historyPage == 0)
-                Spacer()
-                Text("\(min(historyPage, lastHistoryPage) + 1) of \(lastHistoryPage + 1)")
-                    .font(WorkbenchTheme.mono(11))
-                Spacer()
-                Button("Older") { showHistoryPage(historyPage + 1) }
-                    .buttonStyle(WorkbenchButtonStyle())
-                    .disabled(historyPage >= lastHistoryPage)
-            }
-            .padding(8)
-        }
-    }
-
-    private func showHistoryPage(_ page: Int) {
-        let next = min(max(0, page), lastHistoryPage)
-        historyAnchor = next == 0 ? nil : historyAnchor ?? events.count
-        historyPage = next
-        selectedEventID = nil
-    }
-
-    private func outcome(_ event: LocalInferenceEvent) -> String {
-        if event.skipped == true { return "Skipped · no message" }
-        if event.invalidOutput == true { return "Rejected · prior tags unchanged" }
-        return event.tags.isEmpty ? "Unclassified" : event.tags.joined(separator: " · ")
     }
 
     private func eventRow(_ event: LocalInferenceEvent) -> some View {
-        let record = recordsByID[event.recordID]
+        let record = record(for: event)
         return VStack(alignment: .leading, spacing: 5) {
             HStack {
                 Text(record?.sourceName ?? "Removed interaction")
@@ -288,9 +283,22 @@ struct ClassifierHistory: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func details(for event: LocalInferenceEvent) -> some View {
-        let record = recordsByID[event.recordID]
-        return ScrollView {
+}
+
+private func outcome(_ event: LocalInferenceEvent) -> String {
+    if event.skipped == true { return "Skipped · no message" }
+    if event.invalidOutput == true { return "Rejected · prior tags unchanged" }
+    return event.tags.isEmpty ? "Unclassified" : event.tags.joined(separator: " · ")
+}
+
+/// A pinned event should not re-tokenize its input when unrelated rows arrive.
+private struct EvaluationDetails: View, Equatable {
+    let event: LocalInferenceEvent
+    let record: InteractionRecord?
+    let correction: [String]?
+
+    var body: some View {
+        ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 Text(event.isQwen ? "Qwen · local LLM" : "Local topic classifier")
                     .font(WorkbenchTheme.mono(16, bold: true))
@@ -305,6 +313,12 @@ struct ClassifierHistory: View {
                     .background(WorkbenchTheme.sky)
                     .overlay { Rectangle().strokeBorder(WorkbenchTheme.rule) }
                     .accessibilityIdentifier("classifier-output")
+                if let correction {
+                    Text("Your correction · " + (correction.isEmpty ? "Unclassified" : correction.joined(separator: ", ")))
+                        .font(.callout.weight(.medium)).foregroundStyle(WorkbenchTheme.blue)
+                    Text("The original result is shown above. Use Dataset → Edit topics to change your correction.")
+                        .font(.callout).foregroundStyle(WorkbenchTheme.muted)
+                }
                 if let record {
                     if event.isQwen {
                         if event.skipped == true {
@@ -317,6 +331,11 @@ struct ClassifierHistory: View {
                         }
                         Text(verbatim: record.text)
                     } else if let input = LocalTagger.review(event, in: record) {
+                        if event.cleaned == true {
+                            Text(input.text.isEmpty ? "No request remained after removing metadata."
+                                 : "The classifier used the extracted request. The complete record is in Dataset.")
+                                .font(.callout).foregroundStyle(WorkbenchTheme.muted)
+                        }
                         inputDetails(input, record: record, tagged: !event.tags.isEmpty)
                     } else {
                         if event.inputFingerprint == nil {
@@ -388,6 +407,21 @@ struct ClassificationProgressView: View {
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            runControls
+            if let timing = progress.timing, progress.total > 1, progress.completed < progress.total,
+               progress.phase != .saving && progress.phase != .stopping {
+                Text(timing.summary)
+                    .font(.callout).foregroundStyle(WorkbenchTheme.muted)
+                    .monospacedDigit()
+                    .accessibilityIdentifier("qwen-time-left")
+                    .help("Estimate from recent messages. Paused time and model loading are excluded. Long messages and saves can change the estimate.")
+            }
+        }
+        .accessibilityIdentifier("classification-progress")
+    }
+
+    private var runControls: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(heading).font(WorkbenchTheme.mono(12, bold: true))
@@ -410,11 +444,11 @@ struct ClassificationProgressView: View {
             } else {
                 Button("Pause", systemImage: "pause.fill", action: pause)
                     .disabled(progress.phase != .tagging)
+                    .help(progress.timing == nil ? "Pause when the current batch finishes." : "Finish this message, then pause until you resume.")
             }
             Button("Stop", systemImage: "stop.fill", action: stop)
                 .disabled(progress.phase == .saving || progress.phase == .stopping)
         }
         .buttonStyle(WorkbenchButtonStyle())
-        .accessibilityIdentifier("classification-progress")
     }
 }

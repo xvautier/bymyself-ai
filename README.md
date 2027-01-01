@@ -1,6 +1,21 @@
 # bymyself.ai
 
-bymyself.ai helps you resume a project across AI tools. Import selected chats and notes into an encrypted vault on your computer. Home shows recent decisions, questions and your saved next step. Version 0.9.0 beta introduces Home, reviewed handoffs and optional local Qwen classification.
+bymyself.ai helps you resume a project across AI tools. Import selected chats and notes into an encrypted vault on your computer. Home shows recent decisions, questions and your saved next step. This local preview builds on 0.9.0 beta. The public downloads predate the updates described below.
+
+## Start with conversations you already have
+
+- **From Home**, choose **All conversations → Choose conversations…** to combine recent unfiled chats. The chooser shows up to 30 recent conversations at a time. Nothing is preselected.
+- **From a search**, ask about an exact phrase and open the numbered sources to verify it. Choose **Start project from results…** to review the unfiled conversations that provided those sources. Adding a conversation includes all its messages.
+- **From Dataset**, choose a message and select **New project from chat…** to name and save a project in one step. A description is optional. In portable and desktop editions, save your encrypted vault. When a browser can only request a download, use **Check saved copy…** to compare the local file.
+- In a project, narrow a question to the tool that recorded it, such as “What changed in Codex?” A later review that quotes an earlier decision does not automatically reinstate that decision. If an imported message is ambiguous, consult the full original in Dataset.
+
+Use **Save your place** to mark today’s evidence and leave a next step. You can keep an exact passage with it. On return, use **Open highlighted source**. The encrypted checkpoint stores an identifier, offsets and a content change check. The link disappears if the source changes or leaves the project.
+
+Select **Edit topics…** on a message to correct the classifier. Assign up to three topics or explicitly mark it Unclassified. These choices take precedence in search and the Data Map. They stay separate from model outputs, are retained in your encrypted vault and are skipped during later classification. **My corrections** shows your edits. Choose **Use model result** to undo an edit. The standalone HTML reader keeps edits only for the session.
+
+Long batches now show an estimate based on recent performance. On Mac **Use less CPU** limits the number of concurrent classification workers to two. The estimate excludes paused time and adjusts when you change modes. The full call log stays available while the app displays a smaller page of calls. When consecutive completed classifications have the same label, the inspector tells you whether the exact prompts also match. It compares the actual model input after fitting and cleanup. The original records may differ. **Hold page** and **Follow latest** let you inspect earlier results without disrupting a run.
+
+The separate read-only Mac review uses the normal vault unlock path. It closes its vault session before returning the in-memory snapshot. It never imports, writes a checkpoint, changes a label, copies a handoff, or invokes a model. When launched with the local test runner, the user can explicitly return a report of counts and timings. The ordinary app has no automatic reporting.
 
 ## Try it with fictional conversations
 

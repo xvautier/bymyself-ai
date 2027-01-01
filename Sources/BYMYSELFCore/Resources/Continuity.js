@@ -38,6 +38,46 @@ const Continuity = (() => {
     continuity.checkpoints[canonicalID(id)] = { ...ContinuityEngine.checkpoint(data,id), reviewedAt, nextStep };
     return {...data,continuity};
   }
+  // A saved place stores offsets and a change check, never another plaintext
+  // excerpt. Use the same length-prefixed UTF-8 representation as the Mac.
+  async function sourceStamp(id,r,start,end) {
+    const encode=new TextEncoder();
+    const parts=[canonicalID(id),r.id,canonicalID(r.sourceID),r.relativePath,r.sourceName,r.role,
+      Number.isFinite(r.timestamp) ? String(Math.round(r.timestamp)) : "",String(start),String(end),r.text];
+    const bytes=encode.encode(parts.map(s=>encode.encode(s).length+":"+s).join(""));
+    const stamp=await crypto.subtle.digest("SHA-256",bytes);
+    return [...new Uint8Array(stamp)].map(n=>n.toString(16).padStart(2,"0")).join("");
+  }
+  async function savePlace(data,id,note,cite) {
+    const next=checkpoint(data,id,note);
+    if (!cite) return next;
+    const current=resolve(data,id,cite);
+    if (!current) throw new Error("The passage has changed. Review it again before saving.");
+    const {recordID,start,end}=cite;
+    const stamp=await sourceStamp(id,current.record,start,end);
+    if (!resolve(data,id,cite)) throw new Error("The passage has changed. Please try again.");
+    next.continuity.checkpoints[canonicalID(id)].bookmark={recordID,start,end,stamp};
+    return next;
+  }
+  async function restorePlaces(data,projects,signal) {
+    if (!data.continuity?.checkpoints) return;
+    const records=new Map(data.records.map(r=>[r.id,r]));
+    for (const p of projects) {
+      if (signal.aborted) return;
+      const stored=data.continuity.checkpoints[canonicalID(p.id)]?.bookmark;
+      const cite=p.resume?.sources[0];
+      if (!stored) { delete p.resume; continue; }
+      const record=records.get(stored.recordID);
+      if (record && cite && cite.recordID===stored.recordID && cite.start===stored.start && cite.end===stored.end &&
+          exact(record,cite,p.id) && globalThis.crypto?.subtle &&
+          stored.stamp===await sourceStamp(p.id,record,cite.start,cite.end)) {
+        bindClaims(records,p.id,[p.resume]);
+      } else {
+        delete p.resume;
+        p.bookmarkMissing=true;
+      }
+    }
+  }
   function prune(data) {
     if (!data.continuity) return data;
     const continuity = state(data), projects = ContinuityEngine.reviewIndex(data).membership;
@@ -55,6 +95,7 @@ const Continuity = (() => {
         else removed++;
       }
       continuity.checkpoints[id] = { ...cp, fingerprints, removed };
+      if (cp.bookmark && !Object.hasOwn(fingerprints,cp.bookmark.recordID)) delete continuity.checkpoints[id].bookmark;
     }
     return {...data,continuity};
   }
@@ -145,7 +186,7 @@ const Continuity = (() => {
   function mask(text, terms = []) {
     let safe = text
       .replace(/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|$)/gi,"[secret removed]")
-      .replace(/\b(?:(?:api[_-]?key|access[_-]?token|password|(?:client[_-]?)?secret)["']?\s*[:=]\s*["']?|bearer\s+)[^\s"',;}]+/gi,"[secret removed]")
+      .replace(/\b(?:bearer\s+|(?:api[._ -]?(?:key|token)|(?:access|auth|refresh|session|security)[._ -]?token|password|passwd|passphrase|(?:client[._ -]?)?secret)["']?\s*[:=]\s*)(?:"(?:\\[^\r\n]|[^"\\\r\n])*"?|'(?:\\[^\r\n]|[^'\\\r\n])*'?|“[^”\r\n]*”?|‘[^’\r\n]*’?|\x60[^\x60\r\n]*\x60?|[^\s"',;}\x60“‘]+)/gi,"[secret removed]")
       .replace(/\b(?:(?:gh[pousr]_|github_pat_|sk-|xox[baprs]-)[\w-]{8,}|AKIA[A-Z0-9]{16})\b/gi,"[secret removed]")
       .replace(/\b(?:[a-z]+:\/\/|www\.)[^\s<>"']+/gi,"[link removed]")
       .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi,"[email removed]")
@@ -195,5 +236,5 @@ const Continuity = (() => {
     }
     return data;
   }
-  return {run, state, bind, bindHome, resolve, accept, dismissed, checkpoint, prune, handoff, mask, sample};
+  return {run, state, bind, bindHome, resolve, accept, dismissed, checkpoint, savePlace, restorePlaces, prune, handoff, mask, sample};
 })();

@@ -145,3 +145,7 @@ dialog.ct-dialog{position:fixed;margin:auto;background:var(--panel);padding:0;bo
 .ct-home button.ct-pin[aria-pressed=true]{background:var(--ct-tint)}
 .ct-dialog #ct-terms{width:auto;flex:1 1 15rem}
 @media(pointer:coarse){.ct-home button.ct-pin{min-height:44px}}
+.ct-dialog #ct-bookmark { appearance:auto; min-width:0; max-width:100%; width:100%; font:inherit; color:var(--ink); background:var(--ct-field); padding:.55rem; border:1px solid var(--edge); }
+.ct-home .ct-bookmark,.ct-dialog .ct-bookmark-preview:not(:empty){padding:.75rem .9rem;background:var(--ct-tint);border-inline-start:3px solid var(--accent)}
+.ct-dialog .ct-bookmark-preview:empty{display:none}
+:is(.ct-home .ct-bookmark,.ct-dialog .ct-bookmark-preview) .ct-cite{background:var(--panel);margin-top:.45rem}

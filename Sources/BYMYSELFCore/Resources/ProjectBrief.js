@@ -5,7 +5,7 @@
 const ProjectBrief = (() => {
   const { projectList, conversationKey, indexedConversations, projectMembership, ownValue } = ProjectMembership;
   const encoder = new TextEncoder();
-  const version = 1;
+  const version = 2;
   const maxEntries = 100000;
   const maxSpans = 200000;
   const projectID = project => project.id.toLowerCase();
@@ -112,8 +112,16 @@ const ProjectBrief = (() => {
         const input = { role, text: record.text, timestamp: record.timestamp };
         const priorEntry = ownValue(previous?.entries, record.id);
         pending.delete(record.id);
-        if (previous?.profile === profile && priorEntry?.digest === digest && priorEntry.role === role &&
-            engine.replay(input, index, ordinal, priorEntry.spans)) {
+        let reused = false;
+        if (previous?.profile === profile && priorEntry?.digest === digest && priorEntry.role === role) {
+          const replay = engine.replaySteps(input, index, ordinal, priorEntry.spans);
+          let step;
+          while (!(step = replay.next()).done) {
+            if (performance.now() >= deadline) await pause();
+          }
+          reused = step.value;
+        }
+        if (reused) {
           stats.reused++;
           entries[record.id] = priorEntry;
         } else {

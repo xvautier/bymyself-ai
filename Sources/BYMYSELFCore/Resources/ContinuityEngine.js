@@ -208,56 +208,19 @@ const ContinuityEngine = (() => {
   const markup = /<\/?[a-z][\w-]*(?:\s+[^>]{0,500})?\/?>/i;
   const lowValue = /^(?:ok(?:ay)?|thanks?(?: you)?|sounds good|got it|working(?: on it)?|done|all set|noted|sure|fine|yes|no)[!.… ]*$/i;
   function* lines(text) {
-    const head = text.slice(0,4096).trimStart();
-    const wrapped = /^The following is the Codex agent (?:conversation )?history\b/i.test(head) &&
-      /^>>> ROOT CONVERSATION START[ \t]*$/m.test(head);
-    let inRoot = !wrapped, omitted = "", fence = "", files = false, n = 0;
-    for (const match of text.matchAll(/[^\r\n]+/g)) {
-      if (++n % 128 === 0) yield null;
-      let line = match[0], offset = match.index;
-      if (wrapped) {
-        if (!inRoot) { if (/^>>> ROOT CONVERSATION START[ \t]*$/.test(line)) inRoot = true; continue; }
-        if (/^(?:>>>|<<<) [A-Z ]+ (?:START|END)[ \t]*$/.test(line)) break;
-        const user = /^user:[ \t]?/i.exec(line);
-        if (!user) continue;
-        offset += user[0].length;
-        line = line.slice(user[0].length);
-      }
-      if (omitted) {
-        const close = line.indexOf(omitted);
-        if (close < 0) continue;
-        line = line.slice(close + omitted.length);
-        offset = match.index + match[0].length - line.length;
-        omitted = "";
-      }
+    let fence = "";
+    for (const row of ProjectBriefEngine.authoredLines(text)) {
+      if (!row) { yield null; continue; }
+      let {line,offset} = row;
       const marker = /^\s*(\x60{3}|~~~)/.exec(line);
       if (marker) {
         if (!fence || marker[1] === fence) fence = fence ? "" : marker[1];
         continue;
       }
       if (fence) { yield {line,offset,technical:true}; continue; }
-      if (/^\s*# AGENTS\.md instructions/i.test(line)) continue;
-      const meta = /^\s*<(INSTRUCTIONS|environment_context|system-reminder|app-context)>/.exec(line);
-      if (meta) {
-        omitted = "</" + meta[1] + ">";
-        const close = line.indexOf(omitted);
-        if (close < 0) continue;
-        line = line.slice(close + omitted.length);
-        offset = match.index + match[0].length - line.length;
-        omitted = "";
-      }
-      if (/^\s*# (?:Files mentioned by the user|Context from my IDE setup):/.test(line)) files = true;
-      if (/^\s*## My request(?: for Codex)?:/.test(line)) {
-        const prefix = /^\s*## My request(?: for Codex)?:[ \t]*/.exec(line)[0];
-        files = false;
-        line = line.slice(prefix.length);
-        offset += prefix.length;
-      }
-      if (!files) {
-        const bullet = /^\s*(?:[-*+]|\d+[.)])\s+/.exec(line);
-        if (bullet) { offset += bullet[0].length; line = line.slice(bullet[0].length); }
-        yield {line,offset,technical:consoleOutput.test(line.trimStart()) || markup.test(line)};
-      }
+      const bullet = /^\s*(?:[-*+]|\d+[.)])\s+/.exec(line);
+      if (bullet) { offset += bullet[0].length; line = line.slice(bullet[0].length); }
+      yield {line,offset,technical:consoleOutput.test(line.trimStart()) || markup.test(line)};
     }
   }
 
@@ -337,7 +300,7 @@ const ContinuityEngine = (() => {
     const cite = {recordID:record.id, start, end, quote, sourceName:record.sourceName, role:record.role,
       ...(projectID && !scope ? {narrowedProjectID:projectID} : {}),
       ...(validDate(record.timestamp) ? {timestamp:record.timestamp} : {}), kind};
-    reviewedCitations.set(cite,{fields:{...cite,timestamp:cite.timestamp},record:original(record),projectID,scope});
+    reviewedCitations.set(cite,{key:conversationKey(record),fields:{...cite,timestamp:cite.timestamp},record:original(record),projectID,scope});
     return cite;
   }
   function matchesCitation(cite,record,scope,included) {
@@ -533,8 +496,10 @@ const ContinuityEngine = (() => {
   const genericFolders = words(
     "users home dev src app work projects project repos notes downloads temp tmp documents desktop workspace " +
     "sessions archived_sessions chats history data exports logs claude codex gemini copilot antigravity " +
-    "public private library untitled default root var share files conversations imports chat main sample");
-  const opaque = /\p{C}|[@<>]|[a-f0-9]{12,}|\d{5}|^\.|^(?:rollout|session|thread|conversation|chat|transcript|export|untitled)[-_.\d]|(?:secret|password|api[-_]?key|access[-_]?token)/iu;
+    "public private library untitled default root var share files conversations imports chat main sample " +
+    "api ui web mobile frontend backend server client services packages build dist test tests demo config tools docs core " +
+    "node_modules vendor scripts assets output bin appdata local projects-root attachments screenshots attachment instructions");
+  const opaque = /^(?:[A-Z]--(?:Users|Documents|Work|Home)-|[A-Z]:(?:\\|\/)|-(?:private|var|tmp)-)|\p{C}|[@<>]|[a-f0-9]{12,}|\d{5}|^\.|^(?:rollout|session|thread|conversation|chat|transcript|export|untitled)[-_.\d]|(?:secret|password|api[-_]?key|access[-_]?token)/iu;
   function usable(label) {
     return label && label.length <= 55 && !opaque.test(label) &&
       /[\p{L}]{2}/u.test(label) && !genericFolders.has(fold(label));
@@ -551,24 +516,43 @@ const ContinuityEngine = (() => {
     }
     return /^(?:[a-z]:|[~.-])/i.test(leaf) ? "" : leaf;
   }
-  function threadInfo(thread) {
+  function* threadInfo(thread) {
     const first = thread.records[0];
     const path = String(first.relativePath || "").split(/[\\/]/);
     const filename = path.pop()?.replace(/\.(?:txt|jsonl?|md|markdown)$/i, "") ?? "";
     const sourceName = String(first.sourceName || "").split(/[\\/]/).at(-1) || "Local source";
-    const title = usable(filename) ? filename : sourceName + " conversation";
-    const row = {key:thread.key, title, sourceName, messageCount:thread.records.length, recordID:first.id};
-    let hint = "", time = -Infinity, samples = [];
+    const row = {key:thread.key, title:"", sourceName, messageCount:thread.records.length, recordID:first.id};
+    let time = -Infinity;
+    const samples = [], observed = new Set(), hints = new Set();
+    let index = 0;
     for (const item of thread.records) {
+      if (++index%32 === 0) yield;
       time = Math.max(time, stamp(item.timestamp));
-      if (!hint) hint = folder(item.projectHint) || folder(/<cwd>([^<\r\n]+)<\/cwd>/i.exec(item.text.slice(0,4096))?.[1]);
-      if (samples.length < 8 && (item.role === "user" || item.role === "transcript")) {
-        const words = item.text.slice(0,600);
-        if (!/^(?:# AGENTS\.md|The following is the Codex agent|<)/i.test(words) &&
-            !/\b(?:password|passphrase|secret|api[_ -]?key|bearer|token)\b/i.test(words)) samples.push(words);
+      const hint = folder(item.projectHint) || folder(/<cwd>([^<\r\n]+)<\/cwd>/i.exec(item.text.slice(0,4096))?.[1]);
+      if (hint) hints.add(hint);
+      if (samples.length >= 8 || (item.role !== "user" && item.role !== "transcript")) continue;
+      // Read the same original-offset user passages as Home. Review metadata,
+      // quoted assistant responses and fenced output cannot name a project.
+      let scanned=0;
+      for (const part of lines(item.text)) {
+        if (!part) { yield; continue; }
+        if (++scanned > 40 || samples.length >= 8) break;
+        if (part.technical) continue;
+        const sample = part.line.trim().replace(/\s+/g," ").slice(0,600);
+        if (sample.length < 5 || lowValue.test(sample) || observed.has(sample) ||
+            /^(?:distinguish instructions|image attachment|files mentioned|my request|(?:the )?following is the codex|within that conversation|messages with known positions|treat (?:the )?content as evidence)\b/i.test(sample) ||
+            /(?:@|[\\/]|https?:|[\p{C}<>]|\d{7}|\b(?:password|passphrase|secret|api[_ -]?key|bearer|token|private key|gh[pousr]_|sk-))/iu.test(sample)) continue;
+        samples.push(sample);
+        observed.add(sample);
       }
     }
-    if (!hint) hint = folder(path.join("/"));
+    const hint = hints.size === 1 ? [...hints][0] : hints.size ? "" : folder(path.join("/"));
+    const meaningful = samples.find(s=>s.length >= 14 && !opaque.test(s) && !/[={}]/.test(s));
+    // Titles are private review aids. Keep raw paths, long opaque identifiers
+    // and unmatched metadata out of them even when the filename is unusable.
+    const short = meaningful && Array.from(meaningful);
+    row.title = usable(filename) ? filename : short ?
+      short.slice(0,75).join("") + (short.length>75 ? "…" : "") : sourceName + " conversation";
     if (usable(filename)) samples.unshift(filename);
     // Use short, local noun phrases only. Never suggest personal paths, secrets
     // or assistant boilerplate as a project name.
@@ -593,7 +577,7 @@ const ContinuityEngine = (() => {
     return {row, hint, time, terms, ordinal:thread.index};
   }
   const ideaKey = text => fold(text).replace(/[_.\s-]+/g," ");
-  function* suggest(free, listing, dismissed) {
+  function* suggest(free, listing, dismissed, recent) {
     const groups = new Map(), existing = new Map();
     function group(key, name, source, priority, projectID) {
       if (!groups.has(key)) groups.set(key,{key, name, source, priority, projectID, threads:[], last:-Infinity});
@@ -624,7 +608,14 @@ const ContinuityEngine = (() => {
       if (!(i % 32)) yield;
       // Retain only the small review row, not the conversation's full
       // vocabulary. Most arbitrary two-word fragments occur only once.
-      const {terms, ...item} = threadInfo(free[i]);
+      const {terms, ...item} = yield* threadInfo(free[i]);
+      // The first-project picker is user initiated, separate from suggestions.
+      // Bound the list even for a vault with tens of thousands of sessions.
+      recent.push(item);
+      if (recent.length >= 2 * maxThreads) {
+        recent.sort((a,b)=>b.time-a.time || b.ordinal-a.ordinal);
+        recent.length=maxThreads;
+      }
       const key = ideaKey(item.hint);
       const match = listing.get(workspace.get(key))?.project;
       if (match) {
@@ -653,50 +644,121 @@ const ContinuityEngine = (() => {
       if (ideas.length === maxSuggestions) break;
       const threads = [...new Map(group.threads.filter(t => !used.has(t.row.key)).map(t=>[t.row.key,t])).values()];
       if (!threads.length || (group.source === "topic" && threads.length < 2)) continue;
-      const id = "suggestion-"+fingerprint([group.key,...threads.map(t=>t.row.key).sort()]);
       for (const t of threads) used.add(t.row.key);
-      if (seen.has(id)) continue;
-      const conversations = threads.sort((a,b)=>b.time-a.time || a.ordinal-b.ordinal).slice(0,maxThreads).map(t=>t.row);
+      threads.sort((a,b)=>b.time-a.time || a.ordinal-b.ordinal);
+      // A dismissal covers only conversations actually offered. Do not hide
+      // the rest of a large project behind the first page of 30.
+      let id, conversations;
+      for (let from=0;from<threads.length;from+=maxThreads) {
+        const page=threads.slice(from,from+maxThreads).map(t=>t.row);
+        const token="suggestion-"+fingerprint([group.key,...page.map(t=>t.key).sort()]);
+        if (seen.has(token)) continue;
+        id=token;
+        conversations=page;
+        break;
+      }
+      if (!conversations) continue;
+      const counts=new Map();
+      for (const c of conversations) counts.set(c.title,(counts.get(c.title)||0)+1);
+      conversations=conversations.map((c,i)=>counts.get(c.title)===1 ? c : {...c,title:c.title+" · "+(i+1)});
       const reason = (group.source === "existing" ? "Matches a saved project by name or workspace." :
         group.source === "folder" ? "Local workspace name matches." : "Shared wording in separate conversations.") +
-        (threads.length > maxThreads ? " Showing the latest " + maxThreads + " of " + threads.length + "." : "");
+        (threads.length > maxThreads ? " Showing " + conversations.length + " of " + threads.length + "." : "");
       ideas.push({id, name:group.name, reason, ...(group.projectID ? {projectID:group.projectID} : {}), conversations});
     }
     return ideas;
   }
 
+  // Many approval records contain the entire user history again. A quotation
+  // in one of these records is not a later decision. Only deduplicate replays
+  // within a conversation. A direct A → B → A confirmation remains evidence.
+  function chronology(thread) {
+    const replay = thread.records.some(r=>ProjectBriefEngine.isReview(r.text));
+    if (!replay) return {records:thread.records, seen:null};
+    const records=thread.records.slice().sort((a,b)=>
+      (validDate(a.timestamp)?a.timestamp:Infinity)-(validDate(b.timestamp)?b.timestamp:Infinity));
+    return {records,seen:new Set()};
+  }
+  function repeated(seen,hit,review) {
+    if (!seen || hit.role!=="user") return false;
+    const key=hit.quote.normalize("NFC").replace(/\s+/g," ").trim();
+    if (review && seen.has(key)) return true;
+    seen.add(key);
+    return false;
+  }
   function* homeSteps(data) {
     const {listing,free,threads} = snapshot(data);
     const projects = [];
     for (const row of listing.values()) {
       const state = projectState(row), best = pool(row.project.id);
-      let ordinal = 0;
+      const place=state.review?.bookmark;
+      let ordinal = 0, resume;
+
       for (const thread of row.threads) {
-        for (const record of thread.records) {
+        const {records,seen}=chronology(thread);
+        for (const record of records) {
           if (!(++ordinal % 32)) yield;
+          const review=seen && ProjectBriefEngine.isReview(record.text);
           const fresh = state.track(record);
           for (const hit of passages(record)) {
             if (!hit) { yield; continue; }
+            if (repeated(seen,hit,review)) continue;
+            // A bookmark survives ranking changes but can never revive a
+            // modified record, a revoked membership or a filtered passage.
+            if (!fresh && place?.recordID===record.id && place.start===hit.start && place.end===hit.end) {
+              resume={kind:hit.kind,text:hit.quote,sources:[citation(hit,row.project.id,row.project.id)]};
+            }
             if (hit.technical || (hit.kind === "Evidence" && hit.quote.length < 10)) continue;
             const score = relevance[hit.kind] + (state.review && fresh ? 25 : 0) + (Number.isFinite(hit.time) ? 1 : 0);
             best.add({...hit,ordinal,score});
           }
         }
       }
-      projects.push({...state.result(),claims:homeClaims(best.list())});
+      projects.push({...state.result(),claims:homeClaims(best.list()),...(resume ? {resume} : {})});
     }
     projects.sort((a,b)=>stamp(b.updatedAt)-stamp(a.updatedAt) || b.messageCount-a.messageCount);
-    const suggestions = yield* suggest(free,listing,data.continuity?.dismissed);
+    const recent = [];
+    const suggestions = yield* suggest(free,listing,data.continuity?.dismissed,recent);
+    const unfiled = recent.length ? {
+      id:"unfiled", name:"",
+      reason:free.length>maxThreads ? "Showing the most recent "+maxThreads+" of "+free.length+" unfiled conversations." :
+        "Name your project and select only the conversations that belong together.",
+      conversations:recent.sort((a,b)=>b.time-a.time || b.ordinal-a.ordinal).slice(0,maxThreads)
+        .map((item,i)=>({...item.row,title:(i+1)+". "+item.row.title}))
+    } : null;
     // Bind only the displayed candidates, and only their selected threads
     // need to match when accepted. The UI may approve a subset.
-    for (const idea of suggestions) {
-      const reviewed = new Map();
-      for (const row of idea.conversations) {
-        reviewed.set(row.key,{fields:{...row},records:threads.get(row.key).records.map(original)});
-      }
-      reviewedSuggestions.set(idea,{fields:{id:idea.id,projectID:idea.projectID,name:idea.name},threads:reviewed});
+    for (const idea of unfiled ? [...suggestions,unfiled] : suggestions) bindChoice(idea,threads);
+    return unfiled ? {projects,suggestions,unfiled,unfiledCount:free.length} : {projects,suggestions};
+  }
+
+  function bindChoice(idea, threads) {
+    const reviewed = new Map();
+    for (const row of idea.conversations) {
+      reviewed.set(row.key,{fields:{...row},records:threads.get(row.key).records.map(original)});
     }
-    return {projects,suggestions};
+    reviewedSuggestions.set(idea,{fields:{id:idea.id,projectID:idea.projectID,name:idea.name},threads:reviewed});
+    return idea;
+  }
+
+  // Restrict the chooser to the unfiled conversations backing visible
+  // citations. A transcript can have several references but only one checkbox.
+  function fromResults(results, source) {
+    const found=new Map();
+    let n=0;
+    for (const claim of results) for (const cite of claim.sources) {
+      n++;
+      const key=reviewedCitations.get(cite)?.key;
+      if (!key || found.has(key) || source.excluded.has(key) || source.membership.has(key)) continue;
+      const thread=source.threads.get(key);
+      if (!thread) continue;
+      const title="["+n+"] "+Array.from(cite.quote.replace(/\s+/g," ")).slice(0,86).join("")+
+        (Array.from(cite.quote).length>86?"…":"");
+      found.set(key,{key,title,recordID:cite.recordID,sourceName:cite.sourceName,messageCount:thread.records.length});
+    }
+    if (!found.size) return null;
+    return bindChoice({id:"results",name:"",reason:"Each choice adds its entire conversation. Review the messages before including it.",
+      conversations:[...found.values()]},source.threads);
   }
 
   function sourceDate(stamp,french=false) {
@@ -789,7 +851,9 @@ const ContinuityEngine = (() => {
   // In All conversations, explicit names narrow retrieval even when the
   // message itself omits the project or tool. Never expand a selected project.
   // Follow-ups retain the same filters without retaining paths or excerpts.
-  function namedScope(snapshot, request, context) {
+  function namedScope(snapshot, request, context, selected = null) {
+    if (selected && !snapshot.listing.has(selected)) return {error:"That project is no longer available."};
+    const baseScope=selected ? "@"+selected : "@*";
     const projects = new Map(), sources = new Map(), labels = [];
     const mention = (type, id, value) => {
       const name = value.trim().replace(/\s+/g," ");
@@ -809,7 +873,11 @@ const ContinuityEngine = (() => {
       const name = thread.records[0].sourceName;
       if (typeof name === "string" && name && name.length <= 80 && !/[\p{C}\\/]/u.test(name)) {
         const id = fold(name);
-        if (!sources.has(id)) mention("source",id,name);
+        if (!sources.has(id)) {
+          mention("source",id,name);
+          const alias = {"claude code":"Claude","github copilot cli":"Copilot","gemini cli":"Gemini"}[id];
+          if (alias) mention("source",id,alias);
+        }
         sources.set(id,name);
       }
     }
@@ -823,12 +891,13 @@ const ContinuityEngine = (() => {
       if (found.some(other=>start >= other.start && end <= other.end && text.length < other.length)) continue;
       found.push({start,end,type,id,length:text.length});
     }
-    let project = null, source = null;
+    let project = selected, source = null;
     const ambiguous = {error:"Several names match. Select one project or specify a more precise name."};
     const stale = {error:"The earlier project or source is no longer available. Choose a scope again."};
     if (found.length) {
       for (const hit of found.sort((a,b) => b.start-a.start)) {
         if (hit.type === "project") {
+          if (selected && hit.id !== selected) return {error:"That name refers to another project. Switch projects to search there."};
           if (project && project !== hit.id) return ambiguous;
           project=hit.id;
         } else {
@@ -841,7 +910,7 @@ const ContinuityEngine = (() => {
     }
     // Supplying only a tool on a follow-up keeps the previously named project
     // in effect, and vice versa. An explicit broader request clears both.
-    if (Array.isArray(context) && typeof context[0] === "string" && context[0].startsWith("@*|") &&
+    if (Array.isArray(context) && typeof context[0] === "string" && context[0].startsWith(baseScope+"|") &&
         !/\ball (?:projects|conversations|sources)\b/i.test(subject)) {
       const [,p,s] = context[0].split("|");
       const matching=(values,token)=> [...values.keys()].filter(id=>fingerprint([id])===token);
@@ -856,6 +925,7 @@ const ContinuityEngine = (() => {
         source=ids[0];
       }
     }
+    if (!source && selected) return {request:subject.trim() || "Where did we leave off?",id:selected,scope:baseScope,prefix:""};
     if (!project && !source) return {request,id:null,scope:"@*",prefix:""};
     // A display name can represent multiple source IDs. Standard tool names
     // are intentional provider-wide filters, other ambiguous names require
@@ -875,8 +945,8 @@ const ContinuityEngine = (() => {
         provider = true;
       }
     }
-    const scope="@*|"+(project?fingerprint([project]):"")+"|"+(source?fingerprint([source]):"");
-    const prefix=[projects.get(project),provider ? "All " + sources.get(source) + " sources" : sources.get(source)].filter(Boolean).join(" · ") + " — ";
+    const scope=baseScope+"|"+(project?fingerprint([project]):"")+"|"+(source?fingerprint([source]):"");
+    const prefix=[selected ? "" : projects.get(project),provider ? "All " + sources.get(source) + " sources" : sources.get(source)].filter(Boolean).join(" · ") + " — ";
     return {scope,id:project,source,request:/\p{L}/u.test(subject) ? subject : "Where did we leave off?",prefix};
   }
 
@@ -886,8 +956,7 @@ const ContinuityEngine = (() => {
     const selectedProject = options?.projectID;
     const source = snapshot(data);
     const {listing, membership, excluded, threads} = source;
-    const filter = selectedProject == null ? namedScope(source,input,options?.context)
-      : {id:canonical(selectedProject),scope:"@" + canonical(selectedProject),request:input,prefix:""};
+    const filter = namedScope(source,input,options?.context,selectedProject==null ? null : canonical(selectedProject));
     if (filter.error) return empty(filter.error);
     const {id,scope,request} = filter;
     const q = inquiry(request,scope,options?.context);
@@ -926,12 +995,16 @@ const ContinuityEngine = (() => {
     let ordinal = 0;
     for (const thread of selected) {
       if (!row && excluded.has(thread.key) && !membership.has(thread.key)) continue;
-      for (const record of thread.records) {
+      const {records,seen}=chronology(thread);
+      for (const record of records) {
         if (!(++ordinal % 32)) yield;
         if (filter.source && (!record.sourceName || fold(record.sourceName) !== filter.source)) continue;
-        if (q.since && !state.track(record)) continue;
+        const include = !q.since || state.track(record);
+        if (!include && !seen) continue;
+        const replay = seen && ProjectBriefEngine.isReview(record.text);
         for (const hit of passages(record)) {
           if (!hit) { yield; continue; }
+          if (repeated(seen,hit,replay) || !include) continue;
           if (hit.technical && !q.exact.length && (!required.length || q.inferred || q.decisions || q.why || q.changes)) continue;
           const terms = new Set(tokenize(hit.normalized));
           if (newerChoices && isDecision(hit.kind) && validDate(hit.time)) {
@@ -1049,8 +1122,13 @@ const ContinuityEngine = (() => {
         } else if (q.earlier && sequence) {
           answer = say("This earlier decision was recorded" + dated + ".","Cette décision antérieure a été enregistrée" + dated + ".");
         } else if (decisions.length > 1) {
-          answer = say("Compare these decisions. The first was recorded" + (dated || " without a date") + ".",
-            "Comparez ces décisions. La première a été enregistrée" + (dated || " sans date") + ".");
+          if (validDate(top[0].time) && decisions.slice(1).every(d=>validDate(d.time) && d.time<top[0].time)) {
+            answer = say("The latest matching decision was recorded" + dated + ". Earlier decisions follow.",
+              "La décision la plus récente a été enregistrée" + dated + ". Les décisions antérieures suivent.");
+          } else {
+            answer = say("These decisions match. Check the dates and original statements before using them.",
+              "Comparez les dates et les passages d’origine avant de retenir une décision.");
+          }
         } else {
           answer = (top[0].kind === "Change" ? say("You recorded a change of plan","Vous avez changé de plan") :
             say("You recorded a decision","Vous avez pris une décision")) + dated + ".";
@@ -1122,7 +1200,9 @@ const ContinuityEngine = (() => {
       followUps.push(say("What happened next?","Et ensuite ?"));
     if (row && hasOpenItem && !q.pending) followUps.push(say("What is still open?","Que reste-t-il à faire ?"));
     if (!q.elaborate && subjects.length && result.length>1) followUps.push(say("Tell me more about that","En savoir plus"));
-    return {answer:filter.prefix + answer, claims:claims(top), context:[scope,anchor,...subjects.slice(0,7)],
+    const results=claims(top);
+    const selection=row ? null : fromResults(results,source);
+    return {answer:filter.prefix + answer, claims:results, ...(selection ? {selection}:{}), context:[scope,anchor,...subjects.slice(0,7)],
       followUps:followUps.slice(0,2)};
   }
 

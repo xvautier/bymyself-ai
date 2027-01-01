@@ -8,6 +8,8 @@ struct LibraryView: View {
     @Binding var selectedRecord: String?
     @Binding var search: String
     let endScreenshots: () -> Void
+    let openOnHome: (UUID) -> Void
+    @State private var projectEditor: ProjectEditor?
     @State private var showAddSource = false
     @State private var showRemove = false
     @State private var showPrivacy = false
@@ -29,7 +31,11 @@ struct LibraryView: View {
                 } else {
                     LibraryBrowser(contents: contents, sourceID: selectedSource, selectedRecord: $selectedRecord,
                                    search: $search, canEditProjects: !model.busy,
-                                   addToProject: model.addConversation)
+                                   addToProject: model.addConversation,
+                                   newProject: { record in
+                                       projectEditor = ProjectEditor(revision: model.continuity.revision, record: record,
+                                           messageCount: contents.conversation(containing: record).count)
+                                   }, openOnHome: openOnHome, editTopics: model.setTopics)
                 }
                 if let message = model.failure ?? model.status {
                     Rectangle().fill(WorkbenchTheme.rule).frame(height: 1)
@@ -50,6 +56,13 @@ struct LibraryView: View {
         }
         .sheet(isPresented: $showAddSource) { SourceReviewPicker(model: model) }
         .sheet(isPresented: $openSharingPackage) { ShareReaderView() }
+        .sheet(item: $projectEditor) { draft in
+            ProjectEditorSheet(model: model, draft: draft, onSaved: openOnHome)
+                .background { WindowProtection().frame(width: 0, height: 0) }
+        }
+        .onChange(of: model.contents == nil) { _, locked in
+            if locked { projectEditor = nil }
+        }
         .confirmationDialog(
             "Remove source and its imported interactions?",
             isPresented: $showRemove,

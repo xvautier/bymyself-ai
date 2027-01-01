@@ -185,7 +185,7 @@ function ContinuityView(host, actions) {
       ? "This source also appears in a reviewed project." : "Received from the same source.") : idea.reason;
   }
   function reviewSuggestion(idea) {
-    const {body,dialog}=modal(idea.projectID?"Add to project":"Review suggestion","ct-review");
+    const {body,dialog}=modal(!idea.name?"Start a project":idea.projectID?"Add to project":"Review suggestion","ct-review");
     const data=snapshot;
     const name=el("input");
     name.id="ct-project-name"; name.value=idea.name; name.maxLength=55;
@@ -252,7 +252,7 @@ function ContinuityView(host, actions) {
     const commit=guarded(dialog,body,async()=>{
       const keys=[...checks].filter(([,box])=>box.checked).map(([key])=>key);
       const result=Continuity.accept(data,idea,keys,name.value);
-      await save(result.data,"Project updated. Review your starting point.",result.id);
+      await save(result.data,idea.projectID?"Project updated with selected conversations.":"Project created.",result.id);
     });
   }
   function reviewPlace(p) {
@@ -264,8 +264,47 @@ function ContinuityView(host, actions) {
     name.htmlFor=input.id;
     input.placeholder="Optional next step";
     const action=btn("Save place",()=>commit(),"primary ct-save-place");
-    body.append(el("h3","",p.name),hint("Mark the current messages as reviewed. Next time you’ll see what changed since this point."),name,input,action);
-    const commit=guarded(dialog,body,()=>save(Continuity.checkpoint(snapshot,p.id,input.value),"Review point saved."));
+    const data=snapshot, links=new Map();
+    for (const claim of [p.resume,...pinned.values(),...displayed()]) {
+      if (!claim) continue;
+      const cite=claim.sources[0];
+      const key=JSON.stringify([cite.recordID,cite.start,cite.end]);
+      if (!links.has(key)) links.set(key,cite);
+    }
+    body.append(el("h3","",p.name),hint("Mark the current messages as reviewed. Next time you’ll see what changed since this point."),name,input);
+    const pick=el("select");
+    if (links.size && globalThis.crypto?.subtle) {
+      const choose=el("label","","Return to a passage (optional)");
+      pick.id="ct-bookmark";
+      choose.htmlFor=pick.id;
+      const none=el("option","","No saved passage"); none.value="";
+      pick.append(none);
+      const preview=el("div","ct-bookmark-preview");
+      for (const [key,cite] of links) {
+        const option=el("option","",cite.sourceName+" · "+Array.from(cite.quote).slice(0,56).join(""));
+        option.value=key;
+        pick.append(option);
+      }
+      if (p.resume) pick.value=links.keys().next().value;
+      const show=()=>{
+        const cite=links.get(pick.value);
+        preview.replaceChildren();
+        if (cite) preview.append(el("p","ct-quote",cite.quote),btn("Check source",()=>showSource(cite,1),"ct-cite"));
+      };
+      pick.addEventListener("change",show);
+      show();
+      body.append(choose,pick,preview);
+    }
+    body.append(action);
+    const commit=guarded(dialog,body,async()=>{
+      const step=input.value, selectedLink=pick.value;
+      action.disabled=input.disabled=pick.disabled=true;
+      try {
+        const next=await Continuity.savePlace(data,p.id,step,links.get(selectedLink));
+        if (input.value!==step || pick.value!==selectedLink) throw new Error("Your selection changed. Save again to use the new version.");
+        if (dialog.open && valid(data) && selected===p.id) await save(next,"Review point saved.");
+      } finally { action.disabled=input.disabled=pick.disabled=false; }
+    });
     input.focus();
   }
   function handoff() {
@@ -624,6 +663,13 @@ function ContinuityView(host, actions) {
     } else if (p) {
       stream.append(label("Where you left off"));
       if (p.nextStep) stream.append(el("div","ct-step","Your next step · "+p.nextStep));
+      if (p.resume) {
+        const saved=el("section","ct-bookmark");
+        const cite=p.resume.sources[0];
+        saved.append(label("Saved passage"),el("p","ct-quote",cite.quote),
+          btn("Open highlighted source · "+cite.sourceName,()=>showSource(cite,1),"ct-cite"));
+        stream.append(saved);
+      } else if (p.bookmarkMissing) stream.append(hint("Your saved passage changed or is no longer in this project."));
     }
     const claims=displayed();
     if (claims.length) stream.append(evidence(claims));
@@ -639,8 +685,14 @@ function ContinuityView(host, actions) {
           el("strong","",idea.name),hint(reason(idea)),
           btn("Review conversations",()=>reviewSuggestion(idea),"ct-start-review"));
         stream.append(first);
-      } else if (!overview.projects.length && actions.projects) {
-        stream.append(hint("Create a project to save your next step and track future changes."));
+      }
+      if (overview.unfiled) {
+        const manual=el("div","ct-start-suggestion");
+        manual.append(label("Start with your own selection"),
+          hint(count(overview.unfiledCount,"conversation")+" outside your projects. Choose recent ones to start a project and save your next step."),
+          btn("Choose conversations…",()=>reviewSuggestion(overview.unfiled),"ct-choose-unfiled"));
+        if (actions.library) manual.append(btn("Browse Dataset",actions.library,"ct-link"));
+        stream.append(manual);
       }
     }
     const actionsRow=line();
@@ -649,6 +701,8 @@ function ContinuityView(host, actions) {
       actionsRow.append(btn("Save your place",()=>reviewPlace(p),"ct-review-place"));
       if (p.messageCount && actions.brief) actionsRow.append(btn("Build brief",()=>actions.brief(snapshot,ProjectMembership.projectList(snapshot).find(item=>item.id===p.id)),"ct-brief"));
     }
+    if (last?.answer.selection) actionsRow.append(btn("Start project from results…",
+      ()=>reviewSuggestion(last.answer.selection),"ct-from-results"));
     if (last) actionsRow.append(btn("Clear conversation",()=>choose(selected,true),"ct-link ct-reset"));
     stream.append(actionsRow);
     if (turns.length>1) {
@@ -765,6 +819,8 @@ function ContinuityView(host, actions) {
       const result=await Continuity.run(ContinuityEngine.homeSteps(data),op.signal);
       if (op.signal.aborted || !valid(data) || op!==job) return;
       Continuity.bindHome(data,result.projects);
+      await Continuity.restorePlaces(data,result.projects,op.signal);
+      if (op.signal.aborted || !valid(data) || op!==job) return;
       job=null;
       overview=result;
       const preferred=overview.projects.find(p=>updated(p) && p.messageCount) ||

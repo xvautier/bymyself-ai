@@ -112,8 +112,34 @@ const localInference = (() => {
   function evaluate(text, projects = []) {
     const config = settings();
     model ??= train(config);
-    const { terms, inputTokens } = countTerms(text, model.stopWords, config);
-    return { inputTokens, tags: scoreTags(terms, config), projectIDs: scoreProjects(terms, projects) };
+    // Both classifiers use the same request inside a recognized wrapper.
+    // The statistical model still sees its own byte-limited prefix.
+    const input = ProjectNarrative.classificationInput(text);
+    const { terms, inputTokens } = countTerms(input.text, model.stopWords, config);
+    return { inputTokens, tags: scoreTags(terms, config), projectIDs: scoreProjects(terms, projects),
+      ...(input.cleaned ? {cleaned:true} : {}) };
+  }
+
+  // Match the Mac ledger's fingerprint of the exact bytes read. This helper
+  // never returns text to be stored with the encrypted evaluation.
+  async function inputEvidence(text, cleaned) {
+    const limit = settings().maximumInputBytes;
+    const content = cleaned ? ProjectNarrative.classificationInput(text).text : text;
+    const bytes = encode.encode(content.slice(0,limit));
+    const digest = await crypto.subtle.digest("SHA-256", bytes.subarray(0,limit));
+    return {cleaned, inputFingerprint:btoa(String.fromCharCode(...new Uint8Array(digest))),
+      truncated:bytes.length>limit || content.length>limit};
+  }
+
+  async function verifiedExcerpt(record, event) {
+    if (event.recordID !== record.id || !event.inputFingerprint || event.engine === "qwen") return null;
+    const cleaned = event.cleaned === true;
+    const checked = await inputEvidence(record.text,cleaned);
+    if (checked.inputFingerprint !== event.inputFingerprint) return null;
+    const input = cleaned ? ProjectNarrative.classificationInput(record.text).text : record.text;
+    // The visible excerpt is shorter than the classifier's byte cutoff even
+    // for a message made entirely of non-BMP characters.
+    return excerpt(input,280);
   }
 
   const { projectList, canonicalID, ownValue, conversationKey, indexedConversations, inferredIDs, projectMembership }
@@ -218,14 +244,15 @@ const localInference = (() => {
   }
 
   const pageSize = 240;
-  function snapshot(records, tags, page, isTagging, projects = [], recordProjects = {}, overrides) {
+  function snapshot(records, tags, page, isTagging, projects = [], recordProjects = {}, overrides, manualTopics) {
     const projectLabels = new Map(projects.map(project => [project.id, "Project: " + project.name]));
     const names = [...new Set([...settings().classes.map(item => item.label), ...projectLabels.values()])];
     const counts = new Map(names.map(name => [name, 0]));
     const projectNames = new Set(projectLabels.values());
     const membership = projectMembership(records, projects, recordProjects, overrides);
     function tagsForRecord(record) {
-      const values = Object.hasOwn(tags, record.id) ? tags[record.id] : null;
+      const corrected = manualTopics && Object.hasOwn(manualTopics,record.id) ? manualTopics[record.id] : null;
+      const values = Array.isArray(corrected) ? corrected : Object.hasOwn(tags, record.id) ? tags[record.id] : null;
       const projects = membership.get(conversationKey(record)) ?? [];
       return [...new Set([
         ...(Array.isArray(values) ? values.filter(tag => counts.has(tag)) : []),
@@ -290,7 +317,7 @@ const localInference = (() => {
   }
 
   return {
-    tagsFor: text => evaluate(text).tags, evaluate, projectVectors, projectList, snapshot, conversation, pageSize,
+    tagsFor: text => evaluate(text).tags, evaluate, inputEvidence, verifiedExcerpt, projectVectors, projectList, snapshot, conversation, pageSize,
     conversationKey, projectMembership, projectEvidence, withEvidenceDecision,
     topicLabels: () => settings().classes.map(topic => topic.label),
     instruction: () => settings().instruction,

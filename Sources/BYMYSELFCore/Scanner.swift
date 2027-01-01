@@ -573,19 +573,39 @@ private struct ParsedMessage {
 
 private struct FileOutcome {
     var projectHint: String?
+    // Temporary parser state only. Distinct folders with the same basename
+    // are still separate workspaces. Never persist either full path.
+    var observedWorkspace: String?
+    var mixedWorkspace = false
 
     mutating func observeProject(_ row: [String: Any]) {
-        guard projectHint == nil else { return }
+        guard !mixedWorkspace, !LocalScanner.isMetadata(row) else { return }
         let payload = row["payload"] as? [String: Any]
         let context = row["context"] as? [String: Any]
-        guard let location = (row["cwd"] ?? payload?["cwd"] ?? context?["cwd"]) as? String,
-              location.utf8.count <= 4096 else { return }
-        let parts = location.split { $0 == "/" || $0 == "\\" }
-        guard let last = parts.last, !last.isEmpty, !last.hasPrefix("."), last.utf16.count <= 80,
-              !["users", "home", "tmp", "desktop", "documents", "downloads", "projects", "dev"].contains(last.lowercased()),
-              !(parts.count == 2 && ["users", "home"].contains(parts[0].lowercased())),
-              !last.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { return }
-        projectHint = String(last)
+        let message = row["message"] as? [String: Any]
+        for value in [row["cwd"], payload?["cwd"], context?["cwd"], message?["cwd"]] {
+            guard let location = value as? String, !location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            guard location.utf8.count <= 4096 else {
+                mixedWorkspace = true
+                projectHint = nil
+                return
+            }
+            let parts = location.split { $0 == "/" || $0 == "\\" }
+            guard let last = parts.last else { continue }
+            let path = parts.joined(separator: "/")
+            if let observedWorkspace, observedWorkspace != path {
+                mixedWorkspace = true
+                projectHint = nil
+                return
+            }
+            observedWorkspace = path
+            guard !last.hasPrefix("."), last.utf16.count <= 80,
+                  !["users", "home", "tmp", "desktop", "documents", "downloads", "projects", "dev"].contains(last.lowercased()),
+                  !(parts.count >= 2 && ["users", "home"].contains(parts[parts.count - 2].lowercased())),
+                  !(last.count == 2 && last.hasSuffix(":")),
+                  !last.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { continue }
+            projectHint = String(last)
+        }
     }
 
     var messages: [ParsedMessage] = []
@@ -602,11 +622,14 @@ private struct GeminiSession {
         var text: String?
 
         init(_ row: [String: Any], dates: ScanDates) {
-            role = ["user": "user", "gemini": "assistant"][row["type"] as? String ?? ""]
+            let forwarded = row["message"] != nil ? LocalScanner.authorMessage(row) : nil
+            let actor = row["type"] as? String == "gemini" ? "assistant" :
+                forwarded?.role ?? LocalScanner.humanRole(row["role"]) ?? LocalScanner.humanRole(row["type"])
+            role = LocalScanner.isMetadata(row) ? nil : actor
             timestamp = dates.parse(row["timestamp"])
             hasDisplayContent = role == "user" && row["displayContent"] != nil
             displayContent = hasDisplayContent ? Self.readText(row["displayContent"]) : nil
-            text = role.flatMap { _ in Self.readText(row["content"]) }
+            text = role.flatMap { _ in Self.readText(row["content"] ?? row["text"] ?? forwarded?.text) }
         }
 
         func parsed(id: String) -> ParsedMessage? {
@@ -618,7 +641,7 @@ private struct GeminiSession {
             guard let value else { return nil }
             let parts = (value as? [Any] ?? [value]).compactMap { part -> String? in
                 let block = part as? [String: Any]
-                guard block?["thought"] as? Bool != true,
+                guard block?["thought"] as? Bool != true, block.map({ !LocalScanner.isMetadata($0) }) ?? true,
                       let text = LocalScanner.cleanText((part as? String) ?? block?["text"] as? String) else {
                     return nil
                 }
@@ -638,7 +661,7 @@ private struct GeminiSession {
     var count: Int { byID.count }
     var messages: [ParsedMessage] { order.compactMap { byID[$0]?.parsed(id: $0) } }
 
-    mutating func apply(_ row: [String: Any], dates: ScanDates) {
+    mutating func apply(_ row: [String: Any], dates: ScanDates, number: Int) {
         if let rewind = row["$rewindTo"] as? String {
             let index = order.firstIndex(of: rewind) ?? 0
             for id in order[index...] { byID.removeValue(forKey: id) }
@@ -666,13 +689,21 @@ private struct GeminiSession {
             }
         } else if row["sessionId"] is String, row["projectHash"] is String {
             if let kind = row["kind"] as? String { isSubagent = kind == "subagent" }
+            if let rows = row["messages"] as? [[String: Any]] {
+                for message in rows { add(message, dates: dates) }
+            } else if row["role"] != nil || row["type"] != nil {
+                // A Gemini event may repeat session fields on each row.
+                add(row, dates: dates, number: number)
+            }
         } else {
-            add(row, dates: dates)
+            add(row, dates: dates, number: number)
         }
     }
 
-    private mutating func add(_ row: [String: Any], dates: ScanDates) {
-        guard let id = row["id"] as? String else { return }
+    private mutating func add(_ row: [String: Any], dates: ScanDates, number: Int? = nil) {
+        // Anonymous records can still carry visible text. Keep their original
+        // row position as the stable fallback and prefer explicit IDs.
+        let id = row["id"] as? String ?? String(number ?? order.count + 1)
         if byID[id] == nil { order.append(id) }
         byID[id] = Message(row, dates: dates)
     }
@@ -690,21 +721,24 @@ private extension LocalScanner {
     ) throws -> FileOutcome {
         var outcome = FileOutcome()
         var textRemaining = textLimit
-        var recentCodex: [(number: Int, index: Int)] = []
+        var previousCodex: (number: Int, index: Int)?
 
         func append(_ message: ParsedMessage, number: Int) -> Bool {
-            if let format = message.equivalentCodexFormat {
-                recentCodex.removeAll { number - $0.number > 12 }
-                if let match = recentCodex.firstIndex(where: { candidate in
-                    let previous = outcome.messages[candidate.index]
-                    return previous.equivalentCodexFormat != format && previous.role == message.role
-                        && previous.text == message.text
-                }) {
-                    recentCodex.remove(at: match)
+            // Pair only adjacent visible copies. An intervening exchange
+            // means the user may be saying the same thing again intentionally.
+            if let format = message.equivalentCodexFormat, let last = previousCodex, number - last.number <= 12 {
+                let previous = outcome.messages[last.index]
+                let closeInTime: Bool
+                if let before = previous.timestamp, let after = message.timestamp {
+                    closeInTime = abs(after.timeIntervalSince(before)) <= 5
+                } else { closeInTime = true }
+                if closeInTime && previous.equivalentCodexFormat != format && previous.role == message.role &&
+                    previous.text.utf8.elementsEqual(message.text.utf8) {
+                    previousCodex = nil
                     return true
                 }
-                recentCodex.append((number, outcome.messages.count))
             }
+            previousCodex = message.equivalentCodexFormat == nil ? nil : (number, outcome.messages.count)
             let size = message.text.utf8.count
             guard outcome.messages.count < recordLimit, size <= textRemaining else {
                 outcome.limited = true
@@ -728,11 +762,14 @@ private extension LocalScanner {
                 if scannedKind == .geminiCLI, object?["kind"] as? String == "subagent" { return outcome }
                 let rows = document as? [[String: Any]] ?? object?["messages"] as? [[String: Any]]
                     ?? object?["conversation"] as? [[String: Any]]
+                if let object, rows != nil { outcome.observeProject(object) }
                 for (index, row) in (rows ?? object.map { [$0] } ?? []).enumerated() {
                     try Task.checkCancellation()
                     let number = index + 1
-                    outcome.observeProject(row)
-                    guard let message = parse(row, kind: scannedKind, number: number, dates: dates) else { continue }
+                    let message = parse(row, kind: scannedKind, number: number, dates: dates)
+                    if isWorkspaceHeader(row) { previousCodex = nil }
+                    if message != nil || isWorkspaceHeader(row) { outcome.observeProject(row) }
+                    guard let message else { continue }
                     if !append(message, number: number) { break }
                 }
                 return outcome
@@ -768,16 +805,24 @@ private extension LocalScanner {
                 outcome.invalidLines += 1
                 return true
             }
-            outcome.observeProject(row)
+            if geminiSession == nil, kind == .fullImport, outcome.messages.isEmpty,
+               row["sessionId"] is String, row["projectHash"] is String, row["payload"] == nil,
+               row["message"] == nil { geminiSession = GeminiSession() }
             if geminiSession != nil {
-                geminiSession?.apply(row, dates: dates)
+                if row["projectHash"] is String || humanRole(row["type"]) != nil || row["type"] as? String == "gemini" {
+                    outcome.observeProject(row)
+                }
+                geminiSession?.apply(row, dates: dates, number: ordinal)
                 if (geminiSession?.count ?? 0) > entryLimit {
                     outcome.limited = true
                     return false
                 }
                 return true
             }
-            guard let message = parse(row, kind: kind, number: ordinal, dates: dates) else { return true }
+            let message = parse(row, kind: kind, number: ordinal, dates: dates)
+            if isWorkspaceHeader(row) { previousCodex = nil }
+            if message != nil || isWorkspaceHeader(row) { outcome.observeProject(row) }
+            guard let message else { return true }
             return append(message, number: ordinal)
         }
 
@@ -822,7 +867,13 @@ private extension LocalScanner {
         return outcome
     }
 
+    static func isWorkspaceHeader(_ row: [String: Any]) -> Bool {
+        guard let kind = row["type"] as? String else { return false }
+        return kind == "session_meta" || kind == "turn_context"
+    }
+
     static func parse(_ row: [String: Any], kind: SourceKind, number: Int, dates: ScanDates) -> ParsedMessage? {
+        guard !isMetadata(row) else { return nil }
         let type = row["type"] as? String
         let timestamp = dates.parse(row["timestamp"] ?? row["created_at"] ?? row["at"])
         switch kind {
@@ -831,7 +882,7 @@ private extension LocalScanner {
                 return nil
             }
             if type == "event_msg", let role = ["user_message": "user", "agent_message": "assistant"][payloadType],
-               let text = cleanText(payload["message"] as? String) {
+               let text = cleanText(payload["message"] as? String), !isCodexContext(text, role: role) {
                 return ParsedMessage(role: role, text: text, timestamp: timestamp, key: String(number),
                                      equivalentCodexFormat: "event")
             }
@@ -842,9 +893,7 @@ private extension LocalScanner {
             }
             return nil
         case .claudeCode:
-            guard row["isMeta"] as? Bool != true, row["isCompactSummary"] as? Bool != true,
-                  let role = humanRole(type), let message = row["message"] as? [String: Any],
-                  let text = contentText(message["content"]) else { return nil }
+            guard let (role, text) = authorMessage(row) else { return nil }
             return ParsedMessage(role: role, text: text, timestamp: timestamp, key: row["uuid"] as? String ?? String(number))
         case .geminiCLI:
             return GeminiSession.Message(row, dates: dates).parsed(id: row["id"] as? String ?? String(number))
@@ -878,21 +927,51 @@ private extension LocalScanner {
             return .antigravity
         case "user.message", "assistant.message":
             return .githubCopilotCLI
-        case "progress", "summary", "queue-operation", "file-history-snapshot", "last-prompt", "system":
-            return .claudeCode
+        case "gemini":
+            return .geminiCLI
         default:
-            if row["isMeta"] as? Bool == true || row["isCompactSummary"] as? Bool == true ||
-                (humanRole(type) != nil && row["message"] is [String: Any]) {
+            if humanRole(type) != nil && row["message"] is [String: Any] {
                 return .claudeCode
             }
             return .genericFolder
         }
     }
 
+    static func isMetadata(_ row: [String: Any]) -> Bool {
+        if row["isMeta"] as? Bool == true || row["isCompactSummary"] as? Bool == true { return true }
+        for value in [row["type"], row["role"]] {
+            switch (value as? String)?.lowercased() {
+            case "progress", "summary", "queue-operation", "file-history-snapshot", "last-prompt", "system",
+                 "developer", "tool", "tool_result", "tool_use", "function_call", "function_call_output",
+                 "thinking", "assistant.message_delta", "run_command": return true
+            default: continue
+            }
+        }
+        return false
+    }
+
+    static func authorMessage(_ row: [String: Any]) -> (role: String, text: String)? {
+        var message = row
+        var role: String?
+        // Progress and tool records can carry a nested copy of a real message.
+        // A forwarded assistant quotation must not become a user decision.
+        for _ in 0..<5 {
+            guard !isMetadata(message) else { return nil }
+            for marker in [message["role"], message["sender"], message["type"]] {
+                if role != "assistant", let speaker = humanRole(marker) { role = speaker }
+            }
+            if let nested = message["message"] as? [String: Any] {
+                message = nested
+                continue
+            }
+            guard let role, let text = contentText(message["content"] ?? message["text"] ?? message["message"]) else { return nil }
+            return (role, text)
+        }
+        return nil
+    }
+
     static func parseGeneric(_ row: [String: Any], number: Int, dates: ScanDates) -> ParsedMessage? {
-        let message = row["message"] as? [String: Any] ?? row
-        guard let role = humanRole(message["role"] ?? row["sender"] ?? row["type"]),
-              let text = contentText(message["content"] ?? message["text"] ?? message["message"]) else { return nil }
+        guard let (role, text) = authorMessage(row) else { return nil }
         let timestamp = dates.parse(row["timestamp"] ?? row["created_at"] ?? row["createdAt"])
         return ParsedMessage(role: role, text: text, timestamp: timestamp, key: row["id"] as? String ?? String(number))
     }
@@ -926,7 +1005,8 @@ private extension LocalScanner {
         guard role == "user" else { return false }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return (trimmed.hasPrefix("<environment_context>") && trimmed.hasSuffix("</environment_context>"))
-            || (trimmed.hasPrefix("# AGENTS.md instructions") && trimmed.contains("<INSTRUCTIONS>"))
+            || (trimmed.hasPrefix("# AGENTS.md instructions") && trimmed.contains("<INSTRUCTIONS>")
+                && (!trimmed.contains("</INSTRUCTIONS>") || trimmed.hasSuffix("</INSTRUCTIONS>")))
     }
 
     static func antigravityPrompt(_ content: String) -> String {

@@ -19,6 +19,13 @@
   let shareReaderAttempt = 0;
   let session = null;
   let lockedDraft = null;
+  let lockedSaveState = null;
+  let sealingLockedDraft = false;
+  const saveStates = new WeakMap();
+  const conversationSizes = new WeakMap();
+  let pendingProject = null;
+  let recordProjectDraft = null;
+  let verifyingCopy = 0;
   let browsingSample = false;
   let sampleClassification = null;
   let selectedRecord = null;
@@ -48,7 +55,7 @@
         brief: openBrief,
         commit: async (data,next) => {
           if (busy || continuityData()!==data) throw new Error("The vault has changed. Reopen Home.");
-          if (browsingSample) { sampleHome=next; renderLibrary(); return; }
+          if (browsingSample) { sampleHome=next; refreshAfterProjectEdit(); return; }
           const runID=generation, current=session;
           setBusy(true);
           try {
@@ -56,15 +63,23 @@
             if (generation!==runID || current!==session) throw new Error("The vault has changed.");
             session={...current, data:next, encrypted, briefDirty:false};
             activity?.clear();
-            renderLibrary();
-            status("Updated locally. Save the encrypted vault to keep your changes.");
+            refreshAfterProjectEdit();
+            status(""); // Home and the always-visible save state acknowledge this edit.
           } finally {
             if (generation===runID) setBusy(false);
           }
         }
       });
     }
-    continuityView.open();
+    const scope = pendingProject;
+    pendingProject = null;
+    continuityView.open(scope ?? undefined);
+  }
+  function openProject(id) {
+    if (busy || !session || !localInference.projectList(session.data).some(item => item.id === id)) return;
+    pendingProject = id;
+    showWorkspaceTab("home");
+    byId("workspace-title").focus();
   }
   let editingProject = null;
   let briefView = null;
@@ -108,13 +123,61 @@
     node.classList.toggle("problem", error);
   }
 
+  // Each successful edit replaces the session object. Unknown snapshots default
+  // to unsaved, including edits made after a download was requested.
+  function saveState() {
+    if (!session) return null;
+    return heldInferenceEvents.length ? "dirty" : saveStates.get(session) ?? "dirty";
+  }
+
+  function refreshSaveState() {
+    const state = saveState();
+    const container = byId("vault-persistence");
+    container.hidden = !state;
+    container.dataset.state = state || "";
+    byId("vault-save-state").textContent = {
+      new: "New vault · save before closing",
+      dirty: "Unsaved changes · save before closing",
+      opened: "Opened from a saved file",
+      requested: "Save requested · check the file",
+      written: "Saved to an encrypted file",
+      verified: "Encrypted copy verified",
+    }[state] || "";
+    byId("verify-vault").hidden = state !== "requested";
+    byId("verify-vault").disabled = busy;
+  }
+
+  async function verifySavedCopy() {
+    const input = byId("verify-vault-file");
+    const file = input.files[0];
+    input.value = "";
+    if (busy || !file || saveState() !== "requested") return;
+    const current = session, check = ++verifyingCopy;
+    try {
+      const same = file.size <= vaultCore.maxDocument && await file.text() === current.encrypted;
+      if (check !== verifyingCopy || current !== session || busy) return;
+      if (!same) {
+        status("That file differs from this vault. Choose the latest saved copy or save again.",true);
+        return;
+      }
+      saveStates.set(current,"verified");
+      refreshSaveState();
+      status("Encrypted copy verified. To continue editing later, choose Open a saved vault and select that file.");
+    } catch {
+      if (check === verifyingCopy && current === session) status("Could not read that copy. Check its location and try again.",true);
+    }
+  }
+
   function setBusy(next) {
     busy = next;
     byId("discover-projects").disabled = busy;
     if (busy) briefView?.clear();
     else if (workspaceTab === "projects") renderProjects();
     else if (workspaceTab === "home") home();
-    for (const id of ["authenticate-button", "explore-sample", "save", "import", "prepare-share", "project-save", "library-projects"]) byId(id).disabled = busy;
+    for (const id of ["authenticate-button", "explore-sample", "save", "import", "prepare-share", "project-save", "library-projects",
+      "edit-topics","new-record-project","open-record-project","record-project-create","record-project-cancel","record-project-name",
+      "record-project-description","project-name","project-description","project-cancel"]) byId(id).disabled = busy;
+    refreshSaveState();
     renderAISources();
     refreshInferenceControls();
   }
@@ -124,14 +187,24 @@
     const enabled = data?.localInferenceEnabled === true;
     const qwen = usingQwen();
     const records = data?.records ?? [];
-    const pending = records.reduce((count, record) => count + Number(needsClassification(data, record, qwen)), 0);
+    let pending=0, corrected=0;
+    for (const record of records) {
+      if (activity.topics.get(data,record)!==null) corrected++;
+      else if (needsClassification(data,record,qwen)) pending++;
+    }
+    const eligible = records.length - corrected;
+    byId("topics-protected").hidden = !corrected;
+    byId("topics-protected").textContent = corrected ?
+      corrected.toLocaleString() + (corrected===1 ? " corrected message is" : " corrected messages are") +
+      " excluded from every run, including Reclassify all. Choose Use model result in Dataset to include one again." : "";
     const running = Boolean(inferenceRun);
     const selectedFile = byId("classification-model").files[0];
     const file = selectedFile || installer?.file;
     byId("classification-installer").disabled = busy;
     byId("inference-state").textContent = running ? "Running on this device." :
       !records.length ? "Import a transcript in Dataset to start." :
-      qwen ? pending.toLocaleString() + " of " + records.length.toLocaleString() + " messages remaining for Qwen." :
+      !eligible ? "All messages have manual corrections." :
+      qwen ? pending.toLocaleString() + " of " + eligible.toLocaleString() + " messages remaining for Qwen." :
       enabled ? pending ? "New records are ready to classify." : "All imported records have been checked." :
         "Classification is off.";
     byId("classification-engine").disabled = busy;
@@ -146,13 +219,13 @@
       byId("classification-model-state").classList.toggle("problem", Boolean(classificationError));
     }
     byId("classify-one").hidden = !qwen || running;
-    byId("classify-one").disabled = busy || !file || !records.length;
+    byId("classify-one").disabled = busy || !file || !eligible;
     byId("enable-inference").hidden = enabled || running || (qwen && !pending);
     byId("tag-new-records").hidden = !enabled || running || (qwen && !pending);
     byId("enable-inference").textContent = qwen ? "Classify remaining" : "Start classification";
     byId("tag-new-records").textContent = qwen ? "Classify remaining" : "Classify new records";
     byId("reclassify-all").hidden = running || !records.some(record => hasTags(data.recordTags, record));
-    byId("reclassify-all").disabled = busy || (qwen && !file);
+    byId("reclassify-all").disabled = busy || !eligible || (qwen && !file);
     byId("disable-inference").hidden = !enabled || running || browsingSample;
     for (const id of ["enable-inference", "tag-new-records"]) byId(id).disabled = busy || !pending || (qwen && !file);
     byId("disable-inference").disabled = busy;
@@ -162,6 +235,7 @@
     pause.textContent = inferenceRun?.paused ? "Resume" : "Pause";
     byId("cancel-inference").hidden = !inferenceRun || inferenceRun.saving;
     byId("cancel-inference").disabled = inferenceRun?.canceled === true;
+    activity?.refresh();
   }
 
   function hasTags(tags, record) {
@@ -196,23 +270,20 @@
     return Array.isArray(data?.inferenceEvents) ? data.inferenceEvents : [];
   }
 
+  function historyParts() {
+    return [savedInferenceEvents(classificationData()),heldInferenceEvents,inferenceRun?.events];
+  }
+
   function renderInferenceLog() {
     const data = classificationData();
-    const events = [...savedInferenceEvents(data), ...heldInferenceEvents, ...(inferenceRun?.events ?? [])];
-    let totalTokens = 0, qwenInput = 0, qwenOutput = 0;
-    for (const event of events) {
-      const input = Number.isSafeInteger(event?.inputTokens) ? event.inputTokens : 0;
-      if (event?.engine === "qwen") {
-        qwenInput += input;
-        qwenOutput += Number.isSafeInteger(event.outputTokens) ? event.outputTokens : 0;
-      } else totalTokens += input;
-    }
-    byId("inference-log-count").textContent = events.length.toLocaleString();
-    byId("inference-log-tokens").textContent = totalTokens.toLocaleString();
-    byId("llm-totals").hidden = !qwenInput && !qwenOutput;
-    byId("llm-log-tokens").textContent = qwenInput.toLocaleString() + " in · " + qwenOutput.toLocaleString() + " out";
-    byId("inference-log-empty").hidden = events.length > 0;
-    const pages = Math.max(1, Math.ceil(events.length / perPage));
+    const parts = historyParts();
+    const stats = activity.summary(parts);
+    byId("inference-log-count").textContent = stats.length.toLocaleString();
+    byId("inference-log-tokens").textContent = stats.terms.toLocaleString();
+    byId("llm-totals").hidden = !stats.input && !stats.output;
+    byId("llm-log-tokens").textContent = stats.input.toLocaleString() + " in · " + stats.output.toLocaleString() + " out";
+    byId("inference-log-empty").hidden = stats.length > 0;
+    const pages = Math.max(1, Math.ceil(stats.length / perPage));
     inferenceLogPage = Math.min(inferenceLogPage, pages - 1);
     byId("inference-log-paging").hidden = pages <= 1;
     byId("inference-log-previous").disabled = inferenceLogPage === 0;
@@ -222,8 +293,19 @@
       recordsByID.set(data.records, new Map(data.records.map(record => [record.id, record])));
     }
     const records = data && recordsByID.get(data.records);
-    const end = events.length - inferenceLogPage * perPage;
-    const rows = events.slice(Math.max(0, end - perPage), end).reverse().map(event => {
+    // Traverse only the rows being displayed. Avoid flattening thousands of
+    // saved events together with the growing live batch on every completion.
+    const end = stats.length - inferenceLogPage * perPage;
+    const visible = [];
+    let offset = 0;
+    for (const part of parts) {
+      if (!part?.length) continue;
+      const from = Math.max(0,end - perPage - offset);
+      const to = Math.min(part.length,end-offset);
+      if (to>from) visible.push(...part.slice(from,to));
+      offset += part.length;
+    }
+    const rows = visible.reverse().map(event => {
       const item = document.createElement("li");
       const record = records?.get(event?.recordID);
       const content = document.createElement("div");
@@ -253,7 +335,18 @@
       if (record) {
         const excerpt = document.createElement("p");
         excerpt.className = "classification-excerpt";
-        excerpt.textContent = record.text.slice(0, 280) + (record.text.length > 280 ? "…" : "");
+        if (!qwen && event.inputFingerprint) {
+          excerpt.textContent = "Checking saved input…";
+          localInference.verifiedExcerpt(record,event).then(text => {
+            if (!excerpt.isConnected) return;
+            excerpt.textContent = text === null ? "Original input unavailable. The message changed." :
+              text ? "Verified input · " + text : "No request remained after removing metadata.";
+          }).catch(() => { if (excerpt.isConnected) excerpt.textContent = "Couldn’t verify the original input."; });
+        } else {
+          // The current dataset text can differ from a historic model input.
+          const label = qwen ? "Current record · " : "Current record · historical input unverified · ";
+          excerpt.textContent = label + record.text.slice(0,280) + (record.text.length > 280 ? "…" : "");
+        }
         content.append(excerpt);
       }
       const results = document.createElement("div");
@@ -270,6 +363,12 @@
         legacy.className = "hint";
         legacy.textContent = "Previous project results · " + event.projectNames.join(", ");
         results.append(legacy);
+      }
+      if (record && activity.topics.get(data,record)!==null) {
+        const correction=document.createElement("span");
+        correction.className="hint";
+        correction.textContent="Your correction · "+tagsForRecord(record).join(" · ");
+        results.append(correction);
       }
       item.append(content, results);
       return item;
@@ -294,7 +393,10 @@
   // picks it up without racing an edit, share, import, or close.
   function rememberBrief(data, project, cache) {
     if (!cache || session?.data !== data || busy) return;
+    const previous = saveState();
     session = { ...session, data: ProjectBrief.remember(data, project, cache), briefDirty: true };
+    // Derived metadata does not change the user's evidence or decisions.
+    saveStates.set(session,previous);
     if (workspaceTab === "home") home();
   }
 
@@ -348,6 +450,15 @@
       const actions = document.createElement("div");
       actions.className = "inference-actions";
       actions.append(browse, brief, edit);
+      if (matches) {
+        const open = document.createElement("button");
+        open.type = "button";
+        open.className = "open-project";
+        open.textContent = "Open on Home";
+        open.disabled = busy;
+        open.addEventListener("click", () => openProject(project.id));
+        actions.append(open);
+      }
       item.append(title, description, count, actions);
       return item;
     });
@@ -355,39 +466,101 @@
     renderProjectEvidence();
   }
 
+  function conversationSize(data,record) {
+    if (!conversationSizes.has(data.records)) {
+      const sizes = new Map();
+      for (const message of data.records) {
+        const key = localInference.conversationKey(message);
+        sizes.set(key,(sizes.get(key) || 0) + 1);
+      }
+      conversationSizes.set(data.records,sizes);
+    }
+    const count = conversationSizes.get(data.records).get(localInference.conversationKey(record));
+    return count.toLocaleString() + (count === 1 ? " message" : " messages");
+  }
+
+  function beginRecordProject() {
+    const record = selectedRecord;
+    if (!session || busy || !record || !session.data.records.includes(record)) return;
+    const dialog = byId("record-project");
+    if (dialog.open) return;
+    recordProjectDraft = { owner: session, record };
+    byId("record-project-source").textContent = [record.sourceName,record.relativePath].filter(Boolean).join(" · ");
+    byId("record-project-scope").textContent = "This includes the whole conversation (" +
+      conversationSize(session.data,record) + "). You can remove it later in Projects.";
+    dialog.showModal();
+    byId("record-project-name").focus();
+  }
+
+  function closeRecordProject() {
+    recordProjectDraft = null;
+    const dialog = byId("record-project");
+    if (dialog.open) dialog.close();
+    byId("record-project-name").value = "";
+    byId("record-project-description").value = "";
+    for (const id of ["record-project-source","record-project-scope","record-project-error"]) byId(id).textContent = "";
+  }
+
   async function saveProject(event) {
     event.preventDefault();
     if (!session || busy) return;
-    const name = byId("project-name").value.trim();
-    const description = byId("project-description").value.trim();
-    if (!name || !description || name.length > 55 || description.length > 500) {
-      status("Enter a project name and a short description.", true);
+    const fromRecord = event.target === byId("record-project-form");
+    const draft = fromRecord ? recordProjectDraft : null;
+    if (fromRecord && (!draft || !byId("record-project").open)) return;
+    const error = message => {
+      if (fromRecord) byId("record-project-error").textContent = message;
+      else status(message,true);
+    };
+    const prefix = fromRecord ? "record-project-" : "project-";
+    const name = byId(prefix + "name").value.trim();
+    const description = byId(prefix + "description").value.trim() || "Conversations about " + name + ".";
+    if (!name || name.length > 55 || description.length > 500) {
+      error("Enter a name up to 55 characters. The optional description can be up to 500 characters.");
       return;
     }
     const active = generation;
-    const { data, key, salt } = session;
-    const projects = localInference.projectList(data);
-    if (projects.some(project => project.id !== editingProject && project.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
-      status("Choose a different project name.", true);
+    const owner = session;
+    const { data, key, salt } = owner;
+    if (draft && (owner !== draft.owner || !data.records.includes(draft.record))) {
+      error("The conversation changed. Cancel and open it again.");
       return;
     }
-    const id = editingProject ?? crypto.randomUUID();
+    const projects = localInference.projectList(data);
+    const existing = fromRecord ? null : editingProject;
+    if (projects.some(project => project.id !== existing &&
+        !project.name.localeCompare(name, undefined, {sensitivity:"base"}))) {
+      error("Choose a different project name.");
+      return;
+    }
+    const id = existing ?? crypto.randomUUID();
     const project = { id, name, description };
     const updated = projects.some(project => project.id === id)
       ? projects.map(existing => existing.id === id ? project : existing) : [...projects, project];
     setBusy(true);
     try {
-      const next = { ...data, projects: updated };
+      const projectData = { ...data, projects: updated };
+      const next = draft ? localInference.withEvidenceDecision(projectData,project,draft.record,"include") : projectData;
       const encrypted = await vaultCore.sealVault(next, key, salt, reader);
-      if (active !== generation) return;
-      session = { ...session, data: next, encrypted, briefDirty: false };
+      if (active !== generation || owner !== session || (draft && draft !== recordProjectDraft)) return;
+      session = { ...owner, data: next, encrypted, briefDirty: false };
       activity?.clear();
-      resetProjectForm();
-      status("Project saved. Save the encrypted vault to keep the changes.");
-    } catch (error) {
-      if (active === generation) status(error.message, true);
+      pendingProject = id;
+      refreshAfterProjectEdit();
+      if (draft) {
+        closeRecordProject();
+        status("Project created with the whole conversation. Save the encrypted vault to keep it.");
+      } else {
+        resetProjectForm();
+        status(existing ? "Project updated. Save the encrypted vault to keep the changes." :
+          "Project created. Choose Manage conversations or add a chat from Dataset.");
+      }
+    } catch (problem) {
+      if (active === generation) error(problem.message || "The project could not be saved.");
     } finally {
-      if (active === generation) setBusy(false);
+      if (active === generation) {
+        setBusy(false);
+        if (draft && pendingProject === id) openProject(id);
+      }
     }
   }
 
@@ -522,6 +695,7 @@
       const encrypted = await vaultCore.sealVault(next, key, salt, reader);
       if (active !== generation) return;
       session = { ...session, data: next, encrypted, briefDirty: false };
+      pendingProject = project.id;
       activity?.clear();
       const message = action === "include" ? "Conversation added to " + project.name + "." : "Project updated.";
       status(message + " Save the encrypted vault to keep the change.");
@@ -530,9 +704,7 @@
     } finally {
       if (active === generation) {
         setBusy(false);
-        const current = selectedRecord;
-        renderLibrary();
-        if (current && filtered.includes(current)) showRecord(current, workspaceTab === "dataset" && current === record);
+        refreshAfterProjectEdit(record);
       }
     }
   }
@@ -556,8 +728,10 @@
     const message = run.paused ? "Paused. " : "";
     const volume = run.qwen ? run.inputTokens.toLocaleString() + " in · " + run.outputTokens.toLocaleString() + " out"
       : run.inputTokens.toLocaleString() + " terms";
+    const eta = activity.estimate(run);
     byId("inference-progress").textContent = message + "Checked " + run.completed + " of " + run.total +
-      " records · " + volume;
+      " records · " + volume + (eta ? " · " + eta : "");
+    activity.refresh();
     const progress = byId("classification-progress");
     progress.max = run.total || 1;
     progress.value = run.completed;
@@ -596,8 +770,9 @@
     const qwen = usingQwen();
     const override = qwen ? byId("classification-model").files[0] : null;
     if (qwen && !override && !installer?.file) return;
-    let pending = scope === "all" ? data.records : data.records.filter(record => needsClassification(data, record, qwen));
-    if (scope === "one") pending = (pending.length ? pending : data.records).slice(0, 1);
+    const eligible = data.records.filter(record=>activity.topics.get(data,record)===null);
+    let pending = scope === "all" ? eligible : eligible.filter(record => needsClassification(data, record, qwen));
+    if (scope === "one") pending = (pending.length ? pending : eligible).slice(0, 1);
     if (!pending.length) return;
     const run = {
       events: [], inputTokens: 0, outputTokens: 0, invalid: 0,
@@ -670,6 +845,10 @@
             run.outputTokens += evaluation.outputTokens;
           } else {
             evaluation = localInference.evaluate(record.text);
+            if (evaluation.cleaned) {
+              evaluation.evidence = await localInference.inputEvidence(record.text,true);
+              if (!current()) return;
+            }
           }
           const skipped = qwen && evaluation.skipped === true;
           const invalidOutput = qwen && !skipped && !evaluation.valid;
@@ -687,7 +866,7 @@
             id: crypto.randomUUID(), recordID: record.id, timestamp: Date.now(), inputTokens: evaluation.inputTokens,
             tags: invalidOutput ? [] : evaluation.tags, projectNames: [],
             ...(qwen ? { engine: "qwen", outputTokens: evaluation.outputTokens,
-              truncated: evaluation.truncated, cleaned: !!evaluation.cleaned, skipped, invalidOutput } : {}),
+              truncated: evaluation.truncated, cleaned: !!evaluation.cleaned, skipped, invalidOutput } : evaluation.evidence ?? {}),
           });
           run.completed += 1;
         }
@@ -728,9 +907,16 @@
           }
         } catch {
           if (active === generation) {
+            // Keep completed labels paired with their pending evaluations.
+            // Retrying Save or Lock must not produce a history without tags.
+            if (vault && (completed || qwen)) {
+              session = {...vault,data:{...data,localInferenceEnabled:true,
+                recordTags:run.tags,recordTagEngines:run.engines}};
+            }
             heldInferenceEvents.push(...run.events);
             run.events = [];
-            status("The latest classification history is available for this session. The vault could not be updated.", true);
+            renderLibrary();
+            status("The latest classification results are unsaved in this session. Retry Save encrypted vault before closing.", true);
             byId("inference-progress").textContent = "Classification results could not be saved.";
           }
         }
@@ -773,6 +959,11 @@
     }
   }
 
+  // Requesting a download is not evidence that the browser wrote the file.
+  function requiresDiscard(mode) {
+    return Boolean(lockedDraft && mode !== "resume" && ["dirty","requested"].includes(lockedSaveState));
+  }
+
   function updateGate() {
     const mode = byId("action").value;
     byId("open-fields").hidden = mode !== "open";
@@ -780,6 +971,16 @@
     byId("confirm-fields").hidden = mode !== "create";
     byId("confirm").required = mode === "create";
     byId("authenticate-button").textContent = mode === "create" ? "Create vault" : "Unlock vault";
+    const reminder = byId("locked-save-note");
+    const needsSave = lockedDraft && ["dirty","new","requested"].includes(lockedSaveState);
+    reminder.hidden = !needsSave;
+    reminder.textContent = !needsSave ? "" : mode === "resume" ?
+      "This encrypted session lasts only in this window. Resume and save or check your file before closing." :
+      "Opening another vault replaces this session. Choose Resume this session first to keep unsaved work.";
+    const discard = requiresDiscard(mode);
+    byId("discard-session").hidden = !discard;
+    byId("discard-confirmed").checked = false;
+    byId("discard-confirmed").required = discard;
   }
 
   function setSampleMode(enabled) {
@@ -814,7 +1015,7 @@
       const meta = document.createElement("span");
       meta.className = "result-meta";
       const sourceMatches = query && record.sourceName.toLocaleLowerCase().includes(query);
-      meta.textContent = [record.role, record.relativePath || record.sourceName,
+      meta.textContent = [activity.topics.get(classificationData(),record)!==null ? "Corrected" : "", record.role, record.relativePath || record.sourceName,
         sourceMatches && record.relativePath ? record.sourceName : ""].filter(Boolean).join(" · ") + " · ";
       const snippet = document.createElement("span");
       snippet.className = "result-snippet";
@@ -888,22 +1089,39 @@
     byId("spatial-view").hidden = !spatial || !filtered.length;
   }
 
-  function renderLibrary() {
+  function refreshAfterProjectEdit(focusRecord) {
+    const current = selectedRecord;
+    renderLibrary();
+    if (current && filtered.includes(current)) showRecord(current, workspaceTab === "dataset" && current === focusRecord);
+  }
+
+  function renderLibrary(retain) {
     const records = libraryRecords();
     if (!records) return;
     const query = byId("search").value.trim().toLocaleLowerCase();
     const projects = new Map(localInference.projectList(continuityData()).map(project => [project.id, project.name]));
-    filtered = query ? records.filter(record => [record.text, record.role, record.relativePath, record.sourceName,
-      ...tagsForRecord(record), ...projectNamesForRecord(record, projects)]
-      .some(value => value.toLocaleLowerCase().includes(query))) : records;
+    const data=classificationData(), manualOnly=byId("only-corrections").checked;
+    const corrected=data?.manualTopics ? Object.keys(data.manualTopics).length : 0;
+    byId("correction-count").textContent="("+corrected.toLocaleString()+")";
+    filtered = query || manualOnly ? records.filter(record =>
+      (!manualOnly || activity.topics.get(data,record)!==null) &&
+      (!query || [record.text, record.role, record.relativePath, record.sourceName,
+        ...tagsForRecord(record), ...projectNamesForRecord(record, projects)]
+        .some(value => value.toLocaleLowerCase().includes(query)))) : records;
+    const keep = retain ? filtered.indexOf(retain) : -1;
+    if (keep>=0) {
+      currentPage=Math.floor(keep/perPage);
+      currentPosition=keep;
+    }
     const count = records.length.toLocaleString() + (records.length === 1 ? " interaction" : " interactions");
     byId("summary").textContent = browsingSample ? count + " · Fictional conversations" : count;
-    byId("empty").textContent = query ? (filtered.length
+    byId("empty").textContent = query || manualOnly ? (filtered.length
       ? filtered.length.toLocaleString() + (filtered.length === 1 ? " matching interaction." : " matching interactions.")
-      : "No matches. Try another word or clear the search.") : records.length ? "" : "Import a transcript to see its messages here.";
+      : manualOnly ? "No corrections match. Clear My corrections to see other messages." : "No matches. Try another word or clear the search.") : records.length ? "" : "Import a transcript to see its messages here.";
     updateView(view);
     if (view === "spatial") renderSpatial();
     else renderList();
+    if (keep>=0) showRecord(retain,false);
   }
 
   function changeView(next) {
@@ -935,6 +1153,15 @@
     byId("detail-projects").hidden = !names.length;
     byId("detail-projects").textContent = names.map(name => "Project: " + name).join(" · ");
     const picker = byId("add-to-project");
+    byId("new-record-project").hidden = !record || !data;
+    byId("add-scope").textContent = projects.length ?
+      "Includes the whole conversation (" + conversationSize(data,record) + ")." : "";
+    const open = byId("open-record-project");
+    const target = included.includes(pendingProject) ? pendingProject : included[0];
+    open.hidden = !target;
+    open.dataset.project = target || "";
+    open.textContent = target && names.length > 1 ?
+      "Open " + projects.find(item => item.id === target).name + " on Home" : "Open on Home";
     picker.hidden = projects.length === 0;
     picker.open = false;
     byId("library-projects").replaceChildren(...projects.map(project => {
@@ -954,16 +1181,56 @@
     byId("detail-text").textContent = record?.text ?? "";
     const tags = record ? tagsForRecord(record) : [];
     byId("detail-tags").hidden = !tags.length;
-    byId("detail-tags").textContent = tags.join(" · ");
+    const data=classificationData();
+    const corrected=activity.topics.get(data,record)!==null;
+    byId("detail-tags").textContent = (corrected ? "Your correction · " : "") + tags.join(" · ");
+    const prior=record && modelTopics(data,record);
+    byId("detail-topic-model").hidden=!corrected;
+    byId("detail-topic-model").textContent=corrected ?
+      "Last model result · " + (prior ? prior.join(" · ") || "Unclassified" : "No result yet") : "";
     renderRecordProjects(record);
     if (record && focus) byId("detail-title").focus();
   }
 
+  function modelTopics(data,record) {
+    return hasTags(data?.recordTags,record) ? data.recordTags[record.id].filter(value=>typeof value==="string") : null;
+  }
+
   function tagsForRecord(record) {
-    const tags = classificationData()?.recordTags;
-    return tags && Object.hasOwn(tags, record.id) && Array.isArray(tags[record.id])
-      ? tags[record.id].filter(tag => typeof tag === "string")
-      : [];
+    const data=classificationData();
+    const labels=activity.topics.get(data,record) ?? modelTopics(data,record);
+    return labels ? labels.length ? labels : ["Unclassified"] : [];
+  }
+
+  function editTopics() {
+    const record=selectedRecord, before=classificationData(), owner=session, active=generation;
+    if (busy || !record || !before || !libraryRecords()?.includes(record)) return;
+    const temporary=browsingSample;
+    // The sample's classification exercise uses only garden records. Edits
+    // to any other fictional row also live only until the sample is closed.
+    const data=temporary ? {...before,records:libraryRecords()} : before;
+    activity.topics.open({data,record,model:modelTopics(before,record),labels:localInference.topicLabels(),temporary,
+      commit:async next=>{
+        const current=()=>active===generation && before===classificationData() && owner===session && selectedRecord===record;
+        if (!current() || busy) throw new Error("The message changed.");
+        setBusy(true);
+        try {
+          if (temporary) {
+            sampleClassification={...next,records:before.records};
+          } else {
+            const encrypted=await vaultCore.sealVault(next,owner.key,owner.salt,reader);
+            if (!current()) throw new Error("The message changed.");
+            session={...owner,data:next,encrypted,briefDirty:false};
+          }
+          renderLibrary(record);
+          const changed=activity.topics.get(next,record)===null ? "Model result restored." : "Topic correction applied.";
+          status(changed + (selectedRecord ? "" : " This message no longer matches your filter.") +
+            (temporary ? " Clears on exit." : " Save the encrypted vault to keep the change."));
+        } finally {
+          if (active===generation) setBusy(false);
+        }
+      }
+    });
   }
 
   function clearGate() {
@@ -1172,6 +1439,8 @@
         if (session !== owner || sharingDraft?.preview !== preview) return;
         preview.ownerCopy = encrypted;
         session = { ...owner, data, encrypted };
+        saveStates.set(session,"requested");
+        refreshSaveState();
         renderCorrespondences();
       }
       downloadShareFile("index.html", new Blob([preview.ownerCopy], {type: "text/html;charset=utf-8"}));
@@ -1196,6 +1465,10 @@
       if (sharingDraft?.preview !== preview || byId("share-map-copy").files[0] !== file) return;
       if (!match) throw new Error("Choose the encrypted index.html saved for this share.");
       preview.mapVerified = true;
+      if (session?.encrypted === preview.ownerCopy) {
+        saveStates.set(session,"verified");
+        refreshSaveState();
+      }
       refreshShareSave();
       shareStatus("Your saved vault contains this correspondence table.");
     } catch (error) {
@@ -1261,6 +1534,19 @@
   }
 
   function lock(message = "Vault locked. Unlock to keep working.", retainDraft = true) {
+    // Hiding an already locked window must not increment the generation and
+    // invalidate the only pending encrypted copy. Page unload still clears it.
+    if (retainDraft && sealingLockedDraft) {
+      clearGate();
+      return;
+    }
+    verifyingCopy++;
+    byId("verify-vault-file").value = "";
+    closeRecordProject();
+    activity.topics.close();
+    byId("only-corrections").checked=false;
+    byId("correction-count").textContent="";
+    pendingProject = null;
     cancelRevision?.();
     continuityView?.clear();
     continuityView=null;
@@ -1268,10 +1554,14 @@
     setSampleMode(false);
     const previous = session;
     const pending = retainDraft && previous ? [...heldInferenceEvents, ...(inferenceRun?.events ?? [])] : [];
-    const history = pending.length ? classificationSnapshot(previous.data, pending, inferenceRun, false) : previous?.data;
+    const completed = Boolean(inferenceRun?.saving && inferenceRun.completed === inferenceRun.total);
+    const history = pending.length ? classificationSnapshot(previous.data, pending, inferenceRun, completed) : previous?.data;
     generation += 1;
     const lockGeneration = generation;
-    if (previous) lockedDraft = retainDraft ? previous.encrypted : null;
+    if (previous) {
+      lockedDraft = retainDraft ? previous.encrypted : null;
+      lockedSaveState = retainDraft ? saveState() : null;
+    }
     session = null;
     briefView?.clear();
     availableHistories = {};
@@ -1306,8 +1596,12 @@
     filtered = [];
     currentPage = 0;
     currentPosition = 0;
-    const sealDraft = pending.length > 0 || Boolean(retainDraft && previous?.briefDirty);
-    setBusy(sealDraft);
+    // Rebuilding a derived brief index changes no evidence or edits. Until
+    // the requested download is verified retain the exact ciphertext the user
+    // was given. A cache can be rebuilt, their downloaded bytes cannot.
+    sealingLockedDraft = pending.length > 0 ||
+      Boolean(retainDraft && previous?.briefDirty && lockedSaveState !== "requested");
+    setBusy(sealingLockedDraft);
     clearGate();
     byId("transcripts").value = "";
     byId("search").value = "";
@@ -1330,13 +1624,20 @@
     byId("action").value = lockedDraft ? "resume" : "create";
     updateGate();
     status(message, false, true);
-    if (sealDraft) {
+    if (sealingLockedDraft) {
       vaultCore.sealVault(history, previous.key, previous.salt, reader).then(encrypted => {
-        if (generation === lockGeneration) lockedDraft = encrypted;
+        if (generation === lockGeneration) {
+          lockedDraft = encrypted;
+          if (pending.length) lockedSaveState = "dirty";
+          updateGate();
+        }
       }).catch(() => {
         if (generation === lockGeneration) status("Vault locked. The latest local analysis could not be encrypted.", true, true);
       }).finally(() => {
-        if (generation === lockGeneration) setBusy(false);
+        if (generation === lockGeneration) {
+          sealingLockedDraft = false;
+          setBusy(false);
+        }
       });
     }
   }
@@ -1344,8 +1645,12 @@
   async function authenticate(event) {
     event.preventDefault();
     if (busy || browsingSample || session) return;
-    const attempt = ++generation;
     const mode = byId("action").value;
+    if (requiresDiscard(mode) && !byId("discard-confirmed").checked) {
+      status("Resume and save the current session or confirm that you want to replace it.",true,true);
+      return;
+    }
+    const attempt = ++generation;
     const file = byId("vault-file").files[0];
     const confirmation = byId("confirm").value;
     let passphrase = byId("passphrase").value;
@@ -1362,15 +1667,24 @@
       const opened = mode === "create" ? await vaultCore.newVault(passphrase) :
         await vaultCore.openVault(mode === "resume" ? lockedDraft : await file.text(), passphrase);
       passphrase = "";
-      const encrypted = await vaultCore.sealVault(opened.data, opened.key, opened.salt, reader);
+      // Unlocking a session does not change its contents. Keep the exact
+      // ciphertext so an earlier download can still be checked after lock.
+      const encrypted = mode === "resume" ? lockedDraft : await vaultCore.sealVault(opened.data, opened.key, opened.salt, reader);
       if (attempt !== generation) return;
       session = { ...opened, encrypted };
+      saveStates.set(session,mode === "create" ? "new" : mode === "resume" ? lockedSaveState || "dirty" : "opened");
       installer?.unlock();
       lockedDraft = null;
+      lockedSaveState = null;
+      byId("locked-save-note").textContent = "";
+      byId("locked-save-note").hidden = true;
+      byId("discard-confirmed").checked = false;
+      byId("discard-confirmed").required = false;
+      byId("discard-session").hidden = true;
       byId("gate").hidden = true;
       byId("workspace").hidden = false;
       byId("lock").hidden = false;
-      status(mode === "create" ? "Vault created. Import a transcript, then save your encrypted vault." : "Vault unlocked.");
+      status(mode === "create" ? "Vault created. Import a transcript, then save your encrypted vault." : "");
       renderLibrary();
       if (typeof ContinuityView !== "undefined") showWorkspaceTab("home");
       detectAISources(true);
@@ -1379,6 +1693,7 @@
       if (attempt === generation) status(error.message, true, true);
     } finally {
       passphrase = "";
+      if (attempt === generation) byId("discard-confirmed").checked = false;
       if (attempt === generation) setBusy(false);
     }
   }
@@ -1574,7 +1889,7 @@
   function clearReplacedAnalysis(data, replaced) {
     if (!replaced.size) return data;
     const next = {...data, projectBriefCache:undefined};
-    for (const field of ["recordTags","recordTagEngines","recordProjects"]) {
+    for (const field of ["recordTags","recordTagEngines","recordProjects","manualTopics"]) {
       if (!next[field]) continue;
       next[field] = {...next[field]};
       for (const id of replaced) delete next[field][id];
@@ -1695,7 +2010,7 @@
           if (active !== generation) return;
           const prior = records.get(id);
           if (prior && prior.text===text && prior.role===role) {
-            const hint = parsed.projectHint && !prior.projectHint;
+            const hint = (parsed.projectHint && !prior.projectHint) || (parsed.mixedWorkspace && prior.projectHint);
             if (source && prior.sourceID===source.id && prior.relativePath===relativePath &&
                 (hint || (anchor && !prior.importAnchor)) && fit([parsed.projectHint,anchor])) {
               const updated={...prior,...(hint ? {projectHint:parsed.projectHint}:{}),...(anchor ? {importAnchor:anchor}:{})};
@@ -1773,7 +2088,7 @@
         search: " The app reached its search limit in at least one history folder.",
         vault: " This vault is full. Use another vault to import more.",
       }[limit] ?? "";
-      status("Imported " + added + (added === 1 ? " interaction." : " interactions.") + duplicateNote + note +
+      status("Imported " + added.toLocaleString() + (added === 1 ? " interaction." : " interactions.") + duplicateNote + note +
         (replaced.size ? " Updated "+replaced.size+" in place." : "") + (retained ? " Kept "+retained+" stored versions." : "") +
         (hintsAdded ? " Updated project hints for " + hintsAdded + "." : "") + unchangedNote + limitNote + (changed ? " Save the encrypted vault to keep this import." : ""));
     } catch (error) {
@@ -1825,19 +2140,25 @@
         if (handle) {
           const writer = await handle.createWritable();
           try {
+            if (active !== generation) { await writer.abort(); return; }
             await writer.write(blob);
+            if (active !== generation) { await writer.abort(); return; }
             await writer.close();
           } catch (error) {
             await writer.abort().catch(() => {});
             throw error;
           }
-          if (active === generation) status("Saved the encrypted vault. Open index.html to browse it offline.");
+          if (active === generation) {
+            saveStates.set(session,"written");
+            status("Saved the encrypted vault. To edit it again, choose Open a saved vault and select your file.");
+          }
           return;
         }
       }
       if (active !== generation) return;
       downloadLocal(blob);
-      status("Your browser is saving the encrypted index. Check its download location.");
+      saveStates.set(session,"requested");
+      status("Check saved copy lets you select the downloaded index.html to confirm it contains your latest changes.");
     } catch (error) {
       if (active === generation) {
         status(error.name === "AbortError" ? "Save canceled." : "The encrypted vault could not be saved.", error.name !== "AbortError");
@@ -1878,6 +2199,12 @@
     briefView.discover(ProjectDiscovery.sample());
   });
   byId("read-conversation").addEventListener("click", () => openConversation(selectedRecord, true));
+  byId("edit-topics").addEventListener("click",editTopics);
+  byId("only-corrections").addEventListener("change",()=>{
+    currentPage=0;
+    currentPosition=0;
+    renderLibrary();
+  });
   byId("action").addEventListener("change", () => { clearGate(); updateGate(); });
   panel.addEventListener("submit", authenticate);
   aiForm.addEventListener("submit", importAISources);
@@ -1889,6 +2216,16 @@
     byId(tab + "-tab").addEventListener("click", () => showWorkspaceTab(tab));
   }
   byId("project-form").addEventListener("submit", saveProject);
+  byId("new-record-project").addEventListener("click",beginRecordProject);
+  byId("open-record-project").addEventListener("click",()=>openProject(byId("open-record-project").dataset.project));
+  byId("record-project-form").addEventListener("submit",saveProject);
+  byId("record-project-cancel").addEventListener("click",closeRecordProject);
+  byId("record-project").addEventListener("cancel",event=>{
+    event.preventDefault();
+    if (!busy) closeRecordProject();
+  });
+  byId("verify-vault").addEventListener("click",()=>byId("verify-vault-file").click());
+  byId("verify-vault-file").addEventListener("change",verifySavedCopy);
   byId("discover-projects").addEventListener("click", () => {
     if (!session || busy) return;
     briefView ??= ProjectBriefView(byId("brief-dialog"), rememberBrief);
@@ -1947,6 +2284,16 @@
     showWorkspaceTab("classification");
     const target = installer?.file ? byId("classify-one") : installer && byId("classification-installer").querySelector(".install-model");
     (target || byId("classification-model")).focus();
+  }, {
+    run: () => inferenceRun,
+    history: historyParts,
+    pause: toggleInferencePause,
+    stop: cancelLocalInference,
+    evaluations: () => {
+      if (!classificationData()) return;
+      showWorkspaceTab("classification");
+      byId("inference-log-entries").querySelector("button")?.focus();
+    },
   });
   byId("classification-engine").addEventListener("change", resetClassificationChoice);
   byId("classification-model").addEventListener("change", resetClassificationChoice);
@@ -2042,6 +2389,7 @@
     closeShareReader();
     lock(undefined, false);
     lockedDraft = null;
+    lockedSaveState = null;
     byId("action").querySelector('[value="resume"]').hidden = true;
     byId("action").value = "create";
     updateGate();

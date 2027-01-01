@@ -8,6 +8,26 @@ let panelVersion = 0;
 let authVersion = 0;
 let deleting = null;
 
+// Browser tabs can share a session cookie. Broadcast only an invalidation
+// signal, never any identity, context, entry or credential.
+const accessChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("bymyself-server-access") : null;
+const pendingActions = new Map();
+let paused = null;
+let peopleVersion = 0;
+
+const current = version => version === pageVersion && !document.hidden;
+const expiredAccess = error => [401,403,404].includes(error.status);
+const stale = new Error("The view changed before this request completed.");
+
+function accessChanged() {
+  clearPrivateState();
+  if (!document.hidden) void loadPage();
+}
+
+if (accessChannel) accessChannel.onmessage = event => {
+  if (event.data === "changed") accessChanged();
+};
+
 function node(tag, text, className) {
   const element = document.createElement(tag);
   if (text !== undefined) element.textContent = text;
@@ -27,9 +47,11 @@ function notify(text = "", isError = false) {
 }
 
 async function api(path, options = {}) {
+  const version = pageVersion, context = selectedId();
+  if (!current(version)) throw stale;
   const headers = { Accept: "application/json" };
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
-  if (options.method && state.csrf) headers["X-CSRF-Token"] = state.csrf;
+  if (options.method && (options.csrf || state.csrf)) headers["X-CSRF-Token"] = options.csrf || state.csrf;
   const response = await fetch("/api/" + path, {
     credentials: "same-origin",
     cache: "no-store",
@@ -38,6 +60,16 @@ async function api(path, options = {}) {
     headers,
   });
   const data = await response.json().catch(() => ({}));
+  if (response.ok && options.method && /^(?:login|logout|users\/[^/]+|contexts\/[^/]+(?:\/(?:level|delete|grants(?:\/[^/]+)?))?)$/.test(path)) {
+    accessChannel?.postMessage("changed");
+  }
+  // Suppress late reads and mutations, including a credential response
+  // delivered after a user has switched context, session or browser tab.
+  if (!current(version) || context !== selectedId()) {
+    // A pending login or logout can still have changed the HttpOnly cookie.
+    if (response.ok && (path === "login" || path === "logout")) accessChanged();
+    throw stale;
+  }
   if (!response.ok) {
     const error = new Error(data.error || "The request failed. Check your connection and access.");
     error.status = response.status;
@@ -117,18 +149,32 @@ function renderCoverage() {
   byId("home-more").hidden = !older;
 }
 
-function pauseHome() {
-  // Do not retain questions, drafts, suggestions, citations or temporary
-  // projects behind another tab. Do not reset unrelated entry or token forms.
-  if (state.context && state.view !== "home") {
-    clearHome();
-    return;
+function pauseWorkspace() {
+  // Preserve only an unsent entry in tab memory. Never carry credentials,
+  // confirmations, handoffs, project reviews or management forms back.
+  const ctx = state.context;
+  let resume = null;
+  if (ctx && ctx.id === selectedId()) {
+    resume = {id:ctx.id, viewer:state.user?.id, session:state.csrf,
+      role:ctx.role, published:ctx.published, view:state.view};
+    const form = byId("entry-form");
+    if (state.user && state.csrf && ["owner","contributor"].includes(ctx.role) &&
+        byId("entry-compose").open && !form.querySelector("button").disabled) {
+      resume.entry = {title:form.elements.title.value, text:form.elements.text.value};
+    }
   }
-  ++pageVersion;
-  ++panelVersion;
-  discardContext();
-  welcome("Home paused", "Reopen this context to check access and load entries again.",
+  clearPrivateState();
+  paused = resume;
+  welcome("Server paused", "Reopen this context to check access and load entries again.",
     "Reopen context", loadPage);
+}
+
+function unavailable(error) {
+  clearPrivateState();
+  const denied = expiredAccess(error);
+  welcome(denied ? "Context unavailable" : "Server unavailable", denied ?
+    "Check that you still have permission to open this context." : "Couldn’t verify access. Try again.",
+    "Check access", loadPage);
 }
 
 function showDialog(id) {
@@ -142,22 +188,27 @@ async function action(element, callback) {
   const control = element.tagName === "FORM" ? element.querySelector("button:not([type=button])") : element;
   const dialog = element.closest("dialog");
   const status = dialog?.querySelector(".dialog-status");
-  if (control.disabled) return;
+  const version = pageVersion;
+  if (document.hidden || control.disabled) return;
+  pendingActions.set(control,version);
   control.disabled = true;
   if (status) status.textContent = "";
   else notify();
   try {
     await callback();
   } catch (error) {
+    if (error === stale || !current(version)) return;
+    if (expiredAccess(error) && dialog?.id !== "login-dialog") {
+      unavailable(error);
+      return;
+    }
     if (dialog?.open && status) status.textContent = error.message;
     else notify(error.message, true);
-    if (error.status === 401 && state.user) {
-      clearPrivateState();
-      await loadPage();
-      notify("Your sign-in has expired. Sign in again to continue.", true);
-    }
   } finally {
-    control.disabled = false;
+    if (pendingActions.get(control) === version) {
+      pendingActions.delete(control);
+      control.disabled = false;
+    }
   }
 }
 
@@ -183,8 +234,12 @@ function confirmChange(title, message, verb) {
   byId("confirm-message").textContent = message;
   byId("confirm-button").textContent = verb;
   dialog.returnValue = "cancel";
-  return new Promise(resolve => {
-    dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), {once: true});
+  const version = pageVersion;
+  return new Promise((resolve,reject) => {
+    dialog.addEventListener("close", () => {
+      if (!current(version)) reject(stale);
+      else resolve(dialog.returnValue === "confirm");
+    }, {once: true});
     dialog.showModal();
   });
 }
@@ -197,15 +252,27 @@ function showCredential(title, message, token) {
 }
 
 function clearPrivateState() {
-  discardContext();
   ++pageVersion;
   ++panelVersion;
   ++authVersion;
-  for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+  ++peopleVersion;
+  paused = deleting = null;
+  discardContext();
+  notify();
+  for (const control of pendingActions.keys()) control.disabled = false;
+  pendingActions.clear();
+  for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close("cancel");
   for (const form of document.forms) form.reset();
-  for (const id of ["secret-title", "secret-message", "confirm-title", "confirm-message",
-    "context-list", "people-list", "delete-name"]) byId(id).replaceChildren();
+  for (const status of document.querySelectorAll(".dialog-status")) status.textContent = "";
+  for (const id of ["secret-title", "secret-message", "confirm-title", "confirm-message", "confirm-button",
+    "context-list", "people-list", "delete-name", "publish-button"]) byId(id).replaceChildren();
   byId("new-token").value = "";
+  byId("grant-person").onchange = null;
+  byId("entry-compose").open = false;
+  byId("entry-compose").hidden = true;
+  byId("sidebar-empty").hidden = true;
+  byId("retry").hidden = true;
+  byId("welcome-action").onclick = null;
   state.contexts = [];
   state.user = null;
   state.csrf = null;
@@ -281,7 +348,7 @@ function appendEntries(entries, next) {
 }
 
 async function loadPage() {
-  if (document.hidden) { pauseHome(); return; }
+  if (document.hidden) { pauseWorkspace(); return; }
   const version = ++pageVersion;
   ++panelVersion;
   const prior = state.context;
@@ -291,38 +358,50 @@ async function loadPage() {
     projects: homeData.projects, projectEvidenceOverrides: homeData.projectEvidenceOverrides, continuity: homeData.continuity,
   } : null;
   discardContext();
+  if (!prior) welcome("Checking access…", "Your context stays closed until Server confirms access.");
   byId("retry").hidden = true;
   try {
-    const [me, {contexts}] = await Promise.all([api("me"), api("contexts")]);
-    if (pageVersion !== version || document.hidden) return;
-    if (state.user && me.user?.id !== state.user.id) {
+    const [me, index] = await Promise.all([api("me"), api("contexts")]);
+    if (!current(version)) return;
+    if (index.viewer_id !== (me.user?.id ?? null)) {
+      unavailable({status:401});
+      return;
+    }
+    if (state.user && (me.user?.id !== viewer || state.csrf !== me.csrf)) {
       clearPrivateState();
       return loadPage();
     }
-    state.user = me.user;
-    state.csrf = me.csrf;
-    state.contexts = contexts;
-    renderAccount();
+    const {contexts} = index;
     let id = selectedId();
     if (!id && contexts.length) {
       id = contexts[0].id;
       history.replaceState(null, "", contextHash(id));
     }
-    renderSidebar(id);
-    if (!id) {
-      state.context = null;
-      if (me.user?.owner) welcome("Build your first context", "Create a private context, then add entries yourself or connect a source.", "New context", () => showDialog("create-dialog"));
-      else if (me.user) welcome("Your contexts", "Your server owner can grant you access to a context.");
-      else welcome("Sign in to Server", "Sign in with your personal access token to open the contexts shared with you.", "Sign in", () => showDialog("login-dialog"));
+    // Do not publish a private sidebar until the identity from the list,
+    // account and selected context agrees. A different tab may change cookies
+    // while the requests are in flight.
+    const listed = contexts.find(ctx => ctx.id === id);
+    const detail = listed ? await api(contextPath(id)) : null;
+    if (!current(version) || selectedId() !== id) return;
+    if (detail && (detail.context.id !== id || detail.viewer_id !== index.viewer_id ||
+        detail.context.role !== listed.role || detail.context.published !== listed.published)) {
+      unavailable({status:403});
       return;
     }
-    const detail = await api(contextPath(id));
-    if (pageVersion !== version || document.hidden) return;
-    if (detail.context.id !== id || selectedId() !== id) return;
-    // A second tab could have changed the cookie between the two requests.
-    if (detail.viewer_id !== (me.user?.id ?? null)) {
-      clearPrivateState();
-      welcome("Sign-in changed", "Reopen this context to confirm access.", "Check access", loadPage);
+    const restore = paused;
+    paused = null;
+    state.user = me.user;
+    state.csrf = me.csrf;
+    state.contexts = contexts;
+    renderAccount();
+    renderSidebar(id);
+    if (!detail) {
+      clearPersonalForms();
+      if (id) welcome("Context unavailable", "Check the link and sign in with an account that has access.",
+        me.user ? "" : "Sign in", () => showDialog("login-dialog"));
+      else if (me.user?.owner) welcome("Build your first context", "Create a private context, then add entries yourself or connect a source.", "New context", () => showDialog("create-dialog"));
+      else if (me.user) welcome("Your contexts", "Your server owner can grant you access to a context.");
+      else welcome("Sign in to Server", "Sign in with your personal access token to open the contexts shared with you.", "Sign in", () => showDialog("login-dialog"));
       return;
     }
     const changed = !same || viewer !== me.user?.id || prior.role !== detail.context.role || prior.published !== detail.context.published;
@@ -331,6 +410,16 @@ async function loadPage() {
       state.view = "home";
     }
     state.context = detail.context;
+    if (restore && restore.id === id && restore.viewer === me.user?.id && restore.session === me.csrf &&
+        restore.role === state.context.role && restore.published === state.context.published) {
+      state.view = restore.view;
+      if (restore.entry && me.user && ["owner","contributor"].includes(state.context.role)) {
+        const form = byId("entry-form");
+        form.elements.title.value = restore.entry.title;
+        form.elements.text.value = restore.entry.text;
+        byId("entry-compose").open = true;
+      }
+    }
     homeData = { records: [], projects: [], ...(!changed && local ? local : {}) };
     byId("workspace").hidden = false;
     byId("welcome").hidden = true;
@@ -349,12 +438,7 @@ async function loadPage() {
     appendEntries(detail.entries, detail.next_before);
     await showView(state.view);
   } catch (error) {
-    if (pageVersion !== version || document.hidden) return;
-    discardContext();
-    const restricted = [401,403,404].includes(error.status);
-    welcome(restricted ? "Context unavailable" : "Server unavailable", restricted ? "Check the link and sign in with an account that has access." : error.message,
-      restricted && !state.user ? "Sign in" : "", () => showDialog("login-dialog"));
-    byId("retry").hidden = restricted;
+    if (current(version) && error !== stale) unavailable(error);
   }
 }
 
@@ -363,6 +447,30 @@ function clearPersonalForms() {
   byId("entry-compose").open = false;
   byId("source-form").reset();
   byId("grant-form").reset();
+}
+
+// A grant may be changed by a different client, without a tab notification.
+// Check access before revealing even a locally cached view. Never send the
+// question, transcript or draft as part of this check.
+async function switchView(view) {
+  if (!showable() || !views.includes(view)) return;
+  const version = ++panelVersion;
+  const ctx = state.context;
+  try {
+    const [me,index] = await Promise.all([api("me"),api("contexts")]);
+    if (version !== panelVersion || state.context !== ctx || !showable()) return;
+    const listed = index.contexts.find(item=>item.id === ctx.id);
+    if (me.user?.id !== state.user?.id || me.csrf !== state.csrf || index.viewer_id !== (me.user?.id ?? null) ||
+        !listed || listed.role !== ctx.role || listed.published !== ctx.published) {
+      accessChanged();
+      return;
+    }
+    state.contexts = index.contexts;
+    renderSidebar(ctx.id);
+    await showView(view);
+  } catch (error) {
+    if (version === panelVersion && showable() && error !== stale) unavailable(error);
+  }
 }
 
 async function showView(view) {
@@ -392,7 +500,9 @@ async function showView(view) {
       if (panelVersion === version) renderSharing(ctx, users, grants);
     }
   } catch (error) {
-    if (panelVersion === version) notify(error.message, true);
+    if (panelVersion !== version || !showable() || error === stale) return;
+    if (expiredAccess(error)) unavailable(error);
+    else notify(error.message, true);
   }
 }
 
@@ -483,16 +593,20 @@ function renderSharing(ctx, users, grants) {
 }
 
 async function openPeople() {
+  if (document.hidden || !state.user?.owner) return;
+  const version = ++peopleVersion;
   const dialog = byId("people-dialog");
   const list = byId("people-list");
   list.replaceChildren();
   showDialog("people-dialog");
   try {
     const {users} = await api("users");
-    if (!dialog.open) return;
+    if (!dialog.open || version !== peopleVersion) return;
     renderPeople(users);
   } catch (error) {
-    dialog.querySelector(".dialog-status").textContent = error.message;
+    if (error === stale || !dialog.open || version !== peopleVersion) return;
+    if (expiredAccess(error)) unavailable(error);
+    else dialog.querySelector(".dialog-status").textContent = error.message;
   }
 }
 
@@ -525,6 +639,7 @@ document.querySelector(".skip").addEventListener("click", event => {
 for (const closer of document.querySelectorAll("[data-close]")) closer.addEventListener("click", () => closer.closest("dialog").close());
 for (const dialog of document.querySelectorAll("dialog")) {
   dialog.addEventListener("close", () => {
+    if (dialog.open) return;
     dialog.querySelector("form")?.reset();
     if (dialog.id === "secret-dialog") {
       byId("new-token").value = "";
@@ -543,27 +658,34 @@ byId("manage-people").addEventListener("click", openPeople);
 byId("retry").addEventListener("click", loadPage);
 for (const tab of document.querySelectorAll("[data-view]")) tab.addEventListener("click", () => {
   notify();
-  void showView(tab.dataset.view);
+  void switchView(tab.dataset.view);
 });
 for (const id of ["refresh", "home-refresh"]) {
   byId(id).addEventListener("click", event => void action(event.currentTarget, loadPage));
 }
 byId("copy-link").addEventListener("click", event => void action(event.currentTarget, async () => {
+  if (!showable()) return;
+  const version = pageVersion;
   const link = location.origin + "/" + contextHash(state.context.id);
   try {
     await navigator.clipboard.writeText(link);
-    notify("Context link copied. The context’s access settings still apply.");
+    if (current(version)) notify("Context link copied. The context’s access settings still apply.");
   } catch {
-    window.prompt("Copy this context link. The context’s access settings still apply.", link);
+    if (current(version)) window.prompt("Copy this context link. The context’s access settings still apply.", link);
   }
 }));
 byId("copy-token").addEventListener("click", async () => {
+  const version = pageVersion;
   const input = byId("new-token");
+  const token = input.value;
+  const relevant = () => current(version) && byId("secret-dialog").open && input.value === token;
+  if (!token || !relevant()) return;
   const status = byId("secret-dialog").querySelector(".dialog-status");
   try {
-    await navigator.clipboard.writeText(input.value);
-    status.textContent = "Token copied.";
+    await navigator.clipboard.writeText(token);
+    if (relevant()) status.textContent = "Token copied.";
   } catch {
+    if (!relevant()) return;
     input.focus();
     input.select();
     status.textContent = "Token selected. Use your browser’s Copy command.";
@@ -578,11 +700,16 @@ onForm("login-form", async (data, form) => {
   await loadPage();
 });
 byId("logout-button").addEventListener("click", event => void action(event.currentTarget, async () => {
-  ++pageVersion;
-  ++panelVersion;
-  discardContext();
-  await create("logout", {});
+  const csrf = state.csrf;
   clearPrivateState();
+  welcome("Signing out…", "");
+  const version = pageVersion;
+  try {
+    await api("logout", {method:"POST", body:{}, csrf});
+  } catch (error) {
+    if (error !== stale && current(version)) unavailable(error);
+    return;
+  }
   history.replaceState(null, "", "/");
   await loadPage();
 }));
@@ -677,19 +804,14 @@ async function moreEntries() {
   try {
     detail = await api(contextPath(ctx.id) + "?before=" + encodeURIComponent(before));
   } catch (error) {
-    if (version !== pageVersion) return;
-    if ([401,403,404].includes(error.status)) {
-      ++pageVersion;
-      discardContext();
-      welcome("Context unavailable", "Check that you still have permission to open this context.",
-        "Check access", loadPage);
-    }
+    if (!current(version) || error === stale) return;
+    if (expiredAccess(error)) { unavailable(error); return; }
     throw error;
   }
   if (version !== pageVersion || ctx !== state.context || state.next !== before || !homeData || !showable()) return;
   if (detail.context.id !== ctx.id || detail.viewer_id !== (state.user?.id ?? null) ||
       detail.context.role !== ctx.role || detail.context.published !== ctx.published) {
-    discardContext();
+    clearPrivateState();
     await loadPage();
     return;
   }
@@ -702,10 +824,13 @@ for (const id of ["home-more", "load-more"]) {
   byId(id).addEventListener("click", event => void action(event.currentTarget, moreEntries));
 }
 
-document.addEventListener("visibilitychange", () => { if (document.hidden) pauseHome(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) pauseWorkspace();
+  else void loadPage();
+});
 
 window.addEventListener("hashchange", () => {
-  notify();
+  clearPrivateState();
   void loadPage();
 });
 window.addEventListener("pagehide", clearPrivateState);

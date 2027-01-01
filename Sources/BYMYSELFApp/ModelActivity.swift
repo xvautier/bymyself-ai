@@ -1,5 +1,146 @@
 import BYMYSELFCore
 import SwiftUI
+import Combine
+
+/// Position relative to the end of an append-only log. Holding a page freezes
+/// its upper bound, never the worker. A fresh unlock gets a new position.
+struct ActivityPage: Equatable {
+    static let size = 50
+    private(set) var index = 0
+    private(set) var anchor: Int?
+    var following: Bool { anchor == nil }
+
+    private func end(_ count: Int) -> Int { min(count, anchor ?? count) }
+    func newCount(_ count: Int) -> Int { count - end(count) }
+    func last(_ count: Int) -> Int { max(0, (end(count) - 1) / Self.size) }
+
+    func range(_ count: Int) -> Range<Int> {
+        let upper = end(count) - min(index, last(count)) * Self.size
+        return max(0, upper - Self.size)..<upper
+    }
+
+    mutating func hold(_ count: Int) {
+        if following { anchor = count }
+    }
+
+    mutating func move(to requested: Int, count: Int) {
+        hold(count)
+        index = min(max(0, requested), last(count))
+    }
+}
+
+struct ActivityPager: View {
+    let page: ActivityPage
+    let count: Int
+    let change: (ActivityPage) -> Void
+
+    var body: some View {
+        VStack(spacing: 5) {
+            Divider()
+            HStack(spacing: 8) {
+                Button(page.following ? "Hold page" : "Follow latest") {
+                    var next = ActivityPage()
+                    if page.following { next.hold(count) }
+                    change(next)
+                }
+                .buttonStyle(.link)
+                .help("Hold this position while new results arrive. Classification continues.")
+                .accessibilityIdentifier("activity-follow")
+                Spacer(minLength: 0)
+                let unseen = page.newCount(count)
+                if unseen > 0 {
+                    Text("\(unseen.formatted()) new").lineLimit(1)
+                        .font(WorkbenchTheme.mono(11, bold: true))
+                }
+            }
+            .padding(.horizontal, 9)
+            if page.last(count) > 0 {
+                HStack {
+                    Button("Newer") { move(-1) }.disabled(page.index == 0)
+                    Spacer(minLength: 2)
+                    Text("\(page.index + 1) / \(page.last(count) + 1)")
+                        .font(WorkbenchTheme.mono(11))
+                        .accessibilityLabel("Page \(page.index + 1) of \(page.last(count) + 1)")
+                    Spacer(minLength: 2)
+                    Button("Older") { move(1) }.disabled(page.index >= page.last(count))
+                }
+                .controlSize(.small)
+                .padding(.horizontal, 9)
+            }
+        }
+        .padding(.bottom, 7)
+    }
+
+    private func move(_ delta: Int) {
+        var next = page
+        next.move(to: page.index + delta, count: count)
+        change(next)
+    }
+}
+
+struct EvaluationCounts: Equatable {
+    private(set) var total = 0
+    private(set) var abstained = 0
+    private(set) var skipped = 0
+    private(set) var rejected = 0
+    var tagged: Int { total - abstained - skipped - rejected }
+
+    init(_ events: [LocalInferenceEvent] = []) {
+        for event in events { add(event) }
+    }
+
+    mutating func add(_ event: LocalInferenceEvent) {
+        total += 1
+        if event.skipped == true { skipped += 1 }
+        else if event.invalidOutput == true { rejected += 1 }
+        else if event.tags.isEmpty { abstained += 1 }
+    }
+
+    var summary: String {
+        ["\(tagged.formatted()) tagged", "\(abstained.formatted()) unclassified",
+         rejected > 0 ? "\(rejected.formatted()) rejected" : nil, skipped > 0 ? "\(skipped.formatted()) skipped" : nil]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// UI storage is separate from the mutable, encrypted checkpoint snapshot.
+/// Append live results without copying the full vault history into SwiftUI.
+@MainActor
+final class EvaluationLedger: ObservableObject {
+    private var rows: [LocalInferenceEvent] = []
+    private(set) var counts = EvaluationCounts()
+    @Published var page = ActivityPage()
+    @Published var selection: UUID?
+
+    var visible: [LocalInferenceEvent] { Array(rows[page.range(rows.count)]) }
+
+    func append(contentsOf events: [LocalInferenceEvent]) {
+        guard !events.isEmpty else { return }
+        objectWillChange.send()
+        rows.append(contentsOf: events)
+        for event in events { counts.add(event) }
+    }
+
+    func synchronize(_ events: [LocalInferenceEvent]) {
+        // Histories grow by appending immutable evaluations. Source removal
+        // or a failed checkpoint can shrink one or replace the visible rows.
+        if !rows.isEmpty, events.count >= rows.count,
+           events.first?.id == rows.first?.id, events[rows.count - 1].id == rows.last?.id {
+            guard events.count > rows.count else { return }
+            objectWillChange.send()
+            let suffix = events.dropFirst(rows.count)
+            rows.append(contentsOf: suffix)
+            for event in suffix { counts.add(event) }
+            return
+        }
+        if rows.isEmpty && events.isEmpty && page.following && selection == nil { return }
+        objectWillChange.send()
+        rows = events
+        counts = EvaluationCounts(events)
+        page = ActivityPage()
+        selection = nil
+    }
+}
 
 /// One unlocked vault (or one visit to the sample). No file URLs, weights or draft objects.
 @MainActor
@@ -15,6 +156,7 @@ final class ModelActivityLog: ObservableObject {
         var ended: Date?
         var state = "Loading model"
         var detail: String?
+        var comparison: String?
         var passes: [ProjectNarrative.Activity] = []
         var textCleared = false
 
@@ -38,9 +180,33 @@ final class ModelActivityLog: ObservableObject {
         }
     }
 
-    @Published private(set) var calls: [Call] = []
-    // Count once per finished classification instead of scanning the log on every token.
-    @Published private(set) var labelCounts: [String: Int] = [:]
+    let evaluations = EvaluationLedger()
+    // Only the call detail panel needs token-by-token changes. Do not publish
+    // the backing array or re-diff every row while a response is streaming.
+    final class LiveUpdates: ObservableObject {
+        let objectWillChange = ObservableObjectPublisher()
+    }
+    let tokens = LiveUpdates()
+    private(set) var calls: [Call] = []
+    private(set) var labelCounts: [String: Int] = [:]
+    private var lastClassification: Int?
+    @Published private(set) var page = ActivityPage()
+    @Published private(set) var selection: UUID?
+    var preferredDetail: Bool?
+
+    var visible: [Call] { Array(calls[page.range(calls.count)].reversed()) }
+
+    func select(_ id: UUID) {
+        guard calls[page.range(calls.count)].contains(where: { $0.id == id }) else { return }
+        page.hold(calls.count)
+        selection = id
+    }
+
+    func display(_ newPage: ActivityPage) {
+        selection = nil
+        page = newPage
+    }
+
     @Published var keepUntilLock = false {
         didSet {
             if !keepUntilLock {
@@ -54,6 +220,7 @@ final class ModelActivityLog: ObservableObject {
     func start(project: String, classification: Bool = false) -> UUID {
         var call = Call(number: calls.count + 1, project: project, classification: classification)
         if classification { call.state = "Preparing input" }
+        objectWillChange.send()
         calls.append(call)
         return call.id
     }
@@ -67,6 +234,7 @@ final class ModelActivityLog: ObservableObject {
             call.passes.append(pass)
         }
         call.state = pass.isComplete ? "Checking response" : pass.outputTokens == 0 ? "Reading prompt" : "Generating"
+        if page.range(calls.count).contains(index) { tokens.objectWillChange.send() }
         calls[index] = call
     }
 
@@ -76,25 +244,43 @@ final class ModelActivityLog: ObservableObject {
         call.ended = Date()
         call.state = state
         call.detail = detail
-        if let label = call.label { labelCounts[label, default: 0] += 1 }
+        objectWillChange.send()
+        if let label = call.label {
+            labelCounts[label, default: 0] += 1
+            // Compare actual fitted prompts, not equal token counts. Keep
+            // only an array index and a short explanation in this session.
+            if let previous = lastClassification, calls[previous].label == label,
+               let prompt = call.passes.first?.prompt, !prompt.isEmpty,
+               let other = calls[previous].passes.first?.prompt, !other.isEmpty {
+                let same = prompt.utf8.elementsEqual(other.utf8)
+                call.comparison = "Same topic as call \(calls[previous].number.formatted()) · " +
+                    (same ? "identical prompt. The original messages may differ." : "different prompt.")
+            }
+            lastClassification = index
+        }
         calls[index] = call
     }
 
     func closeBrief() {
         if let last = calls.last, !last.classification, last.ended == nil { finish(last.id, state: "Canceled") }
         if !keepUntilLock {
+            objectWillChange.send()
             for i in calls.indices where !calls[i].classification && !calls[i].textCleared { calls[i].redact() }
         }
     }
 
     func reset() {
         qwen.reset()
+        evaluations.synchronize([])
+        preferredDetail = nil
         clear()
     }
 
     func clear() {
+        display(ActivityPage())
         calls.removeAll()
         labelCounts.removeAll()
+        lastClassification = nil
         keepUntilLock = false
     }
 }
@@ -111,9 +297,7 @@ struct ModelActivityButton: View {
             HStack(spacing: 6) {
                 Image(systemName: "waveform.path.ecg")
                 Text("Model Activity")
-                if classifying || log.running || log.qwen.progress != nil {
-                    Text("LIVE").font(WorkbenchTheme.mono(10, bold: true))
-                }
+                ActivityBadge(session: log.qwen, active: classifying || log.running)
             }
         }
         .buttonStyle(WorkbenchButtonStyle(prominent: showing))
@@ -123,33 +307,46 @@ struct ModelActivityButton: View {
     }
 }
 
+private struct ActivityBadge: View {
+    @ObservedObject var session: QwenSession
+    let active: Bool
+
+    var body: some View {
+        if active || session.progress != nil {
+            Text("LIVE").font(WorkbenchTheme.mono(10, bold: true))
+        }
+    }
+}
+
 /// The workspace stays mounted underneath so inspecting a live generation cannot cancel it.
 struct ModelActivityView<Classifier: View>: View {
     @ObservedObject var log: ModelActivityLog
-    let eventCount: Int
+    @ObservedObject private var evaluations: EvaluationLedger
+    let eventCount: Int?
     let sample: Bool
     let controls: QwenControls
     let close: () -> Void
     @ViewBuilder var classifier: (@escaping () -> Void) -> Classifier
     @State private var localLLM: Bool
 
-    init(log: ModelActivityLog, eventCount: Int, sample: Bool = false, preferLLM: Bool,
+    init(log: ModelActivityLog, eventCount: Int? = nil, sample: Bool = false, preferLLM: Bool,
          controls: QwenControls, close: @escaping () -> Void,
          @ViewBuilder classifier: @escaping (@escaping () -> Void) -> Classifier) {
         self.log = log
+        self.evaluations = log.evaluations
         self.eventCount = eventCount
         self.sample = sample
         self.controls = controls
         self.close = close
         self.classifier = classifier
-        _localLLM = State(initialValue: preferLLM)
+        _localLLM = State(initialValue: preferLLM || (log.preferredDetail ?? !log.calls.isEmpty))
     }
 
     var body: some View {
         VStack(spacing: 10) {
             HStack(spacing: 16) {
                 Picker("Model activity", selection: $localLLM) {
-                    Text("Evaluations (\(eventCount.formatted()))").tag(false)
+                    Text("Evaluations (\((eventCount ?? evaluations.counts.total).formatted()))").tag(false)
                     Text("Local LLM (\(log.calls.count.formatted()))").tag(true)
                 }
                 .pickerStyle(.segmented)
@@ -160,27 +357,23 @@ struct ModelActivityView<Classifier: View>: View {
                     .buttonStyle(WorkbenchButtonStyle())
             }
             if localLLM {
-                LanguageModelHistory(log: log, sample: sample, controls: controls)
+                LanguageModelHistory(log: log, tokens: log.tokens, sample: sample, controls: controls)
             } else {
                 classifier { localLLM = true }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(WorkbenchTheme.paper)
+        .onChange(of: localLLM) { _, selected in log.preferredDetail = selected }
     }
 }
 
 private struct LanguageModelHistory: View {
     @ObservedObject var log: ModelActivityLog
+    @ObservedObject var tokens: ModelActivityLog.LiveUpdates
     @EnvironmentObject private var installation: ModelInstallation
     let sample: Bool
     let controls: QwenControls
-    @State private var selection: Int?
-
-    private var selected: ModelActivityLog.Call? {
-        if let selection, log.calls.indices.contains(selection - 1) { return log.calls[selection - 1] }
-        return log.calls.last
-    }
 
     private var labelSummary: String {
         let labels = log.labelCounts.sorted {
@@ -197,9 +390,7 @@ private struct LanguageModelHistory: View {
                 Toggle(sample ? "Keep narrative text until exit" : "Keep narrative text until lock", isOn: $log.keepUntilLock)
                     .toggleStyle(.checkbox)
                     .help("Retain narrative prompts and responses in memory after closing a brief. Classification text always clears on lock.")
-                Button("Clear") { log.clear(); selection = nil }
-                    .buttonStyle(WorkbenchButtonStyle())
-                    .disabled(log.running || log.calls.isEmpty || log.qwen.progress != nil)
+                ClearActivityButton(session: log.qwen, log: log)
             }
             .padding(.horizontal, 14).padding(.vertical, 9)
             Divider()
@@ -227,30 +418,37 @@ private struct LanguageModelHistory: View {
                     .background(WorkbenchTheme.sky)
                     Divider()
                 }
+                let visible = log.visible
                 HSplitView {
                     VStack(spacing: 0) {
                         ScrollViewReader { reader in
-                            List(selection: $selection) {
-                                ForEach(log.calls.reversed()) { call in
-                                    row(call).id(call.id).tag(call.number)
+                            let selection = Binding<UUID?>(
+                                get: { log.selection },
+                                set: { if let id = $0 { log.select(id) } }
+                            )
+                            List(selection: selection) {
+                                ForEach(visible) { call in
+                                    row(call).tag(call.id)
                                 }
                             }
                             .listStyle(.plain)
                             .scrollContentBackground(.hidden)
-                            .onChange(of: log.calls.last?.id) { _, newest in
-                                if selection == nil, let newest { reader.scrollTo(newest, anchor: .top) }
+                            .onAppear {
+                                if let id = log.selection { reader.scrollTo(id, anchor: .center) }
                             }
-                            if selection != nil {
-                                Button("Follow latest") {
-                                    selection = nil
-                                    if let newest = log.calls.last { reader.scrollTo(newest.id, anchor: .top) }
-                                }
-                                .buttonStyle(WorkbenchButtonStyle()).padding(6)
+                            .onChange(of: visible.first?.id) { _, newest in
+                                if log.selection == nil, let newest { reader.scrollTo(newest, anchor: .top) }
+                            }
+                            ActivityPager(page: log.page, count: log.calls.count) { next in
+                                log.display(next)
+                                if next.following, let id = log.calls.last?.id { reader.scrollTo(id, anchor: .top) }
                             }
                         }
                     }
-                    .frame(minWidth: 195, idealWidth: 245, maxWidth: 330)
-                    if let call = selected { details(call).id(call.id) }
+                    .frame(minWidth: 220, idealWidth: 265, maxWidth: 330)
+                    if let call = visible.first(where: { $0.id == log.selection }) ?? visible.first {
+                        details(call).id(call.id)
+                    }
                 }
             }
         }
@@ -295,6 +493,11 @@ private struct LanguageModelHistory: View {
                     .help(call.project)
                 Text("\(call.started.formatted(date: .abbreviated, time: .standard)) · \(call.state)")
                     .font(.callout).foregroundStyle(WorkbenchTheme.muted)
+                if let comparison = call.comparison {
+                    Text(verbatim: comparison).font(.callout.weight(.medium))
+                        .foregroundStyle(WorkbenchTheme.blue)
+                        .accessibilityIdentifier("classification-prompt-comparison")
+                }
                 if call.label == nil, let detail = call.detail { Text(verbatim: detail).font(.callout) }
                 if call.textCleared {
                     Text("The prompt and response text was cleared. Only activity details remain.")
@@ -334,5 +537,16 @@ private struct LanguageModelHistory: View {
             .padding(16)
         }
         .frame(minWidth: 330, maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct ClearActivityButton: View {
+    @ObservedObject var session: QwenSession
+    @ObservedObject var log: ModelActivityLog
+
+    var body: some View {
+        Button("Clear") { log.clear() }
+            .buttonStyle(WorkbenchButtonStyle())
+            .disabled(log.running || log.calls.isEmpty || session.progress != nil)
     }
 }

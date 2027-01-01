@@ -10,7 +10,7 @@ struct ShareTextFilter {
 
     private static let rules: [Rule] = [
         (#"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|\z)"#, "secret", true),
-        (#"(?i)\b(?:bearer\s+|(?:api[_-]?key|access[_-]?token|password|(?:client[_-]?)?secret)["']?\s*[:=]\s*["']?)[^\s,;"'}]+"#, "secret", true),
+        (#"(?i)\b(?:bearer\s+|(?:api[._ -]?(?:key|token)|(?:access|auth|refresh|session|security)[._ -]?token|password|passwd|passphrase|(?:client[._ -]?)?secret)["']?\s*[:=]\s*)(?:"(?:\\[^\r\n]|[^"\\\r\n])*"?|'(?:\\[^\r\n]|[^'\\\r\n])*'?|“[^”\r\n]*”?|‘[^’\r\n]*’?|\x60[^\x60\r\n]*\x60?|[^\s"',;}\x60“‘]+)"#, "secret", true),
         (#"\b(?:sk-[a-zA-Z0-9_-]{8,}|gh[pousr]_[a-zA-Z0-9_]{8,}|github_pat_[a-zA-Z0-9_]{8,}|xox[baprs]-[a-zA-Z0-9-]{8,}|AKIA[A-Z0-9]{16})\b"#, "secret", true),
         (#"(?i)\b(?:(?:https?|ftp|file)://|www\.)[^\s<>"'\x60]+"#, "link", false),
         (#"(?i)\b[A-Z0-9._%+\-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b"#, "email", false),

@@ -11,6 +11,10 @@ typedef struct BMNarrative BMNarrative;
 BMNarrative *bm_narrative_create(const void *payload, size_t bytes, int vocab, int context);
 void bm_narrative_destroy(BMNarrative *model);
 
+// Native classification only. Call on the model's serial owner between
+// messages. Nonzero bounds each matrix product to two disjoint row jobs.
+void bm_narrative_set_reduced_cpu(BMNarrative *model, int enabled);
+
 // Register a tensor by its byte offset relative to the start of the payload.
 // Returns 1 on success, 0 for an invalid index, type, alignment or range.
 int bm_narrative_tensor(BMNarrative *model, int layer, int slot, uint32_t offset, int type);

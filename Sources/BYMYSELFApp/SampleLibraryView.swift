@@ -54,7 +54,9 @@ struct SampleLibraryView: View {
                                    openRecords: { screen = .records }, openProjects: { screen = .records },
                                    sample: true)
                 case .records:
-                    LibraryBrowser(contents: homeData, selectedRecord: $selectedRecord, search: $search)
+                    LibraryBrowser(contents: homeData, selectedRecord: $selectedRecord, search: $search,
+                                   canEditProjects: activity.qwen.progress == nil,
+                                   editTopics: setTopics, temporaryTopics: true)
                         .workbenchPanel()
                 case .brief:
                     VStack(spacing: 0) {
@@ -82,24 +84,34 @@ struct SampleLibraryView: View {
                                       preferLLM: screen == .brief || !activity.calls.isEmpty,
                                       controls: QwenControls(session: activity.qwen, count: sampleData.records.count,
                                           pending: sampleData.records.filter { sampleData.needsQwen($0) }.count,
+                                          corrected: sampleData.manualTopics?.count ?? 0,
                                           blocked: activity.running, start: startQwen),
                                       close: { showingActivity = false }) { showQwen in
                         HStack {
-                            Text("Classification uses the 13 fictional Community garden messages.")
+                            Text("Classification uses fictional Community garden messages and skips your corrections.")
                                 .font(.callout).foregroundStyle(WorkbenchTheme.muted)
                             Spacer()
                             Button("Use Qwen", action: showQwen).buttonStyle(WorkbenchButtonStyle())
                             Button(sampleEvents.isEmpty ? "Classify sample" : "Run again") {
                                 let tagger = LocalTagger()
-                                sampleEvents.append(contentsOf: Self.example.records.map { tagger.event(for: $0) })
+                                let available = sampleData.classificationRecords(qwen: false, recheck: true)
+                                var tags = sampleData.recordTags ?? [:]
+                                for record in available {
+                                    let event = tagger.event(for: record)
+                                    sampleEvents.append(event)
+                                    tags[record.id] = event.tags
+                                    sampleData.recordTagEngines?.removeValue(forKey: record.id)
+                                }
+                                sampleData.recordTags = tags
+                                homeData.recordTags = tags
                                 sampleData.inferenceEvents = sampleEvents
-                                sampleData.recordTagEngines = nil
                                 selectedEvent = nil
                             }
                             .buttonStyle(WorkbenchButtonStyle(prominent: true))
-                            .disabled(!LocalTagger.isAvailable || activity.qwen.progress != nil)
+                            .disabled(!LocalTagger.isAvailable || activity.qwen.progress != nil ||
+                                      sampleData.manualTopics?.count == sampleData.records.count)
                         }
-                        ClassifierHistory(contents: Self.example, events: sampleEvents, active: false,
+                        ClassifierHistory(contents: sampleData, events: sampleEvents, active: false,
                                           selectedEventID: $selectedEvent)
                     }
                 }
@@ -132,10 +144,18 @@ struct SampleLibraryView: View {
         }
     }
 
+    private func setTopics(_ record: InteractionRecord, _ labels: [String]?) {
+        guard activity.qwen.progress == nil else { return }
+        homeData.setManualTopics(labels, for: record)
+        // The model demo uses only the garden subset of the sample library.
+        sampleData.setManualTopics(labels, for: record)
+    }
+
     private func startQwen(_ scope: QwenSession.Scope, file: URL) {
         selectedEvent = nil
         activity.qwen.start(scope, file: file, data: sampleData, log: activity) { data, _ in
             sampleData = data
+            homeData.recordTags = data.recordTags
             sampleEvents = data.inferenceEvents ?? []
         } ended: {}
     }

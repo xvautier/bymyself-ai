@@ -199,3 +199,21 @@ test("repeated technical terms retain punctuation, case and short names", () => 
     assert.equal(expertise[0]?.label, term);
   }
 });
+
+test("assistant and tool work in user approval records cannot establish cross-project expertise", () => {
+  const wrapper=(request,hidden)=>"The following is the Codex agent history added since your last approval assessment.\n"+
+    ">>> ROOT CONVERSATION START\nuser: "+request+"\nassistant: Done. "+hidden+
+    "\ntool: Result. "+hidden+"\n<<< ROOT CONVERSATION END";
+  const a = "I tested the SQLite catalog on the tablet.";
+  const b = "I installed SQLite for daily backups.";
+  const initial=discover([
+    row(wrapper("Which route do we take?",a),0),row(wrapper("Schedule the next review.",b),1),
+    row("<system-reminder>\nI deployed SQLite to the field.\n</system-reminder>",2)
+  ]);
+  assert.equal(initial.expertise.length,0);
+  assert.equal(initial.knowledge.length,0);
+  const records=[row(wrapper(a,"Varying boilerplate."),0),row(wrapper(b,"Other text."),1)];
+  const evidence=discover(records).expertise.find(t=>t.label==="SQLite");
+  assert.equal(evidence.sources.length,2);
+  for (const {index,start,end} of evidence.sources) assert.equal(records[index].text.slice(start,end),[a,b][index]);
+});

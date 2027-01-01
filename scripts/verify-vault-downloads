@@ -12,6 +12,25 @@ REPOSITORY = "https://github.com/xvautier/bymyself-ai"
 PREVIOUS_COMMIT = "84698495f2a4115c5f4797b2d2dfc997796d3612"
 PREVIOUS_MANIFEST = "feda93ad532a50fd81b2edfb68eca6202a596db15eb3f90333fafc70e1a92f11"
 PREVIOUS_SOURCE = "13433d5f9cc8360abb686c83790407dc8e9b5b09d1cb5d5573d6ec1f817ad7e8"
+VAULT_COMMIT = "322737056a8d3823559e8d1b6ba820c0b2827cb6"
+VAULT_MANIFEST = "cae529ec512be197efcfecb372310794c6121860f6f9e068a320557ffa228749"
+VAULT_SOURCE = "7bf5c68b7933ef6c8396efbcda4e1790a9604689847b6ab615b2c381b608aa15"
+VAULT_REVIEWS = "1f1b3311cd9765817163fb707e24d1f9f6c77855c8bba73d49440c7ce8ba86f7"
+# The public site at 5e53bbf predates the current static download card parser.
+# Accept this exact fallback only with its corresponding 0.8.1 evidence.
+VAULT_PAGES = {
+    "index.html": "5a3d044044417c5b8a6bc43b6dd8aad1e03aed27e30f9a8ec486e19ac2d64a8f",
+    "trust.html": "f297b842fcb08de78c036e53532fc0be1043128acb1485f6bfbeb2e2bda2c4b3",
+    "app.js": "332d686fc35e58eee116644afbb531085c1aa8b3be33a905ea7ef30071f37f2f",
+    "styles.css": "ad75a1cef0c250f0a126b4b5e4473119d004b245c81dc01f922a9330e766c444",
+    "icon.png": "1e9f242b4618597fdce8531acfe23a4c5d8734a9d51988f7541c73e2c6e5df62",
+}
+CURRENT = "0.9.0"
+SERVER_TAG = "server-v0.2.0"
+SERVER_NAME = "bymyself-server.pyz"
+MODEL_SHA = "183715c435899236895da3869489cc30ac241476b4971a20285b1a462818a5b4"
+MODEL_URL = f"https://registry.ollama.ai/v2/library/qwen2.5/blobs/sha256:{MODEL_SHA}"
+SERVER_URL = f"{REPOSITORY}/releases/download/{SERVER_TAG}/{SERVER_NAME}"
 NAMES = {
     "macos": "bymyself.ai-macOS.zip",
     "linux": "bymyself.ai-Linux-x64.zip",
@@ -33,6 +52,8 @@ class ReleasePage(HTMLParser):
         self.available = available
         self.seen = set()
         self.notes = []
+        self.server_hashes = {}
+        self.server_docs = []
         self.platform = None
         self.details = self.code = False
 
@@ -41,6 +62,18 @@ class ReleasePage(HTMLParser):
         classes = (fields.get("class") or "").split()
         if tag == "article" and "package" in classes:
             platform = fields.get("data-platform")
+            require(len(fields) == len(attrs), "Duplicate attribute on a download card.")
+            if platform == "server":
+                require(self.review["version"] == CURRENT and not self.platform and not self.server_hashes and
+                        fields.get("id") == "download-server-0.2.0" and
+                        fields.get("data-commit") == self.review["toRevision"].rsplit("/", 1)[-1],
+                        "Unexpected Server version, source commit or duplicate package.")
+                sums_digest = fields.get("data-sums-sha256", "")
+                require(re.fullmatch("[0-9a-f]{64}", sums_digest), "Missing Server checksum manifest digest.")
+                self.server_hashes["SHA256SUMS.txt"] = sums_digest
+                self.platform = platform
+                self.urls, self.hashes = [], []
+                return
             require(not self.platform and platform in self.available and platform not in self.seen,
                     f"Unexpected or duplicate download card for {platform}.")
             require(fields.get("id") == f'download-{platform}-{self.review["version"]}',
@@ -50,14 +83,16 @@ class ReleasePage(HTMLParser):
         elif tag == "a":
             url = fields.get("href") or ""
             require(len(fields) == len(attrs), "Duplicate attribute on a link.")
+            if fields.get("id") == "server-guide":
+                self.server_docs.append(url)
             if fields.get("id") == "notes":
                 self.notes.append(url)
             if self.platform:
                 self.urls.append(url)
             else:
                 require("download" not in classes and "/releases/download/" not in url
-                        and not re.search(r"\.zip(?:[?#]|$)", url, re.I),
-                        "ZIP link outside a reviewed download card.")
+                        and not re.search(r"\.(?:zip|pyz)(?:[?#]|$)", url, re.I),
+                        "Download outside a reviewed card.")
         elif tag == "details" and self.platform:
             self.details = True
         elif tag == "code" and self.details:
@@ -69,6 +104,12 @@ class ReleasePage(HTMLParser):
 
     def handle_endtag(self, tag):
         if tag == "article" and self.platform:
+            if self.platform == "server":
+                require(self.urls == [SERVER_URL] and len(self.hashes) == 1 and
+                        re.fullmatch("[0-9a-f]{64}", self.hashes[0]), "Unexpected Server download or SHA-256.")
+                self.server_hashes[SERVER_NAME] = self.hashes[0]
+                self.platform = None
+                return
             item = self.available[self.platform]
             require(self.urls == [item["url"]] and self.hashes == [item["sha256"]],
                     f"Download URL or displayed SHA-256 differs from the manifest for {self.platform}.")
@@ -88,6 +129,8 @@ def verify_page(html, manifest):
         require("data-platform=" not in html and "/releases/download/" not in html,
                 "Use the matching website for the fallback release.")
         return
+    if review["version"] == "0.8.1" and hashlib.sha256(html.encode()).hexdigest() == VAULT_PAGES["index.html"]:
+        return
     offers = dict(manifest["platforms"], portable=manifest["portable"], source=manifest["source"])
     available = {key: item for key, item in offers.items() if item["status"] == "available"}
     page = ReleasePage(review, available)
@@ -97,7 +140,44 @@ def verify_page(html, manifest):
     require(page.notes == [review["releaseNotes"]], "Missing or stale release notes link.")
 
 
-def verify(site, public=None):
+    if review["version"] == CURRENT:
+        require(SERVER_NAME in page.server_hashes and
+                page.server_docs == [f"{REPOSITORY}/blob/{SERVER_TAG}/server/README.md"],
+                "Missing Server download or guide.")
+        require(f'Download {CURRENT} beta' in html and f'Version {CURRENT} beta' in html and
+                not re.search(r"\b0\.8\.1\b|\bserver-v0\.1\.0\b|in development", html),
+                "Stale homepage release labels.")
+    return page.server_hashes
+
+
+class ModelLink(HTMLParser):
+    """Only the optional user-initiated link may reference the model registry."""
+    def __init__(self):
+        super().__init__()
+        self.urls = []
+
+    def handle_starttag(self, tag, attrs):
+        fields = dict(attrs)
+        if fields.get("id") == "qwen-download" or any("registry.ollama.ai" in (value or "").lower() for _,value in attrs):
+            require(tag == "a" and len(fields) == len(attrs) and fields.get("id") == "qwen-download" and
+                    fields.get("rel") == "noreferrer" and fields.get("href") == MODEL_URL, "Unexpected model URL or preload.")
+            self.urls.append(MODEL_URL)
+
+
+def published(public, tag, head, digests):
+    require(public["tag_name"] == tag and public["html_url"] == f"{REPOSITORY}/releases/tag/{tag}"
+            and public["draft"] is False and public["published_at"] and public["immutable"] is True
+            and public["target_commitish"] == head, "The public release is missing, mutable or targets a different commit.")
+    assets = {asset["name"]: asset for asset in public["assets"]}
+    require(len(assets) == len(public["assets"]), "Duplicate release assets.")
+    for name, sha in digests.items():
+        asset = assets[name]
+        require(asset["state"] == "uploaded" and asset["size"] > 0
+                and asset["browser_download_url"] == f"{REPOSITORY}/releases/download/{tag}/{name}"
+                and asset["digest"] == f"sha256:{sha}", f"Published asset mismatch for {name}.")
+
+
+def verify(site, public=None, server=None):
     raw = (site / "releases.json").read_bytes()
     manifest = json.loads(raw)
     source = site / "source/BYMYSELF.ai-source.zip"
@@ -106,7 +186,7 @@ def verify(site, public=None):
             "The source checksum file does not match the ZIP.")
     review = manifest["review"]
     version = review["version"]
-    require(version in ("0.7.1", "0.8.1"), "Review the release baseline before adding a new version.")
+    require(version in ("0.7.1", "0.8.1", CURRENT), "Review the release baseline before adding a new version.")
     tag = f"v{version}"
     prefix = f"{REPOSITORY}/releases/download/{tag}/"
     head = review["toRevision"].rsplit("/", 1)[-1]
@@ -126,9 +206,21 @@ def verify(site, public=None):
         require(digests["release-manifest.json"] == PREVIOUS_MANIFEST and source_sha == PREVIOUS_SOURCE,
                 "Use the exact published 0.7.1 manifest and source.")
     else:
-        require(review["fromRevision"] == f"{REPOSITORY}/tree/{PREVIOUS_COMMIT}"
-                and review["comparison"] == f"{REPOSITORY}/compare/{PREVIOUS_COMMIT}...{head}"
-                and head != PREVIOUS_COMMIT, "The review must start at the last public desktop release.")
+        if version == "0.8.1":
+            require(head == VAULT_COMMIT and digests["release-manifest.json"] == VAULT_MANIFEST and
+                    source_sha == VAULT_SOURCE, "Use the exact published 0.8.1 manifest and source.")
+            if hashlib.sha256((site / "index.html").read_bytes()).hexdigest() == VAULT_PAGES["index.html"]:
+                require(all(hashlib.sha256((site / path).read_bytes()).hexdigest() == sha for path, sha in VAULT_PAGES.items()),
+                        "The 0.8.1 recovery site differs from its deployed files.")
+            baseline = PREVIOUS_COMMIT
+        else:
+            history = {key: value for key, value in manifest["reviews"].items() if key != CURRENT}
+            prior = json.dumps(history, sort_keys=True, separators=(",", ":")).encode()
+            require(hashlib.sha256(prior).hexdigest() == VAULT_REVIEWS, "Published release history was changed.")
+            baseline = VAULT_COMMIT
+        require(review["fromRevision"] == f"{REPOSITORY}/tree/{baseline}"
+                and review["comparison"] == f"{REPOSITORY}/compare/{baseline}...{head}"
+                and head != baseline, "The review must start at the last public desktop release.")
         require(manifest["source"]["sha256"] == source_sha, "The source archive differs from the reviewed release.")
         available(manifest["source"], "bymyself.ai-source.zip")
         available(manifest["portable"], "bymyself.ai-portable.zip")
@@ -139,7 +231,7 @@ def verify(site, public=None):
         if item == {"status": "unavailable"}:
             continue
         available(item, name)
-        if version == "0.8.1" and platform in ("linux", "windows"):
+        if version in ("0.8.1", CURRENT) and platform in ("linux", "windows"):
             isolation = "windows-sandbox" if platform == "windows" else "seccomp"
             require(item["distribution"] == "desktop" and item["architecture"] == "x64"
                     and item["isolation"] == isolation, f"Incorrect isolation or architecture for {name}.")
@@ -149,19 +241,26 @@ def verify(site, public=None):
         require(not re.search(r"mailto:|contact@bymyself\.ai|data-commercial-contact|concept-(one|living|service)\.webp",
                               text, re.IGNORECASE), f"Retired commercial content in {filename}.")
         if filename == "index.html":
-            verify_page(text, manifest)
+            server_hashes = verify_page(text, manifest)
+        if version == CURRENT and filename != "trust.html":
+            require("registry.ollama.ai" not in text.lower(), "The model link belongs on the setup page only.")
+        if filename == "trust.html" and version == CURRENT:
+            model = ModelLink()
+            model.feed(text)
+            model.close()
+            require(model.urls == [MODEL_URL] and f"<code>{MODEL_SHA}</code>" in text and
+                    text.lower().count("registry.ollama.ai")==1, "Missing or unverified model URL or digest.")
+            require(f"/tree/v{CURRENT}" in text and f"/blob/{SERVER_TAG}/server/README.md" in text and
+                    f"/blob/v{CURRENT}/docs/threat-model.md" in text and "/releases/download/" not in text,
+                    "Stale privacy guide or unverified direct download.")
 
     if public is not None:
-        require(public["tag_name"] == tag and public["html_url"] == review["releaseNotes"]
-                and public["draft"] is False and public["published_at"] and public["immutable"] is True
-                and public["target_commitish"] == head, "The public release is missing, mutable or targets a different commit.")
-        assets = {asset["name"]: asset for asset in public["assets"]}
-        require(len(assets) == len(public["assets"]), "Duplicate release assets.")
-        for name, sha in digests.items():
-            asset = assets[name]
-            require(asset["state"] == "uploaded" and asset["size"] > 0
-                    and asset["browser_download_url"] == prefix + name and asset["digest"] == f"sha256:{sha}",
-                    f"Published asset mismatch for {name}.")
+        published(public, tag, head, digests)
+        if version == CURRENT:
+            require(server is not None, "Verify the immutable Server release before publishing its link.")
+            published(server, SERVER_TAG, head, server_hashes)
+    elif server is not None:
+        raise ValueError("Server metadata requires the vault release too.")
     return tag
 
 
@@ -169,9 +268,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("site", type=Path)
     parser.add_argument("public_release", nargs="?", type=Path)
+    parser.add_argument("public_server", nargs="?", type=Path)
     args = parser.parse_args()
     try:
         metadata = json.loads(args.public_release.read_bytes()) if args.public_release else None
-        print(verify(args.site, metadata))
+        server = json.loads(args.public_server.read_bytes()) if args.public_server else None
+        print(verify(args.site, metadata, server))
     except (OSError, ValueError, AttributeError, KeyError, TypeError) as exc:
         raise SystemExit(f"Website release verification failed — {exc}") from exc

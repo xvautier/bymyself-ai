@@ -6,10 +6,12 @@ public extension VaultContents {
         let matches = records.compactMap { record -> (record: InteractionRecord, inMessage: Bool)? in
             guard sourceID == nil || record.sourceID == sourceID else { return nil }
             let inMessage = !term.isEmpty && record.text.localizedStandardContains(term)
+            let topics = topics(for: record)
             guard term.isEmpty || inMessage || record.relativePath.localizedStandardContains(term)
                 || record.sourceName.localizedStandardContains(term)
                 || record.role.localizedStandardContains(term)
-                || recordTags?[record.id]?.contains(where: { $0.localizedStandardContains(term) }) == true
+                || topics?.contains(where: { $0.localizedStandardContains(term) }) == true
+                || (topics?.isEmpty == true && "Unclassified".localizedStandardContains(term))
             else { return nil }
             return (record, inMessage)
         }

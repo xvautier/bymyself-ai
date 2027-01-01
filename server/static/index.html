@@ -79,7 +79,8 @@
           <div class="row-heading"><h2 id="entries-title">Entries</h2><button type="button" class="small quiet" id="refresh">Refresh</button></div>
           <details id="entry-compose" class="disclosure" hidden>
             <summary>Add an entry</summary>
-            <form id="entry-form">
+            <form id="entry-form" autocomplete="off">
+              <p class="hint">A draft stays in this tab. On return, Server checks the same sign-in and writing permission before showing it.</p>
               <label>Title <small>(optional)</small><input name="title" maxlength="240"></label>
               <label>Text<textarea name="text" required rows="4"></textarea></label>
               <button class="primary">Save entry</button>
@@ -92,7 +93,7 @@
         <section id="sources-panel" aria-labelledby="sources-title" hidden>
           <div class="row-heading"><h2 id="sources-title">Sources</h2></div>
           <p class="intro">Register a source you own or have permission to use. Readers can see its name and origin with each entry. Use a safe label or a public URL without credentials.</p>
-          <form id="source-form" class="inline-form">
+          <form id="source-form" class="inline-form" autocomplete="off">
             <label>Source name<input name="name" required maxlength="80" placeholder="Family calendar"></label>
             <label>Source type<select name="kind"><option value="webhook">Webhook</option><option value="jsonl">JSONL file</option><option value="rss">RSS / Atom feed</option><option value="connector">Custom connector</option></select></label>
             <label>Origin or authority<input name="origin" maxlength="500" required placeholder="Town clerk · public meeting minutes"></label>
@@ -139,7 +140,7 @@
     </form>
   </dialog>
   <dialog id="create-dialog" aria-labelledby="create-title">
-    <form id="create-form">
+    <form id="create-form" autocomplete="off">
       <h2 id="create-title">New context</h2>
       <label>Name<input name="name" maxlength="160" required autofocus></label>
       <label>Level<select name="level">
@@ -155,7 +156,7 @@
   <dialog id="people-dialog" aria-labelledby="people-title">
     <h2 id="people-title">Server people</h2>
     <p>Create a named sign-in, then grant that person access in each context you choose.</p>
-    <form id="person-form" class="inline-form">
+    <form id="person-form" class="inline-form" autocomplete="off">
       <label>Person’s name<input name="name" maxlength="80" required autofocus></label><button class="primary">Create person</button>
     </form>
     <p class="dialog-status" role="status"></p><ul id="people-list" class="item-list"></ul>
@@ -163,6 +164,7 @@
   </dialog>
   <dialog id="secret-dialog" aria-labelledby="secret-title">
     <h2 id="secret-title"></h2><p id="secret-message"></p>
+    <p class="hint">Save the token before leaving this tab. Hiding Server clears this dialog.</p>
     <label>Access token<input id="new-token" autocomplete="off" spellcheck="false" readonly></label>
     <div class="controls"><button type="button" id="copy-token" class="quiet">Copy token</button><button type="button" data-close class="primary">Done</button></div>
     <p class="dialog-status" role="status"></p>

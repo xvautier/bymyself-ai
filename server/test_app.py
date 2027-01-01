@@ -173,7 +173,11 @@ class ServerTest(unittest.TestCase):
                  token=source["token"], status=201)
         self.api("PATCH", ctx, {"published": True}, token=self.owner)
         for token, flags in ((self.owner, [0,0,1]), (reader["token"], [0,1,0]), (None, [0,0,0])):
-            entries = self.api("GET", ctx, token=token)["entries"]
+            detail = self.api("GET", ctx, token=token)
+            entries = detail["entries"]
+            listing = self.api("GET", "contexts", token=token)
+            self.assertEqual(listing["viewer_id"], detail["viewer_id"])
+            self.assertEqual(listing["viewer_id"] is None, token is None)
             self.assertEqual([e["authored"] for e in entries], flags)
             self.assertTrue(all("actor_id" not in entry and "source_id" not in entry for entry in entries))
         self.assertNotIn(b'"authored"', self.api("GET", ctx + "/export", token=self.owner))

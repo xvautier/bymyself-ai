@@ -10,7 +10,7 @@
 </head>
 <body>
   <header>
-    <div class="product"><p>{{APP_NAME}}</p><small id="version">Version {{VERSION}}</small> <small>Beta</small></div>
+    <div class="product"><p>{{APP_NAME}}</p><small id="version">Version {{VERSION}}</small> <small>Local preview 21</small></div>
     <div class="header-actions">
       <button id="lock" type="button" hidden>Lock vault</button>
     </div>
@@ -43,7 +43,13 @@
         <div id="open-fields" hidden>
           <label for="vault-file">Encrypted vault file (index.html)</label>
           <input id="vault-file" type="file" accept=".html,text/html">
+          <p class="hint">Choose the latest encrypted file you saved. Opening that file directly gives you a temporary reader. Open it here to save changes.</p>
         </div>
+        <p id="locked-save-note" class="hint" hidden></p>
+        <label id="discard-session" hidden>
+          <input id="discard-confirmed" type="checkbox">
+          Discard this window’s unsaved changes if the new vault opens.
+        </label>
         <label for="passphrase">Passphrase</label>
         <input id="passphrase" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required>
         <div id="confirm-fields">
@@ -68,6 +74,11 @@
         <div class="workspace-actions" id="vault-actions">
           <button id="prepare-share" type="button">Prepare to share</button>
           <button id="save" type="button" class="primary">Save encrypted vault</button>
+          <div class="vault-persistence" id="vault-persistence" hidden>
+            <span id="vault-save-state" role="status"></span>
+            <button id="verify-vault" type="button" hidden>Check saved copy…</button>
+            <input id="verify-vault-file" type="file" accept=".html,text/html" aria-label="Check encrypted copy" hidden>
+          </div>
         </div>
         <button id="exit-sample" type="button" hidden>Exit sample</button>
       </section>
@@ -144,14 +155,22 @@
           </div>
           <label for="search">Search interactions</label>
           <input id="search" type="search" autocomplete="off" placeholder="Words, source, file, tag, or project">
+          <label class="topic-filter"><input id="only-corrections" type="checkbox">My corrections <span id="correction-count"></span></label>
           <p id="empty" class="hint" role="status"></p>
           <article id="detail" hidden>
             <h3 id="detail-title" tabindex="-1"></h3>
             <p class="hint" id="detail-tags" hidden></p>
+            <p class="hint" id="detail-topic-model" hidden></p>
             <p class="hint" id="detail-projects" hidden></p>
-            <button id="read-conversation" type="button">Open conversation</button>
+            <div class="inference-actions" id="detail-actions">
+              <button id="read-conversation" type="button">Open conversation</button>
+              <button id="edit-topics" type="button" aria-haspopup="dialog">Edit topics…</button>
+              <button id="new-record-project" type="button" hidden aria-haspopup="dialog">New project from chat…</button>
+              <button id="open-record-project" type="button" hidden>Open on Home</button>
+            </div>
             <details id="add-to-project" hidden>
               <summary id="add-to-project-label">Add to project</summary>
+              <p class="hint" id="add-scope"></p>
               <fieldset id="library-projects" aria-labelledby="add-to-project-label"></fieldset>
             </details>
             <pre id="detail-text"></pre>
@@ -187,8 +206,9 @@
         <form id="project-form" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
           <label for="project-name">Project name</label>
           <input id="project-name" maxlength="55" required>
-          <label for="project-description">Short description</label>
-          <textarea id="project-description" maxlength="500" rows="3" required></textarea>
+          <label for="project-description">Short description (optional)</label>
+          <textarea id="project-description" maxlength="500" rows="3" placeholder="What ties these conversations together?"></textarea>
+          <p class="hint">You can also open a message in Dataset and create a project with its whole conversation.</p>
           <div class="inference-actions">
             <button type="submit" id="project-save" class="primary">Create Project</button>
             <button type="button" id="project-cancel" hidden>Cancel Edit</button>
@@ -216,6 +236,22 @@
         </section>
       </section>
       <dialog id="brief-dialog" aria-labelledby="brief-heading"></dialog>
+      <dialog id="record-project" class="share-dialog" aria-labelledby="record-project-heading" aria-describedby="record-project-scope">
+        <h2 id="record-project-heading">New project from this chat</h2>
+        <p id="record-project-source"></p>
+        <p id="record-project-scope" class="hint"></p>
+        <form id="record-project-form" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+          <label for="record-project-name">Project name</label>
+          <input id="record-project-name" maxlength="55" required autofocus>
+          <label for="record-project-description">Short description (optional)</label>
+          <textarea id="record-project-description" maxlength="500" rows="2"></textarea>
+          <p id="record-project-error" role="alert" class="problem"></p>
+          <div class="inference-actions">
+            <button id="record-project-create" class="primary" type="submit">Create and open project</button>
+            <button id="record-project-cancel" type="button">Cancel</button>
+          </div>
+        </form>
+      </dialog>
       <dialog id="project-conversation" class="share-dialog" aria-labelledby="project-conversation-title">
         <div class="share-heading">
           <h2 id="project-conversation-title" tabindex="-1"></h2>
@@ -243,6 +279,7 @@
           </div>
         </div>
         <p class="hint" id="tagger-help">The built-in statistical tagger runs without a language model. Choose Local LLM to classify with Qwen and inspect its prompts.</p>
+        <p id="topics-protected" class="hint" hidden></p>
         <div id="classification-weights" hidden>
           <strong>Qwen2.5 1.5B Instruct · Q4_K_M GGUF · 940 MiB</strong>
           <fieldset id="classification-installer" class="model-installer" aria-label="Install local model"></fieldset>

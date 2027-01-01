@@ -98,7 +98,7 @@ public enum ProjectBrief {
     }
 
     public struct Cache: Sendable, Codable, Equatable {
-        fileprivate static let current = 1
+        fileprivate static let current = 2
         fileprivate var version = current
         fileprivate let profile: String
         fileprivate var removed = 0
@@ -173,13 +173,14 @@ public enum ProjectBrief {
                 if let date = record.timestamp { message["timestamp"] = date.timeIntervalSince1970 * 1000 }
                 let arguments: [Any] = [message, index, ordinal]
                 let old = previous?.entries[record.id]
+                let large = record.text.utf8.count > 64 * 1024
                 if previous?.profile == profile, let old, old.digest == digest, old.role == role,
-                   builder.invokeMethod("replay", withArguments: arguments + [old.spans.map(\.tuple)])?.toBool() == true {
+                   try scan(builder, arguments + [old.spans.map(\.tuple)], large: large, replay: true).toBool() {
                     stats.reused += 1
                     cache.entries[record.id] = old
                 } else {
                     if old == nil { stats.added += 1 } else { stats.changed += 1 }
-                    let value = try scan(builder, arguments, large: record.text.utf8.count > 64 * 1024)
+                    let value = try scan(builder, arguments, large: large)
                     guard let tuples = value.toArray() as? [[Any]] else { throw Failure.invalidResult }
                     cache.entries[record.id] = Entry(digest: digest, role: role, spans: try tuples.map(Span.init))
                 }
@@ -216,10 +217,10 @@ public enum ProjectBrief {
     }
 
     // Both local scanners use the same generator protocol for cancellation within long inputs.
-    static func scan(_ builder: JSValue, _ arguments: [Any], large: Bool) throws -> JSValue {
+    static func scan(_ builder: JSValue, _ arguments: [Any], large: Bool, replay: Bool = false) throws -> JSValue {
         let result: JSValue?
         if large {
-            guard let steps = builder.invokeMethod("scan", withArguments: arguments)
+            guard let steps = builder.invokeMethod(replay ? "replaySteps" : "scan", withArguments: arguments)
             else { throw Failure.invalidResult }
             while true {
                 try Task.checkCancellation()
@@ -233,7 +234,7 @@ public enum ProjectBrief {
                 }
             }
         } else {
-            result = builder.invokeMethod("add", withArguments: arguments)
+            result = builder.invokeMethod(replay ? "replay" : "add", withArguments: arguments)
         }
         guard let result, builder.context.exception == nil else { throw Failure.invalidResult }
         return result

@@ -23,6 +23,12 @@ In **Dataset**, search **Interactions** by message text, source, file, role, tag
 
 Choose **Save your place** to compare future imports with the current project and record a next step. Choose **Save encrypted vault** to keep the new review point and project decisions. The reader in the saved file is session-only. Open the file through the full app to save further changes. For a changed note or a message with a stable provider ID, compare both versions. **Keep stored** ignores the incoming edit. **Use new version** preserves the review point and manual conversation choices, clears obsolete classification results and counts the change as an edit. **Keep both** adds a separate record. **Cancel import** abandons the whole batch. Messages without stable IDs and older conversations without a saved match can still arrive as new. Missing files never trigger deletion. Review the source and date when versions disagree.
 
+### Corrections and returning to work
+
+Select a message in **Dataset** and use **Edit topics…** to keep up to three topics, or mark it Unclassified. Work saved with this version can be filtered by **My corrections**. The display and search use your choices. Neither classifier overwrites them. Keep or restore the original model results using the topic editor. Corrected topics never cause automatic filing. Replacing the source text clears old classifications and corrections.
+
+When saving your place on Home, choose an optional exact passage. A future change to the underlying message or removal from the project invalidates its link. Keep a backup before opening a vault in an older version that does not recognize these fields.
+
 ### Optional local language model
 
 One model selection works across classification and narrative generation. Where supported, the browser remembers a read-only file handle and may request **Reconnect**. Session-only installations, including the isolated desktop renderer, clear on lock or exit. **Remove model** forgets the local link without deleting the original model.

@@ -33,6 +33,9 @@ struct BMNarrative {
     int ctx, vocab, position, count, layer, valid;
     const uint8_t *weights;
     uint32_t payload_bytes;
+#ifndef __wasm__
+    int reduced_cpu;
+#endif
     Activation acts[H/256][BATCH];
 };
 
@@ -234,7 +237,9 @@ static void linear(BMNarrative *model,Tensor t, const float *x, int in, float *o
 #else
     // Synchronous CPU work only. Each worker owns a disjoint set of output
     // rows. No task can retain the job or its inputs past this call.
-    job.groups=batch>1 ? 32 : 8;
+    // Limit only the number of independent row partitions. Accumulation
+    // order within every output element stays identical in both modes.
+    job.groups=model->reduced_cpu ? 2 : (batch>1 ? 32 : 8);
     dispatch_apply_f(job.groups,DISPATCH_APPLY_AUTO,&job,linear_rows);
 #endif
 }
@@ -449,6 +454,10 @@ BMNarrative *bm_narrative_create(const void *payload, size_t bytes, int vocab, i
 
 const float *bm_narrative_logits(BMNarrative *model) {
     return model ? model->output : NULL;
+}
+
+void bm_narrative_set_reduced_cpu(BMNarrative *model, int enabled) {
+    if (model) model->reduced_cpu=enabled!=0;
 }
 
 void bm_narrative_destroy(BMNarrative *model) {

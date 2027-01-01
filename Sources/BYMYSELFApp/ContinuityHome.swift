@@ -33,7 +33,7 @@ enum ContinuityEdit: Sendable {
     case accept(Continuity.Suggestion, Set<String>, String)
     case dismiss(Continuity.Suggestion)
     case restore
-    case checkpoint(UUID, String)
+    case checkpoint(UUID, String, Continuity.Citation?)
 
     var confirmation: String {
         switch self {
@@ -55,8 +55,8 @@ enum ContinuityEdit: Sendable {
             Continuity.dismiss(suggestion, in: &copy)
         case .restore:
             Continuity.restoreSuggestions(in: &copy)
-        case .checkpoint(let id, let step):
-            try Continuity.review(projectID: id, nextStep: step, in: &copy)
+        case .checkpoint(let id, let step, let cite):
+            try Continuity.review(projectID: id, nextStep: step, passage: cite, in: &copy)
             target = id
         }
         try Task.checkCancellation()
@@ -675,6 +675,16 @@ struct ContinuityHome: View {
                     Text(verbatim: counts)
                         .font(.callout)
                 }
+                if let saved = project.resume, let cite = saved.sources.first {
+                    Divider()
+                    Text("Saved passage").font(WorkbenchTheme.mono(12, bold: true))
+                    Text(verbatim: cite.quote).fixedSize(horizontal: false, vertical: true)
+                    Button("Open highlighted source", systemImage: "bookmark.fill") { showSource(cite, number: 1) }
+                        .buttonStyle(.plain).foregroundStyle(WorkbenchTheme.blue)
+                        .accessibilityIdentifier("home-bookmark")
+                } else if project.bookmarkMissing == true {
+                    Text("The saved passage changed or is no longer in this project.").font(.caption)
+                }
                 if !project.nextStep.isEmpty {
                     Divider()
                     Text("Your next step").font(WorkbenchTheme.mono(12, bold: true))
@@ -717,11 +727,20 @@ struct ContinuityHome: View {
                     .foregroundStyle(WorkbenchTheme.muted)
                 Button("Review conversations…") { reviewing = .suggestion(first) }
                     .buttonStyle(WorkbenchButtonStyle(prominent: true))
+            }
+            if let recent = session.home?.unfiled, let total = session.home?.unfiledCount {
+                Divider()
+                Text("Start with your own selection").font(WorkbenchTheme.mono(14, bold: true))
+                Text("\(total.formatted()) \(total == 1 ? "conversation is" : "conversations are") outside your projects. Review recent ones together or find a specific message in Dataset.")
+                    .foregroundStyle(WorkbenchTheme.muted).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button("Choose conversations…") { reviewing = .suggestion(recent) }
+                        .buttonStyle(WorkbenchButtonStyle(prominent: session.home?.suggestions.isEmpty == true))
+                        .accessibilityIdentifier("home-choose-unfiled")
+                    Button("Browse Dataset", action: openRecords).buttonStyle(WorkbenchButtonStyle())
+                }
             } else if !sample {
-                Text("Group conversations in Projects to resume work here.")
-                    .foregroundStyle(WorkbenchTheme.muted)
-                Button("Open Projects", action: openProjects)
-                    .buttonStyle(WorkbenchButtonStyle())
+                Button("Open Projects", action: openProjects).buttonStyle(WorkbenchButtonStyle())
             }
         }
     }
@@ -740,6 +759,14 @@ struct ContinuityHome: View {
                 .textSelection(.enabled)
             ForEach(turn.result.claims) { claim in
                 claimRow(claim, in: turn.result.claims)
+            }
+            if let sources = turn.result.selection {
+                Button("Start project from results…", systemImage: "folder.badge.plus") {
+                    reviewing = .suggestion(sources)
+                }
+                .buttonStyle(WorkbenchButtonStyle())
+                .accessibilityIdentifier("project-from-answers")
+                .disabled(busy || session.searching)
             }
             if !turn.result.claims.isEmpty && turn.id != session.turns.last?.id {
                 Button("Review this answer for handoff…") {
@@ -783,7 +810,8 @@ struct ContinuityHome: View {
         case .passage(let passage):
             ProjectSourceSheet(source: passage, backLabel: "Back to Home")
         case .checkpoint(let project):
-            CheckpointReview(project: project, revision: session.revision, sample: sample, busy: busy, save: save)
+            CheckpointReview(project: project, revision: session.revision, sample: sample, busy: busy,
+                             save: save, sources: session.staged + session.claims)
         case .suggestion(let suggestion):
             SuggestionReview(suggestion: suggestion, contents: contents, revision: session.revision,
                              sample: sample, busy: busy, save: save)

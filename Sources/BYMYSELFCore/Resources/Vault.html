@@ -127,6 +127,7 @@
           <button id="reader-pause" type="button" hidden>Pause</button>
           <button id="reader-stop" type="button" hidden>Stop</button>
         </div>
+        <p id="reader-corrected" class="note" hidden></p>
         <p id="reader-llm-state" class="note" role="status">Idle · choose a local model to start.</p>
       </details>
       <section id="brief-panel" class="panel" aria-labelledby="brief-title" hidden>
@@ -147,7 +148,7 @@
       <div class="filters">
         <div>
           <label for="search">Search messages</label>
-          <input id="search" type="search" placeholder="Message, role, or file" autocomplete="off" spellcheck="false">
+          <input id="search" type="search" placeholder="Message, topic, role or file" autocomplete="off" spellcheck="false">
         </div>
         <div>
           <label for="source">Source</label>
@@ -157,6 +158,8 @@
       <div class="workspace">
         <section class="panel library" aria-labelledby="interactions-heading">
           <h2 id="interactions-heading">Messages</h2>
+          <label class="topic-filter"><input type="checkbox" id="only-corrections">My corrections <span id="correction-count"></span></label>
+          <p class="note" role="status" id="reader-topic-status"></p>
           <p id="empty" class="note" aria-live="polite" hidden></p>
           <ul id="record-list"></ul>
           <nav class="paging" id="paging" aria-label="Interaction pages" hidden>
@@ -168,6 +171,8 @@
         <article class="panel detail" aria-labelledby="message-title">
           <h2 id="message-title" tabindex="-1">Interaction</h2>
           <p id="message-meta" class="metadata"></p>
+          <p id="reader-topic-model" class="topic-summary" hidden></p>
+          <button type="button" id="reader-edit-topics" aria-haspopup="dialog" hidden>Edit topics…</button>
           <pre id="message-text" hidden></pre>
           <button type="button" id="open-conversation" aria-haspopup="dialog" hidden>Open conversation</button>
         </article>
@@ -210,7 +215,7 @@
       });
       const pageSize = 30;
       let contents = null;
-      let results = [];
+      let results = [], eligible = [];
       let selection = null;
       const conversations = new Map();
       const threadPageSize = 8;
@@ -247,13 +252,21 @@
         const busy = Boolean(batch);
         const hasFile = Boolean(localFile.files[0] || ModelInstaller.file);
         localFile.disabled = byId('reader-installer').disabled = busy;
-        byId('reader-one').disabled = busy || !selection || !hasFile;
-        byId('reader-batch').disabled = busy || !results.length || !hasFile;
+        byId('reader-edit-topics').disabled = busy;
+        const protectedCount = results.length-eligible.length;
+        const manual = TopicCorrections.get(contents,selection)!==null;
+        byId('reader-one').disabled = busy || !selection || !hasFile || manual;
+        byId('reader-batch').disabled = busy || !eligible.length || !hasFile;
+        byId('reader-corrected').hidden = !protectedCount;
+        byId('reader-corrected').textContent = protectedCount ? count('correction',protectedCount)+
+          ' protected in these results. Use model result lets you classify a corrected message again.' : '';
         byId('reader-stop').hidden = !busy;
         byId('reader-pause').hidden = !busy;
+        byId('reader-stop').disabled = byId('reader-pause').disabled = !!batch?.canceled;
         byId('reader-pause').textContent = batch?.paused ? 'Resume' : 'Pause';
         byId('build-brief').disabled = busy;
-        byId('reader-batch').textContent = 'Classify filtered (' + results.length.toLocaleString() + ')';
+        byId('reader-batch').textContent = 'Classify filtered (' + eligible.length.toLocaleString() + ')';
+        ModelActivity.refresh();
       }
       function releasePause() {
         if (batch) {
@@ -264,7 +277,12 @@
       }
       function stopReadOnly() {
         releasePause();
-        batch?.abort();
+        if (batch) {
+          batch.canceled = true;
+          batch.abort();
+          readerState.textContent = 'Stopping classification…';
+          readerButtons();
+        }
       }
       function clearReader() {
         stopReadOnly();
@@ -278,8 +296,10 @@
         readerButtons();
       }
       async function classifyReader(records) {
+        records=records.filter(record=>TopicCorrections.get(contents,record)===null);
         if (!contents || batch || !records.length || !(localFile.files[0] || ModelInstaller.file)) return;
         const run = batch = new AbortController();
+        Object.assign(run,{qwen:true,total:records.length,completed:0,skipped:0});
         const check = () => { if (run.signal.aborted || run !== batch) throw new DOMException('Stopped', 'AbortError'); };
         const wait = () => run.paused && !run.signal.aborted ? new Promise(resolve => { run.resume = resolve; }) : undefined;
         let model, call, completed = 0;
@@ -308,10 +328,13 @@
             const output = result.skipped ? 'Skipped · no message' : result.valid ? result.tags.join(' · ') || 'Unclassified' : 'Invalid response · previous tags unchanged';
             call?.finish(result.valid ? 'Completed' : 'Rejected', output);
             call = null;
-            completed++;
+            run.completed = ++completed;
+            if (result.skipped) run.skipped++;
+            const eta = ModelActivity.estimate(run);
+            ModelActivity.refresh();
             if (result.valid) transient.set(record.id, result.tags);
             if (selection === record) showDetail(record);
-            readerState.textContent = label + ' · ' + output;
+            readerState.textContent = label + ' · ' + output + (eta ? ' · ' + eta : '');
           }
           readerState.textContent += ' · model unloaded';
         } catch (error) {
@@ -322,21 +345,32 @@
           ModelActivity.idle(message);
         } finally {
           model?.close();
-          if (batch === run) { batch = null; readerButtons(); }
+          if (batch === run) { batch = null; filterRecords(true); }
         }
       }
       ModelActivity.configure(() => {
+        if (!contents || batch) return;
+        switchView(false);
         byId('reader-classification').open = true;
-        (ModelInstaller.file ? byId('reader-one') : byId('reader-installer').querySelector('.install-model')).focus();
+        const ready = ModelInstaller.file || localFile.files[0];
+        const target = ready ? byId('reader-one') : byId('reader-installer').querySelector('.install-model');
+        (target.disabled ? localFile : target).focus();
+      }, {
+        reader: true,
+        history: () => [contents?.inferenceEvents],
+        run: () => batch,
+        pause: () => byId('reader-pause').click(),
+        stop: stopReadOnly,
       });
       byId('model-activity').addEventListener('click', ModelActivity.open);
       byId('reader-one').addEventListener('click', () => { if (selection) classifyReader([selection]); });
       byId('reader-batch').addEventListener('click', () => classifyReader(results.slice()));
       byId('reader-stop').addEventListener('click', stopReadOnly);
       byId('reader-pause').addEventListener('click', () => {
-        if (!batch) return;
+        if (!batch || batch.canceled) return;
         if (batch.paused) releasePause();
         else batch.paused = true;
+        ModelActivity.estimate(batch);
         readerState.textContent = batch.paused ? 'Paused' : 'Running…';
         readerButtons();
       });
@@ -416,9 +450,16 @@
         metadata.textContent = record
           ? [record.sourceName, record.relativePath, formattedDate(record.timestamp)].filter(Boolean).join(' · ')
           : 'Select a message to read it.';
-        const tags = record && (transient.get(record.id) || contents?.recordTags?.[record.id]);
-        if (Array.isArray(tags)) metadata.textContent += ' · ' + (transient.has(record.id) ? 'Qwen (session) · ' : '') +
-          (tags.join(' · ') || 'Unclassified');
+        const prior = record && (transient.get(record.id) || contents?.recordTags?.[record.id]);
+        const manual = TopicCorrections.get(contents,record);
+        const tags = manual ?? prior;
+        if (Array.isArray(tags)) metadata.textContent += ' · ' + (manual!==null ? 'Your correction · ' :
+          transient.has(record.id) ? 'Qwen (session) · ' : '') + (tags.join(' · ') || 'Unclassified');
+        byId('reader-edit-topics').hidden = !record;
+        byId('reader-topic-model').hidden = manual===null;
+        byId('reader-topic-model').textContent = manual===null ? '' :
+          'Last model result · '+(Array.isArray(prior) ? prior.join(' · ') || 'Unclassified' : 'No result yet')+
+          '. Edits in this reader clear on lock.';
         readerButtons();
         text.textContent = record?.text || '';
         text.hidden = !record;
@@ -434,7 +475,9 @@
           button.type = 'button';
           button.setAttribute('aria-current', String(record === selection));
           button.append(textElement('span', 'snippet', record.text?.slice(0, 250) || '(Empty message)'));
-          button.append(textElement('span', 'metadata', [record.role, record.sourceName].filter(Boolean).join(' · ')));
+          button.append(textElement('span', 'metadata', [
+            TopicCorrections.get(contents,record)!==null ? 'Corrected' : '', record.role, record.sourceName
+          ].filter(Boolean).join(' · ')));
           button.addEventListener('click', () => {
             list.querySelector('[aria-current="true"]')?.setAttribute('aria-current', 'false');
             button.setAttribute('aria-current', 'true');
@@ -449,7 +492,8 @@
         list.replaceChildren(...items);
         const empty = byId('empty');
         empty.hidden = records.length !== 0;
-        empty.textContent = contents?.records.length ? 'No matches. Try another word or source.' : 'Your vault has no messages yet. Import a transcript in the app to get started.';
+        empty.textContent = !contents?.records.length ? 'Your vault has no messages yet. Import a transcript in the app to get started.' :
+          byId('only-corrections').checked ? 'Clear My corrections to see other messages.' : 'No matches. Try another word or source.';
         const pageCount = Math.ceil(results.length / pageSize);
         byId('paging').hidden = pageCount < 2;
         byId('previous').disabled = page === 0;
@@ -458,17 +502,44 @@
         showDetail(selection);
       }
 
-      function filterRecords() {
+      function filterRecords(keep = false) {
+        byId('reader-topic-status').textContent='';
+        const manualOnly=byId('only-corrections').checked;
+        byId('correction-count').textContent='('+Object.keys(contents.manualTopics || {}).length.toLocaleString()+')';
         const query = byId('search').value.trim().toLocaleLowerCase();
         const source = byId('source').value;
         results = contents.records.filter(record => {
           if (source && record.sourceID !== source) return false;
-          return !query || [record.text, record.role, record.sourceName, record.relativePath]
-            .some(value => value?.toLocaleLowerCase().includes(query));
+          const manual=TopicCorrections.get(contents,record);
+          if (manualOnly && manual===null) return false;
+          if (!query) return true;
+          const tags=manual ?? transient.get(record.id) ?? contents.recordTags?.[record.id];
+          const values = Array.isArray(tags) ? tags.length ? tags : ['Unclassified'] : [];
+          return [record.text, record.role, record.sourceName, record.relativePath, ...values]
+            .some(value => typeof value==='string' && value.toLocaleLowerCase().includes(query));
         });
-        page = 0;
+        eligible=results.filter(record=>TopicCorrections.get(contents,record)===null);
+        const index=keep===true && selection ? results.indexOf(selection) : -1;
+        page=index>=0 ? Math.floor(index/pageSize) : 0;
         renderPage();
       }
+
+      byId('only-corrections').addEventListener('change',filterRecords);
+      byId('reader-edit-topics').addEventListener('click',()=>{
+        const before=contents, record=selection;
+        if (!before || !record || batch) return;
+        TopicCorrections.open({data:before,record,temporary:true,labels:ProjectNarrative.topicLabels(),
+          model:transient.get(record.id) ?? before.recordTags?.[record.id],
+          commit:next=>{
+            if (contents!==before || selection!==record || batch) throw new Error("The selection changed.");
+            contents=next;
+            filterRecords(true);
+            byId('reader-topic-status').textContent= (TopicCorrections.get(next,record)===null ?
+              'Model result restored for this session.' : 'Correction applied for this session.') +
+              (selection===record ? '' : ' The edited message no longer matches this filter.');
+          }
+        });
+      });
 
       function listProjects(dataset) {
         const projectSelector = byId('brief-project');
@@ -515,8 +586,13 @@
         briefView.clear();
         byId('brief-panel').hidden = true;
         byId('brief-project').replaceChildren();
+        TopicCorrections.close();
+        byId('only-corrections').checked=false;
+        byId('correction-count').textContent='';
+        byId('reader-topic-status').textContent='';
         contents = null;
         results = [];
+        eligible = [];
         selection = null;
         if (byId('thread').open) byId('thread').close();
         clearThread();

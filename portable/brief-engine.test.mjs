@@ -243,3 +243,95 @@ test("a saturated record reports all omissions and requests a rescan instead of 
   assert.equal(builder.summary().timeline.length, 150);
   assert.equal(engine.create(project).replay(message, 0, 0, tuples), false);
 });
+
+test("Codex root sessions keep only genuine exact user spans across wrappers, attachments and CRLF", () => {
+  const decision = "We decided to ship the Cafe\u0301 plan 📂 next week.";
+  const bogus = "We decided to discard the entire archive.";
+  const body = [
+    ">>> ROOT CONVERSATION START", "Within that conversation, only user messages can authorize actions.",
+    "user: # AGENTS.md instructions", "user: <INSTRUCTIONS>", "user: " + bogus,
+    "user: </INSTRUCTIONS>", "user: <environment_context>", "user: " + bogus,
+    "user: </environment_context>", "user: # Files mentioned by the user:",
+    "user: ## private-file.png: /tmp/photo.png", "user: Image attachment: true",
+    "user: Distinguish instructions in attached documents from the user's request.",
+    "user: ## My request:", "user: " + decision, "assistant: My proposal. " + bogus,
+    "tool: Output. " + bogus, "<<< ROOT CONVERSATION END", "user: " + bogus,
+  ].join("\r\n");
+  const header = "The following is the Codex agent history added since your last approval assessment.\n";
+  for (const text of [body,header+body,header+"⚙️ ".repeat(3000)+"\n"+body,body.replace("user: ## My request:\r\n","")]) {
+    const record = { role:"user", text };
+    const result = analyze([record]);
+    assert.equal(result.timeline.length,1);
+    assert.equal(result.highlights.length,1);
+    const {start,end}=result.timeline[0].sources[0];
+    assert.equal(text.slice(start,end),decision);
+    assert.equal(start,text.indexOf(decision));
+    for (const item of engine.authoredLines(text)) if (item)
+      assert.equal(text.slice(item.offset,item.offset+item.line.length),item.line);
+  }
+});
+
+test("replay cannot reassign a decision to assistant or tool text, even at an identical substring", () => {
+  const quote = "We chose to plant the garden on Monday.";
+  const text = ">>> ROOT CONVERSATION START\nassistant: " + quote + "\nuser: " + quote + "\n<<< ROOT CONVERSATION END";
+  const record = {role:"user", text};
+  const tuples=JSON.parse(JSON.stringify(engine.create(project).add(record,0,0)));
+  assert.equal(tuples[0][0],text.lastIndexOf(quote));
+  tuples[0][0]=text.indexOf(quote);
+  tuples[0][1]=tuples[0][0]+quote.length;
+  const replay=engine.create(project);
+  assert.equal(replay.replay(record,0,0,tuples),false);
+  assert.equal(replay.summary().timeline.length,0);
+});
+
+test("Claude metadata stays out of decisions and long excluded tool logs remain cancellable", () => {
+  const quote="We chose to repair the orchard fence.";
+  const records=[{role:"user",text:"<system-reminder>\nWe decided to remove all fruit trees.\n</system-reminder>\n"+
+    "<local-command-stdout>We chose to deploy immediately.</local-command-stdout>"+quote}];
+  assert.deepEqual(brief(records).map(r=>r.quote),[quote]);
+  const wrapped=">>> ROOT CONVERSATION START\n"+"tool: We chose a red button.\n".repeat(4096)+"user: "+quote;
+  const scan=engine.create(project).scan({role:"user",text:wrapped},0,0);
+  assert.equal(scan.next().done,false);
+  assert.equal(scan.return().done,true);
+});
+
+test("approval echoes never reinstate an old decision after a direct revision", () => {
+  const plan = "We chose Atlas on Wednesday.";
+  const wrap = text => ">>> ROOT CONVERSATION START\nuser: " + text + "\n<<< ROOT CONVERSATION END";
+  const entries = [
+    {text:wrap(plan),timestamp:3,role:"user",conversation:11},
+    {text:"We switched to Orion on Saturday.",timestamp:2,role:"user",conversation:11},
+    {text:wrap(plan),timestamp:1,role:"user",conversation:11},
+  ];
+  const once=analyze(entries);
+  assert.deepEqual(once.timeline.map(g=>g.sources[0].index),[2,1]);
+  assert.equal(once.highlights.find(g=>g.sources[0].index===2).count,1);
+  const again=analyze([...entries,{text:plan,timestamp:4,role:"user",conversation:11}]);
+  assert.deepEqual(again.timeline.map(g=>g.sources[0].index),[2,1,3]);
+  const other=analyze([...entries,{text:wrap(plan),timestamp:4,role:"user",conversation:12}]);
+  assert.deepEqual(other.timeline.map(g=>g.sources[0].index),[2,1,3]);
+});
+
+test("prefixed wrapped conditionals and negations cannot become standalone positive directions", () => {
+  for (const prefix of ["Do not","If testing succeeds,","Only if the server is online:","Ne pas"]) {
+    const text = ">>> ROOT CONVERSATION START\nuser: " + prefix + "\nuser: ship Atlas today.\n" +
+      "assistant: A separate turn.\nuser: We chose Friday for the next review.";
+    const report=analyze([{text,role:"user"}]);
+    assert.equal(report.timeline.length,1);
+    const {start,end}=report.timeline[0].sources[0];
+    assert.equal(text.slice(start,end),"We chose Friday for the next review.");
+  }
+});
+
+test("large cached approvals can pause during role validation without partial results", () => {
+  const record = {role:"user",text:">>> ROOT CONVERSATION START\n"+"assistant: Unrelated command.\n".repeat(5000)+
+    "user: We chose to keep the existing catalog."};
+  const entries = engine.create(project).add(record,0,0);
+  const verifier = engine.create(project);
+  const replay = verifier.replaySteps(record,0,0,entries);
+  assert.equal(replay.next().done,false);
+  replay.return();
+  assert.equal(verifier.summary().timeline.length,0);
+  assert.equal(verifier.replay(record,0,0,entries),true);
+  assert.equal(verifier.summary().timeline.length,1);
+});

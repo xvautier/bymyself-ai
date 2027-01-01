@@ -3,13 +3,37 @@ import BYMYSELFCore
 import CoreGraphics
 import SwiftUI
 
+/// Different local builds can have the same bundle identifier and vault.
+/// Identify this copy and warn, without taking control of another process.
+enum VaultWindowIdentity {
+    static func title(review: Bool, version: String?, build: String?) -> String {
+        if review { return "bymyself.ai · Read-only review" }
+        guard let version, let build else { return "bymyself.ai" }
+        return "bymyself.ai · \(version) · Build \(build)"
+    }
+
+    static var currentTitle: String {
+        title(review: ReviewMode.enabled,
+              version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+              build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
+    }
+
+    @MainActor static func anotherCopyIsOpen() -> Bool {
+        guard !ReviewMode.enabled, let id = Bundle.main.bundleIdentifier else { return false }
+        return NSRunningApplication.runningApplications(withBundleIdentifier: id).contains {
+            $0.processIdentifier != ProcessInfo.processInfo.processIdentifier && !$0.isTerminated &&
+                $0.activationPolicy == .regular
+        }
+    }
+}
+
 struct BYMYSELFApp: App {
     @NSApplicationDelegateAdaptor private var delegate: BYMYSELFDelegate
     @StateObject private var dataset = DatasetModel()
     @StateObject private var installation = ModelInstallation()
 
     var body: some Scene {
-        Window("bymyself.ai", id: "dataset") {
+        Window(VaultWindowIdentity.currentTitle, id: "dataset") {
             DatasetWindow(model: dataset)
                 .environmentObject(installation)
                 .frame(minWidth: 760, minHeight: 500)
@@ -62,12 +86,10 @@ private struct DatasetWindow: View {
     @State private var datasetSearch = ""
     @State private var showingActivity = false
     @State private var preferLLM = false
-    @State private var activitySelection: UUID?
-    @State private var selectedEvaluation: UUID?
     @State private var selectedProject: UUID?
 
     private var canAllowScreenshots: Bool {
-        (exploringSample || model.contents != nil) && !manuallyCovered && !mirrored && !showShareDraft
+        !ReviewMode.enabled && (exploringSample || model.contents != nil) && !manuallyCovered && !mirrored && !showShareDraft
     }
 
     private var screenshotsAllowed: Bool {
@@ -96,7 +118,11 @@ private struct DatasetWindow: View {
             if manuallyCovered || automaticallyCovered {
                 coveredView
             } else if let contents = model.contents {
-                workspace(contents)
+                if ReviewMode.enabled {
+                    ReviewWorkspace(contents: contents)
+                } else {
+                    workspace(contents)
+                }
             } else {
                 AuthenticationView(model: model, exploringSample: $exploringSample)
             }
@@ -117,7 +143,7 @@ private struct DatasetWindow: View {
             if !allowed { endScreenshots() }
         }
         .task(id: model.contents != nil) {
-            if model.contents != nil { await model.discoverStartupSources() }
+            if model.contents != nil && !ReviewMode.enabled { await model.discoverStartupSources() }
         }
         .onAppear {
             active = NSApp.isActive
@@ -139,7 +165,6 @@ private struct DatasetWindow: View {
             if locked {
                 showingActivity = false
                 preferLLM = false
-                activitySelection = nil
                 selectedTab = .home
                 requestedBrief = nil
                 homeImport = false
@@ -147,7 +172,6 @@ private struct DatasetWindow: View {
                 selectedSource = nil
                 selectedRecord = nil
                 datasetSearch = ""
-                selectedEvaluation = nil
                 selectedProject = nil
             }
         }
@@ -208,7 +232,9 @@ private struct DatasetWindow: View {
                 .accessibilityLabel("bymyself.ai")
             }
             Spacer()
-            if canAllowScreenshots && !automaticallyCovered { screenshotButton }
+            if ReviewMode.enabled {
+                Label("Read-only · vault unchanged", systemImage: "lock.shield").font(.callout)
+            } else if canAllowScreenshots && !automaticallyCovered { screenshotButton }
             Button {
                 endScreenshots()
                 manuallyCovered.toggle()
@@ -251,6 +277,14 @@ private struct DatasetWindow: View {
             stopImport: stop,
             protectHandoff: { endScreenshots() }
         )
+    }
+
+    private func openOnHome(_ id: UUID) {
+        guard model.contents?.projects?.contains(where: { $0.id == id }) == true else { return }
+        model.continuity.select(id)
+        selectedProject = id
+        requestedBrief = nil
+        selectedTab = .home
     }
 
     private var tabs: some View {
@@ -306,15 +340,23 @@ private struct DatasetWindow: View {
                     home(contents)
                 case .dataset:
                     LibraryView(model: model, contents: contents, selectedSource: $selectedSource,
-                                selectedRecord: $selectedRecord, search: $datasetSearch, endScreenshots: endScreenshots)
+                                selectedRecord: $selectedRecord, search: $datasetSearch, endScreenshots: endScreenshots,
+                                openOnHome: openOnHome)
                 case .classification:
-                    ClassificationView(model: model, contents: contents, selectedEventID: $selectedEvaluation) {
-                        preferLLM = true
-                        showingActivity = true
+                    // Both entrances share the same in-memory ledger and position.
+                    // Keep project briefs mounted during activity, but never build
+                    // the same classification history twice behind the inspector.
+                    if !showingActivity {
+                        ClassificationView(model: model, contents: contents, ledger: model.activity.evaluations) {
+                            preferLLM = true
+                            showingActivity = true
+                        }
+                    } else {
+                        Color.clear
                     }
                 case .projects:
                     ProjectsTab(model: model, contents: contents, selectedProjectID: $selectedProject,
-                                requestedBrief: $requestedBrief)
+                                requestedBrief: $requestedBrief, openOnHome: openOnHome)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -323,14 +365,15 @@ private struct DatasetWindow: View {
             .accessibilityHidden(showingActivity)
             .overlay {
                 if showingActivity {
-                    let count = (model.localInferenceWorkingHistory ?? contents.inferenceEvents)?.count ?? 0
-                    ModelActivityView(log: model.activity, eventCount: count,
-                                      preferLLM: preferLLM || model.activity.qwen.progress != nil || !model.activity.calls.isEmpty,
+                    ModelActivityView(log: model.activity,
+                                      preferLLM: preferLLM || (model.activity.preferredDetail == nil &&
+                                          model.activity.qwen.progress != nil),
                                       controls: QwenControls(session: model.activity.qwen, count: contents.records.count,
-                                          pending: contents.records.lazy.filter { contents.needsQwen($0) }.count,
+                                          pending: model.pendingQwen, corrected: model.correctedCount,
                                           blocked: model.busy || model.activity.running, start: model.startQwen),
                                       close: { showingActivity = false }) { showQwen in
-                        ClassificationView(model: model, contents: contents, selectedEventID: $activitySelection, showQwen: showQwen)
+                        ClassificationView(model: model, contents: contents,
+                                           ledger: model.activity.evaluations, showQwen: showQwen)
                     }
                 }
             }
@@ -418,9 +461,10 @@ private struct AuthenticationView: View {
     @State private var passphrase = ""
     @State private var confirmation = ""
     @State private var openSharingPackage = false
+    @State private var anotherCopy = false
     @FocusState private var focusPassphrase: Bool
 
-    private var creating: Bool { !model.vaultExists }
+    private var creating: Bool { !model.vaultExists && !ReviewMode.enabled }
     private var passphraseIsValid: Bool {
         if creating {
             return passphrase.count >= Vault.minimumPassphraseLength && passphrase == confirmation
@@ -430,7 +474,9 @@ private struct AuthenticationView: View {
 
     var body: some View {
         Group {
-            if exploringSample {
+            if ReviewMode.enabled && !model.vaultExists {
+                Text("No existing vault found on this Mac. This review can’t create a vault.")
+            } else if exploringSample {
                 SampleLibraryView(exitLabel: creating ? "Back to vault setup" : "Back to unlock") {
                     exploringSample = false
                 }
@@ -441,7 +487,13 @@ private struct AuthenticationView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .defaultScrollAnchor(.center)
-                .onAppear { focusPassphrase = true }
+                .onAppear {
+                    anotherCopy = VaultWindowIdentity.anotherCopyIsOpen()
+                    focusPassphrase = true
+                }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    anotherCopy = VaultWindowIdentity.anotherCopyIsOpen()
+                }
             }
         }
         .sheet(isPresented: $openSharingPackage) { ShareReaderView() }
@@ -450,11 +502,25 @@ private struct AuthenticationView: View {
     private var vaultForm: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 7) {
-                Text(creating ? "Your personal dataset" : "Unlock your dataset")
+                Text(ReviewMode.enabled ? "Review your vault" : creating ? "Your personal dataset" : "Unlock your dataset")
                     .font(WorkbenchTheme.mono(29, bold: true))
-                Text(creating ? "Create a private vault for the conversations and notes you want to keep on this Mac."
+                Text(ReviewMode.enabled ? "Open a read-only snapshot in memory. Check suggestions, search, citations and classification history. No imports, changes or model calls. Only counts and timings can be returned to the local test session, with your approval."
+                     : creating ? "Create a private vault for the conversations and notes you want to keep on this Mac."
                      : "Enter your vault passphrase to browse your saved interactions.")
                     .foregroundStyle(WorkbenchTheme.muted)
+            }
+            if anotherCopy && !ReviewMode.enabled {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("Another copy is running", systemImage: "exclamationmark.triangle")
+                        .font(.headline)
+                    Text("Check the build number in each window title. Finish or stop work in the other copy before editing here. If both write to this vault, a save can fail.")
+                        .font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Button("Check again") { anotherCopy = VaultWindowIdentity.anotherCopyIsOpen() }
+                        .buttonStyle(.link)
+                }
+                .padding(11)
+                .background(WorkbenchTheme.sky)
+                .accessibilityIdentifier("other-vault-copy")
             }
             VStack(spacing: 9) {
                 SecureField("Vault passphrase", text: $passphrase)
@@ -484,7 +550,7 @@ private struct AuthenticationView: View {
                 Text(failure).font(.callout).foregroundStyle(WorkbenchTheme.error)
             }
             HStack {
-                Button(creating ? "Create Vault" : "Unlock Vault", action: submit)
+                Button(ReviewMode.enabled ? "Unlock read-only" : creating ? "Create Vault" : "Unlock Vault", action: submit)
                     .buttonStyle(WorkbenchButtonStyle(prominent: true))
                     .controlSize(.large)
                     .keyboardShortcut(.defaultAction)
@@ -493,6 +559,7 @@ private struct AuthenticationView: View {
                     ProgressView().controlSize(.small)
                 }
             }
+            if !ReviewMode.enabled {
             Button("Explore sample dataset") {
                 passphrase = ""
                 confirmation = ""
@@ -505,6 +572,7 @@ private struct AuthenticationView: View {
             if model.vaultExists {
                 Button("Open Local HTML Index", action: model.openIndex)
                     .buttonStyle(.link)
+            }
             }
         }
         .padding(27)

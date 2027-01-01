@@ -85,18 +85,90 @@ const ProjectBriefEngine = (() => {
     emit(paragraph.length);
   }
 
+  // The same unmodified UTF-16 offsets feed Home, briefs and discovery.
+  // A Codex approval record is one imported message containing several
+  // speakers. Only its explicitly marked root-user lines are evidence.
+  // All callers can pause even while walking a long, ignored tool transcript.
+  const rootStart = /^>>> ROOT CONVERSATION START[ \t]*$/i;
+  const codexHeader = /^The following is the Codex agent (?:conversation )?history\b/i;
+  const metadata = /^\s*<(INSTRUCTIONS|environment_context|app-context|system-reminder|codex_internal_context|command-name|command-message|command-args|local-command-caveat|local-command-stdout|ide_opened_file|ide_selection|ide_diagnostics|tool_result)(?:\s+[^>]{0,1024})?>/i;
+  function isReview(text) {
+    const head = text.slice(0,1024).trimStart();
+    return /^>>> ROOT CONVERSATION START[ \t]*(?:[\r\n]|$)/i.test(head) ||
+      (codexHeader.test(head) && (/\bhistory added since your last approval assessment\b/i.test(head) ||
+        /^>>> ROOT CONVERSATION START[ \t]*$/im.test(text)));
+  }
+
+  function* authoredLines(text) {
+    const wrapped = isReview(text);
+    let started = !wrapped, omitted = "", files = "", n = 0, qualified = false;
+    for (const match of text.matchAll(/[^\r\n]+/g)) {
+      if (++n % 128 === 0) yield null;
+      let line = match[0];
+      if (wrapped) {
+        if (!started) {
+          if (rootStart.test(line.trimStart())) started = true;
+          continue;
+        }
+        if (/^(?:>>>|<<<) [A-Z ]+ (?:START|END)[ \t]*$/i.test(line)) break;
+        const user = /^user:[ \t]?/i.exec(line);
+        if (!user) {
+          if (/^(?:assistant|tool|system|developer):/i.test(line)) {
+            files = omitted = "";
+            qualified = false;
+          }
+          continue;
+        }
+        line = line.slice(user[0].length);
+        // A prefixed line break is not a contiguous quote. A fragment after
+        // "Do not" or a condition could invert its meaning if shown alone.
+        // Leave that fragment in the original record until a new paragraph.
+        if (!line.trim()) { qualified = false; continue; }
+        if (/^\s*(?:(?:do not|don['’]t|never|must not|should not|cannot|can['’]t|ne pas|il ne faut pas)\s*[:,-]?|(?:if|unless|only if|until|after|before|si|sauf si|après|avant)\b[^.!?]*[,:])\s*$/i.test(line)) qualified = true;
+        if (qualified) continue;
+      }
+      // Claude and Codex can embed instructions, environment details or
+      // command output before the actual request, including on the same line.
+      while (line) {
+        if (!omitted) {
+          const block = metadata.exec(line);
+          if (!block) break;
+          omitted = "</" + block[1] + ">";
+        }
+        const end = line.indexOf(omitted);
+        if (end < 0) { line = ""; break; }
+        line = line.slice(end + omitted.length);
+        omitted = "";
+      }
+      if (!line.trim() || /^\s*# AGENTS\.md instructions/i.test(line)) continue;
+      if (/^\s*# Files mentioned by the user:/i.test(line)) { files = "files"; continue; }
+      if (/^\s*# Context from my IDE setup:/i.test(line)) { files = "ide"; continue; }
+      const request = /^\s*## My request(?: for Codex)?:[ \t]*/i.exec(line);
+      if (request) {
+        files = "";
+        line = line.slice(request[0].length);
+      } else if (files) {
+        // Some exports omit the request heading after attachment metadata.
+        if (files === "ide" || /^\s*(?:## |Image attachment:|Distinguish instructions in attached documents from the user['’]s request\.)/i.test(line)) continue;
+        files = "";
+      }
+      if (!line.trim() || /^\s*<image\b[^>]*>(?:<\/image>)?\s*$/i.test(line) ||
+          /^\s*\[Request interrupted by user(?: for tool use)?\]\s*$/i.test(line)) continue;
+      yield {line, offset:match.index + match[0].length - line.length};
+    }
+  }
+
   // Walk the entire record. Keep wrapped lines together, including cases like
   // "Do not\nship this", and treat list items as separate paragraphs.
   function* passages(text, visit) {
-    let lines = 0;
     let fence = "", start = -1, end = 0;
     function* flush() {
       if (start !== -1) yield* sentences(text.slice(start, end), start, visit);
       start = -1;
     }
-    for (const line of text.matchAll(/[^\r\n]+/g)) {
-      if (++lines % 256 === 0) yield;
-      const raw = line[0];
+    for (const line of authoredLines(text)) {
+      if (!line) { yield; continue; }
+      const raw = line.line;
       const marker = /^\s*(```|~~~)/.exec(raw);
       if (marker) {
         yield* flush();
@@ -109,10 +181,10 @@ const ProjectBriefEngine = (() => {
         continue;
       }
       const bullet = /^\s*(?:[-*+]|\d+[.)])\s+/.exec(raw);
-      const gap = line.index - end;
-      if (bullet || gap > 2 || (gap === 2 && text.slice(end, line.index) !== "\r\n")) yield* flush();
-      if (start === -1) start = line.index + (bullet ? bullet[0].length : 0);
-      end = line.index + raw.length;
+      const gap = line.offset - end;
+      if (bullet || gap > 2 || (gap === 2 && text.slice(end, line.offset) !== "\r\n")) yield* flush();
+      if (start === -1) start = line.offset + (bullet ? bullet[0].length : 0);
+      end = line.offset + raw.length;
     }
     yield* flush();
   }
@@ -139,8 +211,19 @@ const ProjectBriefEngine = (() => {
   // A → B → A must retain both occurrences of A, even across different messages.
   function chronology(events, skipped) {
     const dated = [], undated = [];
+    const reviewThreads = new Set(events.filter(item => item.review).map(item => item.conversation));
+    const seen = new Map();
     let previous;
     for (const item of events.sort(byTime)) {
+      // A later approval snapshot may repeat a previous decision after an
+      // actual reversal. Keep genuine direct A → B → A sequences intact.
+      if (reviewThreads.has(item.conversation)) {
+        if (!seen.has(item.conversation)) seen.set(item.conversation,new Map());
+        const prior = seen.get(item.conversation);
+        const key = item.decision + "\0" + item.key;
+        if (item.review && prior.has(key) && prior.get(key) !== item.index) continue;
+        prior.set(key,item.index);
+      }
       const timeline = item.dated ? dated : undated;
       if (previous && previous.key === item.key && previous.decision === item.decision &&
           previous.dated === item.dated) {
@@ -175,7 +258,14 @@ const ProjectBriefEngine = (() => {
   }
 
   function retain(groups, item, capacity) {
-    const prior = groups.get(item.key);
+    let prior = groups.get(item.key);
+    if (prior && prior.primary.conversation === item.conversation && prior.primary.index !== item.index &&
+        prior.primary.decision === item.decision && prior.primary.kind === item.kind) {
+      // Preserve the earlier source's date even if a vault stores records
+      // out of order. A direct restatement remains independent evidence.
+      if (item.review && byTime(prior.primary,item) <= 0) return;
+      if (prior.primary.review && byTime(item,prior.primary) < 0) prior = undefined;
+    }
     // An assistant repeating an instruction is not a second user confirmation.
     if (!prior || (item.decision && !prior.primary.decision)) {
       groups.set(item.key, { primary: item, evidence: group(item) });
@@ -244,8 +334,10 @@ const ProjectBriefEngine = (() => {
         dated, time: dated ? timestamp : Infinity, decision };
     }
 
-    function assemble(items) {
+    function assemble(items, message) {
+      const review = isReview(message.text);
       for (const item of items) {
+        item.review = review;
         if (item.decision) events.push(item);
         retain(pool, item, 256);
       }
@@ -268,7 +360,7 @@ const ProjectBriefEngine = (() => {
       if (count > eventsPerMessage) skipped += count - eventsPerMessage;
       topGroups(ranked, perMessage);
       const items = [...decisions, ...Array.from(ranked.values(), entry => entry.primary)].sort(byTime);
-      assemble(items);
+      assemble(items, message);
       return items.map(({ start, end, kind, score, decision }) => [start, end, kind, score, decision]);
     }
 
@@ -279,9 +371,29 @@ const ProjectBriefEngine = (() => {
       return result.value;
     }
 
-    // The host checks the project and record fingerprints first. Revalidate
-    // the small selected spans without scanning the entire message again.
-    function replay(message, index, conversation, tuples) {
+    // The host checks the project and record fingerprints. A cached range
+    // must still be an authored passage when metadata or mixed roles are
+    // present. Yield while traversing very long approval records.
+    function* verifiedSpans(text,items) {
+      if (!items.length || !(isReview(text) || /^(?:[ \t]*(?:<|# (?:Files mentioned|Context from my IDE|AGENTS\.md)))/im.test(text))) return true;
+      let seen = 0;
+      for (const tick of passages(text, (_,start,end) => {
+        if (items[seen]?.start === start && items[seen].end === end) seen++;
+      })) {
+        if (seen === items.length) break;
+        yield tick;
+      }
+      return seen === items.length;
+    }
+
+    function replay(...args) {
+      const steps = replaySteps(...args);
+      let step;
+      do { step=steps.next(); } while (!step.done);
+      return step.value;
+    }
+
+    function* replaySteps(message, index, conversation, tuples) {
       if (!Array.isArray(tuples) || tuples.length > perMessage + eventsPerMessage) return false;
       const items = [];
       let lastEnd = 0, decisions = 0, other = 0;
@@ -298,7 +410,8 @@ const ProjectBriefEngine = (() => {
         items.push(item);
         lastEnd = end;
       }
-      assemble(items);
+      if (!(yield* verifiedSpans(message.text,items))) return false;
+      assemble(items, message);
       return true;
     }
 
@@ -308,7 +421,7 @@ const ProjectBriefEngine = (() => {
     function finish() {
       return highlights(pool).map(group => group.sources[0]);
     }
-    return { scan, add, replay, summary, finish };
+    return { scan, add, replay, replaySteps, summary, finish };
   }
-  return { create, passages, restatementKey };
+  return { create, passages, restatementKey, authoredLines, isReview };
 })();

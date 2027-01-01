@@ -110,7 +110,7 @@ struct SuggestionReview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(isNew ? "Review suggested project" : "Review related conversations")
+            Text(suggestion.name.isEmpty ? "Start a project" : isNew ? "Review suggested project" : "Review related conversations")
                 .font(WorkbenchTheme.mono(20, bold: true))
             Text(verbatim: suggestion.reason)
                 .foregroundStyle(WorkbenchTheme.muted).lineLimit(2)
@@ -161,7 +161,7 @@ struct SuggestionReview: View {
             Text(issue ?? (sample ? "Changes last for this sample only." : "Only the conversations you select will be included."))
                 .font(.callout).foregroundStyle(issue == nil ? WorkbenchTheme.muted : WorkbenchTheme.error)
             HStack {
-                Button("Dismiss suggestion") { submit(.dismiss(suggestion)) }
+                if !suggestion.name.isEmpty { Button("Dismiss suggestion") { submit(.dismiss(suggestion)) } }
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(isNew ? "Create project" : "Add to project") {
@@ -198,6 +198,14 @@ struct CheckpointReview: View {
     let save: ContinuityWriter
 
     @Environment(\.dismiss) private var dismiss
+    let sources: [Continuity.Claim]
+    @State private var bookmarkID = ""
+    private var links: [Continuity.Citation] {
+        var seen = Set<String>()
+        return ([project.resume].compactMap { $0 } + sources).compactMap { $0.sources.first }
+            .filter { seen.insert($0.id).inserted }
+    }
+    private var selectedLink: Continuity.Citation? { links.first { $0.id == bookmarkID } }
     @State private var step = ""
     @State private var issue: String?
     @State private var saving = false
@@ -218,6 +226,18 @@ struct CheckpointReview: View {
                 .workbenchField()
                 .frame(height: 104)
                 .accessibilityLabel("Next step")
+            if !links.isEmpty {
+                Picker("Return to a passage", selection: $bookmarkID) {
+                    Text("No saved passage").tag("")
+                    ForEach(links) { source in
+                        Text(verbatim: String(source.quote.prefix(65))).tag(source.id)
+                    }
+                }.accessibilityIdentifier("checkpoint-passage")
+                if let selectedLink {
+                    Text(verbatim: selectedLink.sourceName + " · " + selectedLink.quote)
+                        .font(.callout).lineLimit(4).help(selectedLink.quote)
+                }
+            }
             HStack {
                 if let issue { Text(issue).font(.callout).foregroundStyle(WorkbenchTheme.error) }
                 else {
@@ -228,7 +248,7 @@ struct CheckpointReview: View {
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save checkpoint") {
                     saving = true
-                    save(.checkpoint(project.id, step), revision) { _, problem in
+                    save(.checkpoint(project.id, step, selectedLink), revision) { _, problem in
                         saving = false
                         issue = problem
                         if problem == nil { dismiss() }
@@ -239,7 +259,10 @@ struct CheckpointReview: View {
             }
             .buttonStyle(WorkbenchButtonStyle())
         }
-        .onAppear { step = project.nextStep }
+        .onAppear {
+            step = project.nextStep
+            bookmarkID = project.resume?.sources.first?.id ?? ""
+        }
         .disabled(busy || saving)
         .interactiveDismissDisabled(saving)
         .padding(20)

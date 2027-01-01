@@ -20,9 +20,9 @@ const core = vm.runInNewContext(
 const corpus = readFileSync(file("../Sources/BYMYSELFCore/Resources/LocalTagger.json")).toString("base64");
 const membership = readFileSync(file("../Sources/BYMYSELFCore/Resources/ProjectMembership.js"), "utf8");
 const inference = vm.runInNewContext(
-  membership + "\n" +
+  membership + "\n" + readFileSync(file("../Sources/BYMYSELFCore/Resources/ProjectNarrative.js"), "utf8") + "\n" +
   readFileSync(file("inference.js"), "utf8").replace("{{TAGGER_MODEL}}", corpus) + "\nlocalInference;",
-  { TextEncoder, vaultCore: core },
+  { TextEncoder, vaultCore: core, crypto: webcrypto, btoa },
 );
 const normalized = value => JSON.parse(JSON.stringify(value));
 const lines = (...records) => records.map(record => JSON.stringify(record)).join("\n");
@@ -140,6 +140,34 @@ test("owner backup rejects ambiguous envelopes, nonregular inputs and existing o
     assert.notEqual(runBackup("restore", source, join(dir, "absent")).status, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the built-in classifier reads requests past long wrapper prefixes and checks historical input", async () => {
+  const requests = [
+    ["Reconcile our monthly budget. Categorize every invoice and payroll expense.","Finance"],
+    ["Add a nightly backup script and document support procedures.","Operations"],
+    ["Schedule the project milestones and release deadlines.","Planning"],
+    ["Refactor the TypeScript service and run the failing unit tests.","Engineering"],
+    ["Analyze the SQL dataset and estimate sample variance.","Data"],
+    ["Design a responsive interface with accessible navigation and layout.","Design"],
+  ];
+  const prefix = "The following is the Codex agent history added since your last approval assessment.\r\n" +
+    ">>> ROOT CONVERSATION START\r\nassistant: " + "Debug the Swift compiler and fix failing unit tests. ".repeat(300);
+  for (const [request,topic] of requests) {
+    const text = prefix + "\r\nuser: " + request + "\r\n<<< ROOT CONVERSATION END\r\nuser: Another topic.";
+    const result = inference.evaluate(text);
+    assert.equal(result.cleaned,true);
+    assert.deepEqual(normalized(result.tags),[topic]);
+    assert.equal(result.inputTokens,inference.evaluate(request).inputTokens);
+    const event = {recordID:"fixture",...await inference.inputEvidence(text,true)};
+    assert.equal(event.inputFingerprint,createHash("sha256").update(request).digest("base64"));
+    assert.equal(await inference.verifiedExcerpt({id:event.recordID,text},event), request);
+    assert.equal(await inference.verifiedExcerpt({id:event.recordID,text:text.replace(request,"Changed.")},event), null);
+    assert.ok(!JSON.stringify(event).includes(request));
+    const old = {recordID:event.recordID,inputFingerprint:createHash("sha256").update(Buffer.from(text).subarray(0,12288)).digest("base64")};
+    assert.match(await inference.verifiedExcerpt({id:event.recordID,text},old),/^The following/);
+    assert.equal(await inference.verifiedExcerpt({id:event.recordID,text},{...old,engine:"qwen"}),null);
   }
 });
 
@@ -422,7 +450,7 @@ test("aliases cover listing, question and records while passwords stay masked", 
   assert.ok(!JSON.stringify(payload).includes("futureOwnerField"));
 });
 
-function workspaceFixture({ desktop = false, classifier, activity } = {}) {
+function workspaceFixture({ desktop = false, classifier, activity, manualTopics } = {}) {
   const calls = { discoveries: 0, vaults: 0 };
   const nodes = new Map();
   let focused;
@@ -481,9 +509,11 @@ function workspaceFixture({ desktop = false, classifier, activity } = {}) {
     id: String(index), sourceID, sourceName: "Fixture", role: "assistant",
     relativePath: "fixture-" + (index === 2 ? 2 : index + 1), text: "Private text " + (index + 1),
   }));
+  const inspector = vm.runInNewContext(readFileSync(file("../Sources/BYMYSELFCore/Resources/ModelActivity.js"),"utf8") +
+    "\nModelActivity;");
   vm.runInNewContext(readFileSync(file("app.js"), "utf8"), {
     document, location: { protocol: "file:" }, window, crypto: webcrypto,
-    AbortController, DOMException, ModelActivity: activity, ProjectNarrative: { classifier },
+    AbortController, DOMException, ModelActivity: {...inspector,...activity}, ProjectNarrative: { classifier },
     bymyselfAIHistories: desktop ? { discover: async () => { calls.discoveries += 1; return {}; } } : undefined,
     Blob, URL: {
       createObjectURL(blob) {
@@ -513,6 +543,7 @@ function workspaceFixture({ desktop = false, classifier, activity } = {}) {
         calls.vaults += 1;
         const vault = await core.newVault(password);
         vault.data.records = records;
+        if (manualTopics) vault.data.manualTopics=manualTopics;
         vault.data.projects = [{ id: sourceID, name: "Legacy Project", description: "Saved project" }];
         vault.data.recordProjects = { "0": [sourceID] };
         vault.data.recordTags = { "0": ["Engineering"] };
@@ -530,7 +561,114 @@ function workspaceFixture({ desktop = false, classifier, activity } = {}) {
     get lastSaved() { return lastSaved; } };
 }
 
-function qwenWorkspaceFixture() {
+test("model history distinguishes tagger evaluations, Qwen calls and skips without rescanning earlier rows", () => {
+  const activity=vm.runInNewContext(readFileSync(file("../Sources/BYMYSELFCore/Resources/ModelActivity.js"),"utf8")+
+    "\nModelActivity;");
+  let reads=0;
+  const saved=Array.from({length:3211},()=>({get engine(){reads++; return undefined;}, inputTokens:2}));
+  const run=[{engine:"qwen",inputTokens:12,outputTokens:3},{engine:"qwen",skipped:true}];
+  const first=activity.summary([saved,run]);
+  assert.deepEqual(normalized(first), {length:3213,builtin:3211,qwen:1,skipped:1,terms:6422,input:12,output:3});
+  const once=reads;
+  run.push({engine:"qwen",inputTokens:22,outputTokens:1,invalidOutput:true});
+  assert.deepEqual(normalized(activity.summary([saved,run])),
+    {length:3214,builtin:3211,qwen:2,skipped:1,terms:6422,input:34,output:4});
+  assert.equal(reads,once);
+  run.length=0;
+  assert.equal(activity.summary([saved,run]).length,3211);
+  assert.equal(activity.summary([]).length,0);
+});
+
+test("Qwen estimates wait for observed processing and exclude loading, pauses and stopped runs", () => {
+  let now=0;
+  const {estimate}=vm.runInNewContext(readFileSync(file("../Sources/BYMYSELFCore/Resources/ModelActivity.js"),"utf8")+
+    "\nModelActivity;",{Date:{now:()=>now}});
+  const run={qwen:true,completed:0,total:109,skipped:0};
+  assert.equal(estimate(run),"");
+  now+=300000;
+  run.completed++;
+  assert.equal(estimate(run),"");
+  for (let i=2;i<=8;i++) {
+    now+=1000;
+    run.completed=i;
+    assert.equal(estimate(run),"");
+  }
+  run.paused=true;
+  assert.equal(estimate(run),"");
+  now+=600000;
+  run.paused=false;
+  assert.equal(estimate(run),"");
+  now+=1000;
+  run.completed++;
+  assert.equal(estimate(run),"About 2 min left");
+  run.skipped=6;
+  assert.equal(estimate(run),"");
+  run.skipped=0;
+  run.canceled=true;
+  assert.equal(estimate(run),"");
+});
+
+test("manual topic choices survive encryption, keep provenance and leave project membership alone",async()=>{
+  const {topics}=vm.runInNewContext(readFileSync(file("../Sources/BYMYSELFCore/Resources/ModelActivity.js"),"utf8")+
+    "\nModelActivity;");
+  const {key,salt,data}=await core.newVault(passphrase);
+  const record={id:"__proto__",sourceID,role:"user",sourceName:"Test",relativePath:"test.json",text:"Test note"};
+  data.records=[record];
+  data.projects=[{id:sourceID,name:"Manual review",description:"A private project"}];
+  data.recordProjects={[record.id]:[sourceID]};
+  data.recordTags={[record.id]:["Engineering"]};
+  data.recordTagEngines={[record.id]:"qwen"};
+  data.inferenceEvents=[{recordID:record.id,engine:"qwen",tags:["Engineering"]}];
+  const labels=inference.topicLabels();
+  assert.equal(topics.get(data,record),null);
+  for(const values of [["Other"],["Data","Data"],labels.slice(0,4)]) {
+    assert.throws(()=>topics.apply(data,record,values,labels),/supported/);
+  }
+  assert.throws(()=>topics.apply(data,{...record},["Data"],labels),/changed/);
+  const corrected=topics.apply(data,record,["Finance","Design"],labels);
+  const mapping=dataset=>normalized(inference.snapshot(dataset.records,dataset.recordTags,0,false,dataset.projects,
+    dataset.recordProjects,dataset.projectEvidenceOverrides,dataset.manualTopics).records[0].tags);
+  assert.deepEqual(mapping(corrected),["Finance","Design","Project: Manual review"]);
+  const blank=topics.apply(corrected,record,[],labels);
+  assert.deepEqual(mapping(blank),["Project: Manual review"]);
+  assert.equal(data.manualTopics,undefined);
+  const encrypted=await core.sealVault(blank,key,salt,reader);
+  const reopened=(await core.openVault(encrypted,passphrase)).data;
+  assert.deepEqual(normalized(topics.get(reopened,reopened.records[0])),[]);
+  const reverted=topics.apply(reopened,reopened.records[0],null,labels);
+  assert.deepEqual(normalized(reverted),normalized(data));
+  assert.deepEqual(mapping(reverted),["Engineering","Project: Manual review"]);
+  const deleted=await core.sealVault({...corrected,records:[]},key,salt,reader);
+  assert.equal((await core.openVault(deleted,passphrase)).data.manualTopics,undefined);
+  await assert.rejects(core.sealVault({...data,manualTopics:{x:"Finance"}},key,salt,reader),/unsupported topic/);
+});
+
+test("Qwen one and reclassify-all exclude manual and explicit unclassified records",async()=>{
+  const env=qwenWorkspaceFixture({"0":["Finance"],"1":[]});
+  await env.enter();
+  env.choose();
+  assert.match(env.element("inference-state").textContent,/^48 of 48/);
+  assert.match(env.element("topics-protected").textContent,/2 corrected/);
+  const one=env.element("classify-one").dispatch("click");
+  await env.tick();
+  await one;
+  assert.equal(env.calls[0].passes[0].prompt,"Synthetic prompt: Private text 3");
+  const all=env.element("reclassify-all").dispatch("click");
+  for(let i=0;i<48;i++) await env.tick();
+  await all;
+  assert.equal(env.calls.length,49);
+  const saved=env.fixture.lastSaved;
+  assert.deepEqual(saved.manualTopics,{"0":["Finance"],"1":[]});
+  assert.deepEqual(saved.recordTags["0"],["Engineering"]);
+  assert.equal(saved.recordTags["1"],undefined);
+  assert.equal(saved.inferenceEvents.filter(event=>event.engine==="qwen" && ["0","1"].includes(event.recordID)).length,0);
+  const fallback=env.element("classify-one").dispatch("click");
+  await env.tick();
+  await fallback;
+  assert.equal(env.calls.at(-1).passes[0].prompt,"Synthetic prompt: Private text 3");
+});
+
+function qwenWorkspaceFixture(manualTopics) {
   const calls = [];
   let setup, loads = 0, releases = 0;
   const activity = {
@@ -568,7 +706,7 @@ function qwenWorkspaceFixture() {
       },
     };
   };
-  const fixture = workspaceFixture({ classifier, activity });
+  const fixture = workspaceFixture({ classifier, activity, manualTopics });
   const { element } = fixture;
   async function enter() {
     element("action").value = "create";
@@ -1215,4 +1353,97 @@ test("an empty review envelope cannot start a model call or overwrite an existin
   assert.equal(last.inputTokens, 0);
   assert.equal(last.outputTokens, 0);
   assert.match(element("inference-state").textContent, /^49 of 50/);
+});
+
+test("Claude progress and metadata cannot supply author roles to Full Import or manual imports", () => {
+  const rows = lines(
+    {type:"progress",cwd:"/private/ignored/tracker",message:{role:"user",content:"Hidden"}},
+    {type:"system",message:{role:"assistant",content:"Hidden"}},
+    {type:"summary",message:{role:"user",content:"Hidden"}},
+    {isMeta:true,message:{role:"user",content:"Hidden"}},
+    {type:"user",message:{role:"tool",content:"Hidden"}},
+    {type:"assistant",message:{type:"thinking",content:"Hidden"}},
+    {type:"user",uuid:"u",cwd:"/project/Acacia",message:{content:"First request"}},
+    {type:"message",message:{role:"assistant",content:"Forwarded reply"}},
+    {type:"forwarded",message:{type:"user",text:"Second request"}},
+    {role:"assistant",message:{message:{content:"Nested reply"}}},
+    {type:"assistant",message:{role:"user",content:"Quoted user words"}},
+    {type:"message",role:"user",step:4,text:"Last request"});
+  for (const kind of ["claudeCode","fullImport","genericFolder"]) {
+    const parsed=core.parseFile(rows,kind,".jsonl");
+    assert.deepEqual(Array.from(parsed.messages,r=>[r.role,r.text]),[
+      ["user","First request"],["assistant","Forwarded reply"],["user","Second request"],
+      ["assistant","Nested reply"],["assistant","Quoted user words"],["user","Last request"]]);
+    assert.equal(parsed.projectHint,"Acacia");
+    if (kind!=="genericFolder") assert.equal(parsed.messages[0].key,"u");
+  }
+});
+
+test("Codex pairs adjacent copies, preserves legitimate repeats and refuses ambiguous cwd hints", async () => {
+  const event={type:"event_msg",payload:{type:"user_message",message:"Continue."}};
+  const response={type:"response_item",payload:{type:"message",role:"user",content:"Continue."}};
+  const rows=[{type:"session_meta",payload:{cwd:"/workspace/Alpha/service"}},event,response,
+    {type:"event_msg",payload:{type:"agent_message",message:"Which release?"}},response,
+    {type:"turn_context",payload:{cwd:"/workspace/Alpha/service/"}}];
+  const initial=core.parseFile(lines(...rows),"fullImport",".jsonl");
+  assert.deepEqual(Array.from(initial.messages,m=>[m.text,m.key]),[["Continue.","2"],["Which release?","4"],["Continue.","5"]]);
+  assert.equal(initial.projectHint,"service");
+  for (const cwd of ["/workspace/Beta/service","/workspace/Alpha/render"]) {
+    const update=core.parseFile(lines(...rows,{type:"turn_context",payload:{cwd}},event),"fullImport",".jsonl");
+    assert.equal(update.mixedWorkspace,true);
+    assert.equal(update.projectHint,undefined);
+    assert.equal(update.messages.length,4);
+    assert.equal(JSON.stringify(update).includes("Alpha"),false);
+    for (let i=0;i<3;i++) assert.equal(await core.recordID("codex","rollout.jsonl",update.messages[i]),
+      await core.recordID("codex","rollout.jsonl",initial.messages[i]));
+  }
+  const gap=Array.from({length:15},()=>({type:"response_item",payload:{type:"function_call_output"}}));
+  assert.equal(core.parseFile(lines(event,...gap,response),"codex",".jsonl").messages.length,2);
+  for (const cwd of ["/Users/Fictional","C:\\Users\\Fictional","/home/Fictional"])
+    assert.equal(core.parseFile(lines({type:"session_meta",payload:{cwd}},event),"codex",".jsonl").projectHint,undefined);
+});
+
+test("Gemini replay keeps anonymous messages and alternate visible formats", () => {
+  const rows=lines(
+    {sessionId:"example",projectHash:"garden"},
+    {id:"first",type:"user",content:[{text:"Prompt"}]},
+    {type:"gemini",content:{text:"No id response"}},
+    {id:"draft",type:"gemini",content:"Draft"},
+    {$patch:{updates:[{id:"draft",content:[{thought:true,text:"Internal"},{text:"Revised answer"}]}]}},
+    {id:"temp",type:"user",content:"Removed question"},
+    {$rewindTo:"temp"},
+    {role:"assistant",text:"Final reply"});
+  for (const kind of ["geminiCLI","fullImport"])
+    assert.deepEqual(Array.from(core.parseFile(rows,kind,".jsonl").messages,r=>[r.role,r.text]),
+      [["user","Prompt"],["assistant","No id response"],["assistant","Revised answer"],["assistant","Final reply"]]);
+});
+
+test("Codex timestamp gaps preserve intentional repeats and ordinary adjacent pairs in either order deduplicate", () => {
+  const event=(timestamp,message)=>({type:"event_msg",timestamp,payload:{type:"user_message",message}});
+  const response=(timestamp,content)=>({type:"response_item",timestamp,payload:{type:"message",role:"user",content}});
+  const rows=lines(
+    event("2026-05-01T03:00:00Z","Continue."),
+    response("2026-05-01T06:00:00Z","Continue."),
+    event("2026-05-01T06:00:01Z","Continue."),
+    event("2026-05-01T06:00:04Z","More details."),
+    response("2026-05-01T06:00:04.002Z","More details."));
+  for (const kind of ["codex","fullImport"])
+    assert.deepEqual(Array.from(core.parseFile(rows,kind,".jsonl").messages,r=>[r.text,r.key]),
+      [["Continue.","1"],["Continue.","2"],["More details.","4"]]);
+});
+
+test("Gemini session markers preserve message rows and a forwarded Claude record cannot change file type", () => {
+  const metadata={sessionId:"run",projectHash:"demo"};
+  const rows=lines(
+    {...metadata,type:"user",id:"a",content:"Question"},
+    {...metadata,type:"gemini",id:"b",content:[{type:"tool_result",text:"Hidden"},{text:"Answer"}]},
+    {type:"message",message:{role:"user",content:"Follow-up"}});
+  for (const kind of ["geminiCLI","fullImport"])
+    assert.deepEqual(Array.from(core.parseFile(rows,kind,".jsonl").messages,r=>[r.role,r.text]),
+      [["user","Question"],["assistant","Answer"],["user","Follow-up"]]);
+  const mixed=lines(
+    {...metadata,type:"user",uuid:"u",message:{content:"Retain the original request."}},
+    {type:"event_msg",payload:{type:"agent_message",message:"Retain the reply."}});
+  assert.deepEqual(Array.from(core.parseFile(mixed,"fullImport",".jsonl").messages,r=>[r.sourceKind,r.key]),
+    [["claudeCode","u"],["codex","2"]]);
 });

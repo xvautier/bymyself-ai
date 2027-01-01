@@ -8,6 +8,7 @@ struct ProjectsTab: View {
 
     @Binding var selectedProjectID: UUID?
     @Binding var requestedBrief: UUID?
+    let openOnHome: (UUID) -> Void
     @State private var editor: ProjectEditor?
     @State private var conversation: InteractionRecord?
     @State private var confirmRemoval = false
@@ -29,7 +30,7 @@ struct ProjectsTab: View {
                 Button("Discover across projects", systemImage: "square.grid.2x2") { showingDiscovery = true }
                     .buttonStyle(WorkbenchButtonStyle())
                     .disabled(model.busy)
-                Button("New Project", systemImage: "plus") { editor = ProjectEditor() }
+                Button("New Project", systemImage: "plus") { editor = ProjectEditor(revision: model.continuity.revision) }
                     .buttonStyle(WorkbenchButtonStyle(prominent: true))
                     .disabled(model.busy)
             }
@@ -37,7 +38,7 @@ struct ProjectsTab: View {
             .workbenchPanel()
 
             if projects.isEmpty {
-                WorkbenchEmpty(title: "No projects yet", message: "Create a project to group saved conversations.",
+                WorkbenchEmpty(title: "No projects yet", message: "Choose New Project or open a message in Dataset to start with its conversation.",
                                symbol: "folder")
                     .workbenchPanel()
             } else {
@@ -93,7 +94,7 @@ struct ProjectsTab: View {
             }
         }
         .sheet(item: $editor) { draft in
-            ProjectEditorSheet(model: model, draft: draft)
+            ProjectEditorSheet(model: model, draft: draft) { selectedProjectID = $0 }
                 .background { WindowProtection().frame(width: 0, height: 0) }
         }
         .sheet(item: $conversation) { record in
@@ -121,16 +122,27 @@ struct ProjectsTab: View {
                         .buttonStyle(WorkbenchButtonStyle(prominent: true))
                         .disabled(!showingBrief && (model.busy || snapshot.totalMatches == 0))
                         .help(showingBrief ? "Return to conversations" : "Find and cite passages from all conversations saved to this project")
-                    Button("Edit", systemImage: "pencil") { editor = ProjectEditor(project: project) }
+                    Button("Edit", systemImage: "pencil") {
+                        editor = ProjectEditor(revision: model.continuity.revision, project: project)
+                    }
                         .disabled(model.busy)
                     Button("Remove", systemImage: "trash") { confirmRemoval = true }
                         .disabled(model.busy)
                 }
                 .buttonStyle(WorkbenchButtonStyle())
-                Text(project.description)
-                    .lineLimit(showingBrief ? 2 : nil)
-                    .foregroundStyle(WorkbenchTheme.muted)
-                    .textSelection(.enabled)
+                HStack {
+                    Text(verbatim: project.description)
+                        .lineLimit(showingBrief ? 2 : nil)
+                        .foregroundStyle(WorkbenchTheme.muted)
+                        .textSelection(.enabled)
+                    if !showingBrief && snapshot.totalMatches > 0 {
+                        Spacer()
+                        Button("Open on Home", systemImage: "house") { openOnHome(project.id) }
+                            .buttonStyle(WorkbenchButtonStyle())
+                            .fixedSize()
+                            .disabled(model.busy)
+                    }
+                }
                 if !showingBrief {
                     HStack(spacing: 8) {
                         Button("Saved (\(snapshot.totalMatches.formatted()))") { showingAll = false }
@@ -209,64 +221,99 @@ struct ProjectsTab: View {
 
 }
 
-private struct ProjectEditor: Identifiable {
+struct ProjectEditor: Identifiable {
     let id = UUID()
     let projectID: UUID?
+    let revision: Int
+    let record: InteractionRecord?
+    let messageCount: Int
     var name: String
     var description: String
 
-    init(project: LocalProject? = nil) {
+    init(revision: Int, project: LocalProject? = nil, record: InteractionRecord? = nil, messageCount: Int = 0) {
+        self.revision = revision
+        self.record = record
+        self.messageCount = messageCount
         projectID = project?.id
         name = project?.name ?? ""
         description = project?.description ?? ""
     }
 }
 
-private struct ProjectEditorSheet: View {
+struct ProjectEditorSheet: View {
     @ObservedObject var model: DatasetModel
     @State var draft: ProjectEditor
+    let onSaved: (UUID) -> Void
     @State private var error: String?
+    @State private var saving = false
     @Environment(\.dismiss) private var dismiss
     @FocusState private var nameFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(draft.projectID == nil ? "New Project" : "Edit Project")
+            Text(draft.record != nil ? "New project from this chat" : draft.projectID == nil ? "New Project" : "Edit Project")
                 .font(WorkbenchTheme.mono(20, bold: true))
+            if let record = draft.record {
+                Text(verbatim: [record.sourceName, record.relativePath].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                Text("Include the whole conversation (\(draft.messageCount.formatted()) \(draft.messageCount == 1 ? "message" : "messages")). You can remove it later in Projects.")
+                    .font(.callout)
+                    .foregroundStyle(WorkbenchTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             TextField("Project name", text: $draft.name)
                 .textFieldStyle(.plain)
                 .focused($nameFocused)
+                .autocorrectionDisabled()
+                .accessibilityIdentifier("project-editor-name")
                 .workbenchField()
-            Text("Short description").font(WorkbenchTheme.mono(12, bold: true))
+            Text("Short description (optional)").font(WorkbenchTheme.mono(12, bold: true))
             TextEditor(text: $draft.description)
                 .font(.body)
-                .frame(minHeight: 100)
+                .frame(height: 80)
                 .scrollContentBackground(.hidden)
+                .autocorrectionDisabled()
                 .workbenchField()
-                .accessibilityLabel("Short description")
+                .accessibilityLabel("Short description (optional)")
             if let error {
                 Text(error).font(.callout).foregroundStyle(WorkbenchTheme.error)
             }
             HStack {
+                if saving { ProgressView("Saving…").controlSize(.small) }
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
                     .buttonStyle(WorkbenchButtonStyle())
-                Button("Save Project") {
+                Button(draft.record == nil ? "Save Project" : "Create and open project") {
                     do {
-                        try model.saveProject(id: draft.projectID, name: draft.name, description: draft.description)
-                        dismiss()
+                        self.error = nil
+                        saving = true
+                        try model.saveProject(id: draft.projectID, name: draft.name, description: draft.description,
+                                              including: draft.record, revision: draft.revision) { id, issue in
+                            saving = false
+                            if let id {
+                                dismiss()
+                                onSaved(id)
+                            } else {
+                                self.error = issue
+                            }
+                        }
                     } catch {
+                        saving = false
                         self.error = error.localizedDescription
                     }
                 }
                 .buttonStyle(WorkbenchButtonStyle(prominent: true))
                 .keyboardShortcut(.defaultAction)
-                .disabled(model.busy)
+                .disabled(draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityIdentifier("project-editor-save")
             }
         }
         .padding(20)
         .frame(width: 430)
         .background(WorkbenchTheme.paper)
         .onAppear { nameFocused = true }
+        .interactiveDismissDisabled(saving)
+        .disabled(model.busy || saving)
     }
 }

@@ -1,5 +1,6 @@
 import BYMYSELFCore
 import Foundation
+import CryptoKit
 import Testing
 
 @Test func localTaggerReturnsSupportedTopicsForMixedRecords() {
@@ -105,6 +106,34 @@ private func message(_ text: String, id: String = "message") -> InteractionRecor
     #expect(LocalTagger.review(event, in: message(prefix + "a")) == nil)
 }
 
+@Test func classifierProjectsLongApprovalRecordsAndKeepsHistoricalRawInput() throws {
+    let request = "Forecast our budget and reconcile invoices with payroll expenses."
+    let intro = "The following is the Codex agent history added since your last approval assessment.\r\n"
+    let content = intro + ">>> ROOT CONVERSATION START\r\nassistant: " +
+        String(repeating: "Debug the Swift compiler and fix failing unit tests. ", count: 300) +
+        "\r\nuser: " + request + "\r\n<<< ROOT CONVERSATION END\r\nuser: A different task."
+    let record = message(content)
+    let classifier = LocalTagger()
+    let event = classifier.event(for: record)
+    #expect(event.cleaned == true)
+    #expect(event.tags == ["Finance"])
+    #expect(event.inputTokens == classifier.evaluate(request).inputTokens)
+    #expect(classifier.tags(for: content) == classifier.tags(for: request))
+    let current = try #require(LocalTagger.review(event, in: record))
+    #expect(current.text == request)
+    #expect(!current.truncated && current.byteCount == request.utf8.count)
+    #expect(LocalTagger.review(event, in: message(content.replacingOccurrences(of: request, with: "A changed request."))) == nil)
+    let old = LocalInferenceEvent(recordID: record.id, inputTokens: 12, tags: ["Engineering"], projectNames: [],
+                                  inputFingerprint: Data(SHA256.hash(data: Data(content.utf8.prefix(12_288)))).base64EncodedString())
+    let legacy = try #require(LocalTagger.review(old, in: record))
+    #expect(legacy.truncated && legacy.text.hasPrefix(intro))
+    #expect(!String(decoding: try JSONEncoder().encode(event), as: UTF8.self).contains(request))
+    let context = message("<system-reminder>\nWe chose to deploy Swift compiler patches.\n</system-reminder>\n" + request)
+    let direct = classifier.event(for: context)
+    #expect(direct.tags == ["Finance"])
+    #expect(LocalTagger.review(direct, in: context)?.text == request)
+}
+
 @Test func localInferenceDefaultsOffAndKeepsItsDataInsideTheEncryptedVault() throws {
     let previous = Data(#"{"sources":[],"records":[],"coverWhenInactive":true}"#.utf8)
     let decoded = try JSONDecoder().decode(VaultContents.self, from: previous)
@@ -150,7 +179,11 @@ private func message(_ text: String, id: String = "message") -> InteractionRecor
     // The reader can access this property after unlock, but no serialized assignments are exposed.
     #expect(!contentsOnDisk.contains(#""recordProjects":"#))
     #expect(!contentsOnDisk.contains(project.id.uuidString))
-    #expect(!contentsOnDisk.contains("inferenceEvents"))
+    // The reader can display the history after unlock. The JSON property,
+    // event identifiers and model-input fingerprint must remain ciphertext.
+    #expect(!contentsOnDisk.contains(#""inferenceEvents":"#))
+    #expect(!contentsOnDisk.contains(event.id.uuidString))
+    #expect(!contentsOnDisk.contains(verified.id.uuidString))
     let fingerprint = try #require(verified.inputFingerprint)
     #expect(!contentsOnDisk.contains(fingerprint))
     #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["index.html"])

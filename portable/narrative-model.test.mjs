@@ -524,3 +524,41 @@ test("two different requests behind the same long transcript cannot collapse to 
   assert.ok(task.preview.includes("Draft a newsletter."));
   assert.match(codec.text(b, true), /First line[^\n]+Draft a newsletter\./);
 });
+
+test("classification handles long Codex preambles and leading Claude reminders without mislabeling ordinary prompts", () => {
+  const request="Review the annual invoice budget.";
+  const review=codexApproval("user: "+request+"\nassistant: I changed the setting.");
+  const long=review.replace(">>> ROOT","Irrelevant review details.\n".repeat(400)+">>> ROOT");
+  const reminder="<system-reminder>\nDeploy database changes.\n</system-reminder>\n";
+  const command="<local-command-stdout>Debug this function.</local-command-stdout>";
+  for (const input of [review,long,review.slice(review.indexOf(">>> ROOT")),reminder+command+request]) {
+    assert.equal(writer.classificationInput(input).text,request);
+    assert.equal(writer.classificationInput(input).cleaned,true);
+  }
+  assert.equal(writer.classificationInput(reminder).text,"");
+  assert.equal(writer.classificationInput("Explain this example.\n"+reminder).cleaned,false);
+});
+
+test("short calendar answers reference just one authored task without inheriting a new subject", () => {
+  const project = "Review the vendor invoices and monthly payroll costs.";
+  const dialogue = (...turns) => writer.classificationInput(codexApproval(
+    turns.map(turn=>"user: "+turn).join("\nassistant: Which period?\n")
+  )).text;
+  for (const fragment of ["March.", "For March.", "And April?", "Et avril ?", "Pour février 2027.", "En août ?", "Q2", "March and April"]) {
+    assert.equal(dialogue("Earlier unrelated request.",project,fragment), project+"\n"+fragment);
+    assert.equal(dialogue(project,fragment,fragment), project+"\n"+fragment);
+  }
+  for (const task of ["Okay.", "Thanks, perfect.", "Sure.", "Yes", "No", "Merci bien.", "SQL", "Design.", "Meeting?",
+                       "May I debug this?", "For March, fix the compiler.", "Et avril ? Rédige un poème.", "Create logo"]) {
+    assert.equal(dialogue(project,task),task);
+  }
+  assert.equal(dialogue(project,"Okay.","For March."),"For March.");
+  assert.equal(dialogue(project,"Now debug the TypeScript build.","Why?"),"Now debug the TypeScript build.\nWhy?");
+  assert.equal(dialogue(project,""),"");
+  assert.equal(dialogue(project,"<system-reminder>metadata</system-reminder>"),"");
+  assert.equal(dialogue(project,"[Request interrupted by user for tool use]"),"");
+  assert.equal(dialogue(project,"","March."),"March.");
+  assert.equal(dialogue("a private token for work","And April?"),"And April?");
+  assert.equal(dialogue(project.repeat(20),"And April?"),"And April?");
+  assert.equal(writer.classificationInput(codexApproval("assistant: "+project+"\ntool: March.")).text,"");
+});

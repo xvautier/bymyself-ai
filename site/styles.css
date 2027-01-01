@@ -399,3 +399,9 @@ footer { border-top: 1px solid var(--line); }
   .art { transition: transform .3s ease; }
   .hero-demo:is(:focus-visible,:hover) .art { transform: translateY(-5px) rotate(-1deg); }
 }
+.search-examples { margin-block: 1.2rem; border-block: 1px solid var(--line); }
+.search-examples > div { display:grid; grid-template-columns:minmax(12rem,1fr) 2fr; padding-block:.8rem; gap:1rem; }
+.search-examples > div + div { border-top:1px solid var(--line); }
+.search-examples dt { color:var(--forest); font-weight:700; }
+.search-examples dd { margin:0; }
+@media(max-width:42rem){ .search-examples > div{grid-template-columns:1fr;gap:.35rem;} }

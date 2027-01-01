@@ -341,9 +341,20 @@
         <details id="local-build">
           <summary>Using a local test build with “New project from chat…”?</summary>
           <p>The public 0.9.0 downloads use the steps above. In a newer local build, select a message in <strong>Dataset</strong> and choose <strong>New project from chat…</strong>. Check the message count, name the project and choose <strong>Create and open project</strong>. The description is optional.</p>
-          <p>In local preview 21 you can also start on <strong>Home → All conversations</strong>. Use <strong>Choose conversations…</strong> to browse recent unfiled chats. Or search for a phrase, verify the numbered sources and choose <strong>Start project from results…</strong> if unfiled conversations match. Review the whole conversation before including it.</p>
+          <p>In local preview 22 you can also start on <strong>Home → All conversations</strong>. Use <strong>Choose conversations…</strong> to browse recent unfiled chats. Or search for a phrase, verify the numbered sources and choose <strong>Start project from results…</strong> if unfiled conversations match. Review the whole conversation before including it.</p>
           <p data-for="mac">The Mac app saves the project and conversation together in your encrypted vault.</p>
           <p data-for="linux portable">Choose <strong>Save encrypted vault</strong>. If you see <strong>Check saved copy…</strong>, select the file you just saved to compare it with your current encrypted vault.</p>
+        </details>
+        <details id="search-tips">
+          <summary>Why did a search for “user” find an assistant reply?</summary>
+          <p>A plain word can match message text, a file name, a source, a role or a topic. Open the conversation to check who actually said it. A review history can quote earlier users and assistants in a single message.</p>
+          <p><strong>Dataset in local preview 22</strong> lets you narrow the search. Try these with the fictional sample or replace the phrase with your own words.</p>
+          <dl class="search-examples">
+            <div><dt><code>role:user</code></dt><dd>Only messages marked as user. This does not authenticate the author of a quotation.</dd></div>
+            <div><dt><code>topic:Unclassified</code></dt><dd>Messages with no assigned topic after evaluation or a manual choice. Use <strong>Not evaluated</strong> to find messages without a result.</dd></div>
+            <div><dt><code>role:user “offline sync”</code></dt><dd>Search message text for this phrase, ignoring matching file names. Use the next and previous controls to move between highlighted occurrences.</dd></div>
+          </dl>
+          <p>When several hits come from one chat, review that conversation once. Adding it to a project includes all its messages, even the ones outside your filter.</p>
         </details>
       </section>
       <section class="journey" id="resume-work" aria-labelledby="resume-title">
@@ -364,7 +375,7 @@
         </ol>
         <details id="bookmark-guide">
           <summary>Want to reopen a specific passage?</summary>
-          <p>In local preview 21, ask a question in a project or open the project on Home. When saving your place, use <strong>Return to a passage</strong> to choose a source. The next time you open the project, choose <strong>Open highlighted source</strong>. An edited or removed record cannot silently supply a replacement.</p>
+          <p>In local preview 22, ask a question in a project or open the project on Home. When saving your place, use <strong>Return to a passage</strong> to choose a source. The next time you open the project, choose <strong>Open highlighted source</strong>. An edited or removed record cannot silently supply a replacement.</p>
           <p>Using the public 0.9.0 beta? Write down an exact phrase in your next step, then search for it in quotes.</p>
         </details>
         <p class="journey-tip">No saved place yet? Record a next step now. After a later import, use <strong>Changed</strong> on a long project list to narrow it to projects with updates. <a href="#prepare-handoff">Continue in another assistant</a>.</p>
@@ -405,10 +416,11 @@
         </ol>
         <details id="same-response">
           <summary>Why are several responses the same?</summary>
+          <p>One message can be evaluated more than once. <strong>Evaluations</strong> counts work from both classifiers. The remaining count tracks messages still eligible for Qwen. <strong>Local LLM</strong> lists the calls still in this session. Clearing this log does not remove applied topics.</p>
           <p>Open two completed calls. Compare the actual message below the shared instructions in each prompt. Equal token counts alone tell you nothing about whether the text is the same.</p>
           <p>“Refactor the search panel” and “Fix the layout bug” could both give <strong>Engineering</strong>. If the model sees the same old conversation instead of two different requests, check for an omitted section and compare each source in <strong>Dataset</strong>.</p>
-          <p data-for="mac">For a long classification batch in local preview 21, open <strong>Model Activity → Local LLM</strong>. Turn on <strong>Use less CPU</strong> to leave more processing power for other apps. Labels take longer and the estimate adjusts as the run continues. Choose <strong>Hold page</strong> to read an older call or <strong>Follow latest</strong> to return to the live result.</p>
-          <p>In local preview 21 you can choose <strong>Edit topics…</strong> for an interaction. Pick up to three topics or mark it unclassified. <strong>My corrections</strong> finds those edits. They’re protected when you rerun either classifier. Choose <strong>Use model result</strong> to restore an earlier model label.</p>
+          <p data-for="mac">For a long classification batch in local preview 22, open <strong>Model Activity → Local LLM</strong>. Turn on <strong>Use less CPU</strong> to leave more processing power for other apps. Labels take longer and the estimate adjusts as the run continues. Choose <strong>Hold page</strong> to read an older call or <strong>Follow latest</strong> to return to the live result.</p>
+          <p>In local preview 22 you can choose <strong>Edit topics…</strong> for an interaction. Pick up to three topics or mark it unclassified. <strong>My corrections</strong> finds those edits. They’re protected when you rerun either classifier. Choose <strong>Use model result</strong> to restore an earlier model label.</p>
         </details>
         <p class="journey-tip">The single-message test uses the first pending record, or the first record if none are pending. It can skip empty material. <a href="/trust#models" data-file="trust.html#models">Check the model and setup steps</a>.</p>
       </section>

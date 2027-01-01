@@ -161,6 +161,10 @@ async function checkGuide(page) {
     assert.equal(local.includes("Check saved copy"),!mac);
     await layout(page);
     await page.locator("#local-build summary").click();
+    await page.locator("#search-tips summary").click();
+    assert.equal(await page.locator("#search-tips code").count(),3);
+    await layout(page);
+    await page.locator("#search-tips summary").click();
     if ((key==="portable" && page.viewportSize().width===390) || (mac && page.viewportSize().width===1440))
       await screenshot(page,"imported-"+key+"-"+page.viewportSize().width,".process");
     await task("resume-work").focus();
@@ -205,7 +209,8 @@ async function checkGuide(page) {
       assert.match(body,/Open a saved vault/);
       assert.match(body,/Model Activity/);
       assert.match(body,/Comparing repeated labels/);
-      assert.match(body,/New in local preview 21/);
+      assert.match(body,/New in local preview 22/);
+      assert.match(body,/role:user “offline sync”/);
       assert.match(body,/Edit topics/);
       assert.equal(body.includes("Use less CPU"),mac);
       assert.match(body,mac?/Copy handoff/:/Copy reviewed text/);

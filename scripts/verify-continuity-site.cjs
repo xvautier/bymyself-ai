@@ -122,6 +122,132 @@ async function checkSupport(page) {
   await page.waitForURL(home + "#downloads");
 }
 
+// Follow the public labels a user with existing chats sees. The app’s
+// downloadable file and the saved reader have different save controls.
+async function checkGuide(page) {
+  const current = page.locator(".journey:visible");
+  const task = id => page.locator('.journey-nav a[href="#' + id + '"]');
+  const edition = page.locator("#guide-edition");
+  const anchor = async id => {
+    await page.waitForURL(home + "#" + id);
+    await page.locator("#" + id + ":visible").waitFor();
+    assert.equal(await current.count(),1);
+    assert.equal(await task(id).getAttribute("aria-current"),"step");
+    assert.equal(await current.locator(".steps li").count(),3);
+    const nav = await task(id).boundingBox();
+    assert.ok(nav.y>=0 && nav.y+nav.height<=page.viewportSize().height, "Guide switch is outside viewport");
+    await layout(page);
+  };
+
+  await page.locator(".returning").click();
+  await anchor("first-project");
+  for (const key of ["portable","linux","mac"]) {
+    const mac = key==="mac";
+    await edition.selectOption(key);
+    await task("first-project").click();
+    await anchor("first-project");
+    const steps = await current.innerText();
+    assert.match(steps,/All conversations/);
+    assert.match(steps,/short description/);
+    assert.match(steps,/Add to project/);
+    assert.match(steps,/whole conversation/);
+    assert.equal(steps.includes("Save encrypted vault"), !mac);
+    assert.match(steps,mac?/New Project/:/Create Project/);
+    await page.locator("#local-build summary").click();
+    const local = await page.locator("#local-build").innerText();
+    assert.match(local,/public 0\.9\.0 downloads use the steps above/);
+    assert.match(local,/Create and open project/);
+    assert.match(local,/Start project from results/);
+    assert.equal(local.includes("Check saved copy"),!mac);
+    await layout(page);
+    await page.locator("#local-build summary").click();
+    if ((key==="portable" && page.viewportSize().width===390) || (mac && page.viewportSize().width===1440))
+      await screenshot(page,"imported-"+key+"-"+page.viewportSize().width,".process");
+    await task("resume-work").focus();
+    await page.keyboard.press("Enter");
+    await anchor("resume-work");
+    await page.locator("#bookmark-guide summary").click();
+    assert.match(await page.locator("#bookmark-guide").innerText(),/Return to a passage/);
+    await layout(page);
+    await page.locator("#bookmark-guide summary").click();
+    const resume = await current.innerText();
+    assert.match(resume,mac?/Save checkpoint/:/Save your place/);
+    assert.equal(resume.includes("Open a saved vault"), !mac);
+    assert.equal(resume.includes("BYMYSELF.ai.html"), key==="portable");
+    assert.ok(!resume.includes("undefined"));
+    await task("prepare-handoff").click();
+    await anchor("prepare-handoff");
+    assert.match(await current.innerText(),mac?/Preview handoff/:/Mask details/);
+    assert.match(await current.innerText(),mac?/Copy handoff/:/Copy reviewed text/);
+    await task("model-activity").click();
+    await anchor("model-activity");
+    assert.match(await current.innerText(),mac?/Try one/:/Classify one/);
+    await task("new-vault").click();
+    await anchor("new-vault");
+    const start = await current.innerText();
+    assert.match(start,mac?/Review Local Sources/:key==="linux"?/Import selected sources/:/Import files/);
+    assert.equal(start.includes("Import selected sources"),key==="linux");
+    const guide = page.locator("#save-guide");
+    const href = await guide.getAttribute("href");
+    assert.ok(href.startsWith("data:text/plain;charset=utf-8,"));
+    if (page.viewportSize().width===1440) {
+      const downloadEvent = page.waitForEvent("download");
+      await guide.click();
+      const download = await downloadEvent;
+      assert.equal(download.suggestedFilename(), "bymyself-guide-"+key+".txt");
+      const contents = [];
+      for await (const chunk of await download.createReadStream()) contents.push(chunk);
+      await download.delete();
+      const body = Buffer.concat(contents).toString("utf8");
+      assert.equal(body,decodeURIComponent(href.slice(href.indexOf(",")+1)));
+      assert.ok(body.includes(review.review.version));
+      assert.match(body,/Add to project/);
+      assert.match(body,/Open a saved vault/);
+      assert.match(body,/Model Activity/);
+      assert.match(body,/Comparing repeated labels/);
+      assert.match(body,/New in local preview 21/);
+      assert.match(body,/Edit topics/);
+      assert.equal(body.includes("Use less CPU"),mac);
+      assert.match(body,mac?/Copy handoff/:/Copy reviewed text/);
+      assert.ok(body.includes(modelDigest));
+      assert.ok(!body.includes("Qwen2.5-1.5B-Instruct-Q4_K_M.ggufSHA"));
+      assert.equal((body.match(/^1\. /gm)||[]).length,5);
+      assert.equal(body.includes("Review Local Sources"), mac);
+      assert.equal(body.includes("Import selected sources"), key==="linux");
+      assert.equal(body.includes("BYMYSELF.ai.html"), key==="portable");
+      assert.doesNotMatch(body,/undefined|\[object Object\]|<script|https?:\/\//);
+    }
+  }
+  await page.locator("#saved-reader summary").click();
+  await layout(page);
+  assert.match(await page.locator("#saved-reader p").innerText(), /changes clear on lock/);
+  await page.locator("#saved-reader summary").click();
+  await page.locator("#platforms [value=windows]").click();
+  await page.locator("#edition-guide").click();
+  await anchor("new-vault");
+  assert.equal(await edition.inputValue(),"portable");
+  await edition.selectOption("mac");
+  await page.locator("#edition-guide").click();
+  await anchor("new-vault");
+  assert.equal(await edition.inputValue(),"portable");
+  await page.locator("#platforms [value=all]").click();
+  await page.locator("#new-vault .journey-tip a").click();
+  await anchor("resume-work");
+  await page.goBack();
+  await anchor("new-vault");
+  await page.goto(home+"#first-project");
+  await anchor("first-project");
+  await page.locator('.journey-tip a[href="#suggestion"]').click();
+  await page.locator("#review-actions:visible").waitFor();
+  assert.match(await page.locator("#evidence").innerText(), /outside project/i);
+  assert.match(await page.locator("#scope").innerText(), /2 sources included/);
+  await page.locator("#exclude-qa").click();
+  await page.locator("#restart").click();
+  await page.goto(home+"#model-activity");
+  await anchor("model-activity");
+  await page.goto(home);
+}
+
 async function exercise(page) {
   const $ = id => page.locator("#" + id);
   const click = id => $(id).click();
@@ -146,6 +272,9 @@ async function exercise(page) {
   await $("home-tab").focus();
   await page.keyboard.press("ArrowRight");
   assert.equal(await $("ask-tab").getAttribute("aria-selected"), "true");
+  await page.getByRole("button",{name:"Find “offline sync”"}).click();
+  assert.match(await $("conversation").innerText(),/outside this project/);
+  await source(2);
   await page.getByRole("button",{name:"What was the previous plan?"}).click();
   assert.match(await $("conversation").innerText(), /Friday/);
   await source(1);
@@ -157,6 +286,11 @@ async function exercise(page) {
   assert.equal(await $("scope").innerText(), "3 sources included");
   assert.match(await $("conversation").innerText(), /Yes on the new phone/);
   await source(3);
+  await page.getByRole("button",{name:"Find “offline sync”"}).click();
+  assert.equal(await page.locator("#conversation .cite:visible").count(),3);
+  await source(4);
+  assert.equal(await page.getByRole("button",{name:"Did sync pass?"}).count(),1);
+  await click("previous-question");
   await page.getByRole("button", {name:"Who will retest it?"}).click();
   assert.match(await $("conversation").innerText(), /assignment open/);
   await source(4);
@@ -239,6 +373,87 @@ async function exercise(page) {
   await page.waitForURL(home + "#project-briefs");
 }
 
+async function checkStaticGuide(browser) {
+  const context = await browser.newContext({offline:true,javaScriptEnabled:false,serviceWorkers:"block"});
+  const page = await context.newPage();
+  try {
+    await page.goto(home+"#first-project");
+    assert.equal(await page.locator(".journey:visible").count(),5);
+    assert.ok(!await page.locator("#guide-edition").isVisible());
+    assert.ok(!await page.locator("#save-guide").isVisible());
+    assert.ok(await page.locator("#first-project").isVisible());
+    assert.match(await page.locator("#first-project").innerText(),/Create Project/);
+    assert.doesNotMatch(await page.locator("#first-project").innerText(),/New Project/);
+    assert.equal(await page.locator("a.download:visible").count(),5);
+    await page.setViewportSize({width:320, height:800});
+    await layout(page);
+  } finally {
+    await context.close();
+  }
+}
+
+// Test the deployed routes and the actual header policy using only local
+// files. The offline context intercepts every URL, including unexpected ones.
+async function checkTouchAndHeaders(browser) {
+  const context = await browser.newContext({
+    offline:true, reducedMotion:"reduce", serviceWorkers:"block", isMobile:true, hasTouch:true,
+    viewport:{width:360,height:735}
+  });
+  try {
+    const policy = fs.readFileSync(path.join(__dirname,"../Caddyfile.site"),"utf8")
+      .match(/Content-Security-Policy "([^"]+)"/)[1];
+    const domain = "https://guide.invalid";
+    const contents = new Map([["/","index.html"],["/trust","trust.html"],["/styles.css","styles.css"],
+      ["/icon.png","icon.png"],["/app.js","app.js"]]);
+    const errors = [];
+    await context.route("**/*", async route=>{
+      const url = new URL(route.request().url());
+      const name = contents.get(url.pathname);
+      if (url.origin!==domain || !name || route.request().method()!=="GET") {
+        errors.push("Unexpected request " + url.origin + url.pathname);
+        return route.abort();
+      }
+      return route.fulfill({path:path.join(site,name),headers:{"Content-Security-Policy":policy}});
+    });
+    const page = await context.newPage();
+    page.on("pageerror",error=>errors.push(error.message));
+    page.on("console",msg=>{ if (msg.type()==="error") errors.push(msg.text()); });
+    page.setDefaultTimeout(5000);
+    await page.goto(domain + "/#first-project");
+    await page.locator(".guide-ready").waitFor();
+    await page.locator("#first-project:visible").waitFor();
+    await page.selectOption("#guide-edition","linux");
+    await page.locator('.journey-nav a[href="#prepare-handoff"]').tap();
+    await page.locator("#prepare-handoff:visible").waitFor();
+    await page.locator("#saved-reader summary").tap();
+    await layout(page);
+    await screenshot(page,"guide-touch",".process");
+    const ready = page.waitForEvent("download");
+    await page.locator("#save-guide").tap();
+    const download = await ready;
+    assert.equal(download.suggestedFilename(),"bymyself-guide-linux.txt");
+    await download.delete();
+    await page.locator('#prepare-handoff a[href="#handoff"]').tap();
+    await page.locator("#handoff:visible").waitFor();
+    await page.locator("#show-draft").tap();
+    await page.locator("#show-selection").tap();
+    await page.locator("#handoff .how-in-app").tap();
+    await page.locator("#prepare-handoff:visible").waitFor();
+    await page.locator('.journey-nav a[href="#model-activity"]').tap();
+    await page.locator('#model-activity a[href="/trust#models"]').tap();
+    await page.waitForURL(domain+"/trust#models");
+    await page.locator(".model-download summary").tap();
+    await layout(page);
+    await page.locator('a[href="/#first-project"]').tap();
+    await page.waitForURL(domain+"/#first-project");
+    await page.locator("#first-project:visible").waitFor();
+    await layout(page);
+    assert.deepEqual(errors,[]);
+  } finally {
+    await context.close();
+  }
+}
+
 async function main() {
   const browser = await chromium.launch({executablePath:process.env.BYMYSELF_TEST_CHROMIUM});
   try {
@@ -262,6 +477,7 @@ async function main() {
       await page.setViewportSize({width,height:810});
       await layout(page);
       if (width === 1440 || width === 390 || width === 320 || width === 801) {
+        await checkGuide(page);
         await page.evaluate(()=>window.scrollTo(0,0));
         if (width===1440 || width===390 || width===320) {
           await screenshot(page,"hero-"+width);
@@ -284,7 +500,9 @@ async function main() {
     assert.match(await page.locator("#copy-result").innerText(), /Copy command/);
     assert.equal(await page.evaluate(()=>getSelection().toString()), await page.locator("#draft-text").textContent());
     assert.deepEqual(errors, []);
-    console.log("PASS offline Orchard demo, changes, citations, follow-ups, exact reviewed handoff, model setup, editions, support and responsive layout");
+    await checkStaticGuide(browser);
+    await checkTouchAndHeaders(browser);
+    console.log("PASS local touch and header checks, static and offline guide export, project routes, reader recovery, Orchard demo, changes, citations, follow-ups, exact reviewed handoff, model setup, editions, support and responsive layout");
   } finally {
     await browser.close();
   }

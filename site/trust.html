@@ -47,6 +47,7 @@
   <p>Desktop Vault can identify local histories in supported tools’ standard folders. Review the paths before importing. A broad folder selection can include private transcripts or documents you didn’t intend to add. The app scans connected sources when you ask it to refresh.</p>
   <p>Your records, preferences and project choices are encrypted in an <code>index.html</code> file with a built-in reader. On Mac, choose <strong>Show Vault Folder</strong> to locate it. In the browser and on Linux, choose <strong>Save encrypted vault</strong> and keep that file in a private folder outside cloud sync.</p>
   <p>Choose a strong passphrase, keep it somewhere safe and back up the encrypted file. There’s no passphrase reset. Anyone with access to an unlocked screen, a plaintext export or the original files may still read their contents.</p>
+  <p>Opening a saved <code>index.html</code> directly gives you a temporary reader. Closing or locking it discards changes. <a href="/#resume-work" data-file="index.html#resume-work">See how to reopen your vault for editing</a>.</p>
   <h2 id="project-privacy">Inside a project</h2>
   <p>Choose which conversations to include in a project and remove them later if you change your mind. A numbered source opens the original message and highlights the supporting passage. Rebuilding a brief can reuse an index of unchanged messages inside the encrypted vault.</p>
   <p>Cross-project discovery starts with eligible projects selected. Review the list before choosing <strong>Analyze</strong>. A first-person description of work may indicate experience. Open the original passage to check what the author actually did.</p>
@@ -57,6 +58,7 @@
     <p>Review each suggested conversation before including it. Check which project you’re asking about and follow the citations to confirm what changed. A saved plan can be out of date. The app can’t verify that something written in a chat actually happened.</p>
     <p>Choose the material for your handoff, inspect the final text and approve it before copying. If the draft changes, review it again. Look for sensitive names, credentials or private details even after filtering.</p>
     <p>Copying puts text on your system clipboard. Other apps, clipboard managers and synced devices may have access. If you paste into another assistant, its own data handling terms apply. The vault never sends the handoff for you.</p>
+    <a class="more" href="/#prepare-handoff" data-file="index.html#prepare-handoff">Find the handoff controls in your edition <svg aria-hidden="true" class="ico"><use href="#arrow"/></svg></a>
     <a class="more" href="/#project-briefs" data-file="index.html#project-briefs">Try the fictional example <svg aria-hidden="true" class="ico"><use href="#arrow"/></svg></a>
   </section>
   <h2 id="models">Set up a local model</h2>
@@ -71,14 +73,17 @@
     <li><strong>Get a trusted local copy.</strong> Use Qwen2.5 1.5B Instruct in Q4_K_M GGUF format, about 940 MiB. Make sure the file is fully downloaded and outside cloud sync. You can bring it over on a local drive. The app never fetches weights.</li>
     <li><strong>Verify the file.</strong> Compare its SHA-256 with the tested file below. Use a trusted source even if a different file appears to load.</li>
     <li><strong>Choose Install model.</strong> On Mac open <strong>Model Activity → Local LLM</strong>. In the portable and Linux editions open <strong>Classification → Local LLM</strong>. Select your local GGUF file.</li>
-    <li><strong>Try one message.</strong> Choose <strong>Try one</strong> on Mac or <strong>Classify one</strong> in the browser or desktop. Inspect the prompt and response in <strong>Model Activity</strong>. A short label is expected. Review it before starting a batch.</li>
+    <li><strong>Try one message.</strong> Choose <strong>Try one</strong> on Mac or <strong>Classify one</strong> in the portable or Linux app. The test uses the next pending message, or the first message if none are pending. The sample keeps these changes only until you leave it.</li>
+    <li><strong>Check the response.</strong> Inspect the prompt and response in <strong>Model Activity</strong>. A short topic label is expected. If several replies match, compare the actual text sent to the model. Long messages can be shortened and empty reviews can be skipped without a model call.</li>
   </ol>
   <details class="model-digest">
     <summary>Tested model and checksum</summary>
     <p>Qwen2.5-1.5B-Instruct-Q4_K_M.gguf</p>
     <code>183715c435899236895da3869489cc30ac241476b4971a20285b1a462818a5b4</code>
   </details>
+  <p>Qwen is optional. Use <strong>Classification</strong> to label messages, <strong>Projects</strong> to choose the conversations that belong together, and <strong>Home</strong> to ask questions. You can make and search a project before tagging any messages.</p>
   <p>Mac installs a verified copy outside the vault. A compatible browser can remember a read-only file link. Session-only selections clear on lock or exit. Removing the model leaves the original file in place.</p>
+  <p>Seeing lots of evaluations and zero model calls? The built-in classifier runs separately. It can label every message without loading Qwen. <a href="/#model-activity" data-file="index.html#model-activity">Check which tool ran and try one message</a>.</p>
   <p>The activity log can expose private excerpts. Clear it or lock the vault to remove the session’s prompt text and raw replies. Applied labels, engine details and token counts can remain in the encrypted vault. Installing the model does not start a batch or change earlier classifications.</p>
   <h2 id="editions">Which controls apply?</h2>
   <details>
@@ -105,6 +110,8 @@
   <p>Keep vault files, private chats, passphrases, credentials and personal file paths out of every report. The links below open GitHub in your browser. Nothing from your vault is attached.</p>
   <h3>Security or privacy concerns</h3>
   <p><a href="https://github.com/xvautier/bymyself-ai/security/advisories/new">Send a private vulnerability report</a> to the maintainer. Keep those details out of public issues.</p>
+  <h3>Help with the app</h3>
+  <p><a href="/#first-project" data-file="index.html#first-project">Turn imported messages into a project</a> or <a href="/#get-started" data-file="index.html#get-started">save the quick guide</a> for a computer without a connection. The guide contains instructions only.</p>
   <h3>Questions or bugs</h3>
   <p>Ask a question in <a href="https://github.com/xvautier/bymyself-ai/discussions">Discussions</a> or <a href="https://github.com/xvautier/bymyself-ai/issues">report a bug in Issues</a>. Anyone can read these public posts.</p>
   <a class="button" href="/#downloads" data-file="index.html#downloads">Choose a download <svg aria-hidden="true" class="ico"><use href="#arrow"/></svg></a>

@@ -28,7 +28,7 @@
     <a class="brand" href="/" data-file="index.html" aria-label="bymyself.ai home"><img src="icon.png" width="34" height="34" alt="">bymyself.ai</a>
     <nav aria-label="Main">
       <a href="#project-briefs">Try the demo</a>
-      <a href="#get-started">Get started</a>
+      <a href="#get-started">Quick guide</a>
       <a href="/trust" data-file="trust.html">Privacy</a>
       <a class="gh" href="https://github.com/xvautier/bymyself-ai/tree/v0.9.0">GitHub <svg aria-hidden="true" class="ico"><use href="#up"/></svg></a>
     </nav>
@@ -46,6 +46,7 @@
         <a class="more" href="#project-briefs" aria-label="Try the interactive project demo">Try the demo <svg aria-hidden="true" class="ico"><use href="#arrow"/></svg></a>
       </div>
       <p class="fine">Free and open source <span>·</span> No account required</p>
+      <a class="returning" href="#first-project">Already imported chats? Make a project <svg aria-hidden="true" class="ico"><use href="#arrow"/></svg></a>
     </div>
     <a class="hero-demo" href="#project-briefs" aria-label="See why Friday changed to Monday in the demo">
     <svg class="art" viewBox="0 0 600 500" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -139,12 +140,12 @@
   <section class="wrap demo" id="project-briefs" aria-labelledby="demo-title">
     <div class="demo-heading">
       <div>
-        <div class="eyebrow"><span class="dot"></span> Project continuity · Interactive demo</div>
+        <div class="eyebrow"><span class="dot"></span> Interactive demo</div>
         <h2 id="demo-title">Three weeks later.<br> <em>What changed?</em></h2>
       </div>
       <div class="demo-context">
         <p>You’re back on a mobile release after a few weeks away. The plan is in Codex, the change is in Claude Code and there’s a test note you haven’t reviewed.</p>
-        <p class="fine">This demo uses fictional conversations. <a href="#downloads">Try it in the app.</a></p>
+        <p class="fine">Choose a numbered source or review the suggested note. This fictional example can’t read your vault.</p>
       </div>
     </div>
     <div class="sample" role="region" aria-label="Interactive project continuity demo">
@@ -220,6 +221,7 @@
               <label><input type="radio" name="request" value="none"> Just the context</label>
             </fieldset>
             <button type="button" class="more" data-next="home">Revisit project sources <svg aria-hidden="true" class="ico"><use href="#arrow"/></svg></button>
+            <a class="how-in-app" href="#prepare-handoff">How do I do this in the app?</a>
           </section>
         </div>
         <div class="right-pane">
@@ -272,44 +274,152 @@
           </div>
         </div>
       </div>
-      <div class="sample-foot"><svg aria-hidden="true" class="ico"><use href="#lock"/></svg> Fictional sample · No files opened</div>
+      <div class="sample-foot"><span><svg aria-hidden="true" class="ico"><use href="#lock"/></svg> Fictional sample · No files opened</span><a href="#first-project">Do this with your own chats <svg aria-hidden="true" class="ico"><use href="#arrow"/></svg></a></div>
       <div id="sample-status" class="sr" role="status"></div>
     </div>
     <noscript><p>JavaScript enables the guided demo. You can read the sample decision above and download the current beta below.</p></noscript>
   </section>
   <section class="process" id="get-started" aria-labelledby="features-title">
     <div class="wrap">
-      <div class="eyebrow">Your first project</div>
-      <h2 id="features-title">From scattered chats<br> to <em>one next step.</em></h2>
-      <div class="steps">
+      <div class="journey-head">
         <div>
-          <svg class="step-art" aria-hidden="true" viewBox="0 0 94 64">
-            <g transform="rotate(-9 40 35)"><rect x="9" y="7" width="54" height="40" rx="4" fill="#f29869"/><path d="M18 16h26m-26 7h35"/></g>
-            <rect x="27" y="18" width="57" height="37" rx="4" fill="#fffef8"/><path d="m39 31 6 5-6 5m11 0h12"/>
-          </svg>
-          <h3>Start small.</h3>
-          <p>Try <strong>Explore sample dataset</strong> first. When you’re ready, create an encrypted vault. Choose one project’s chats or notes in <strong>Dataset</strong>.</p>
+          <div class="eyebrow">In the app · Quick guide</div>
+          <h2 id="features-title">What’s your <em>next step?</em></h2>
         </div>
-        <div>
-          <svg class="step-art" aria-hidden="true" viewBox="0 0 94 64">
-            <rect x="12" y="6" width="58" height="49" rx="4" fill="#fffef8"/><path d="M23 16h26m-26 10h35m-35 9h24m-24 9h31"/>
-            <circle cx="61" cy="30" r="15" fill="#d5c5f9"/><path d="m72 41 14 14m-32-25h14" stroke-width="4"/>
-          </svg>
-          <h3>Check the evidence.</h3>
-          <p>Review suggested conversations on <strong>Home</strong>. Ask about a previous decision, then follow the source to the exact words. A proposal may still be open.</p>
-        </div>
-        <div>
-          <svg class="step-art" aria-hidden="true" viewBox="0 0 94 64">
-            <path d="M23 6h41v51L44 45 23 57Z" fill="#ddf5a8"/><path d="M32 16h22m-22 8h14"/>
-            <circle cx="64" cy="38" r="16" fill="#ffc96b"/><path d="m56 38 5 5 10-11" stroke-width="3"/>
-          </svg>
-          <h3>Save your place.</h3>
-          <p>Write a next step. Bring in updates when you return and check what changed. Pick the excerpts an assistant needs and review every word before copying.</p>
-        </div>
+        <label class="edition-choice" hidden>My edition
+          <select id="guide-edition">
+            <option value="mac">Mac app</option>
+            <option value="portable">Portable HTML</option>
+            <option value="linux">Linux app</option>
+          </select>
+        </label>
       </div>
+      <nav class="journey-nav" aria-label="Choose a task">
+        <a href="#new-vault">Import chats</a>
+        <a href="#first-project">Make a project</a>
+        <a href="#resume-work">Resume work</a>
+        <a href="#prepare-handoff">Prepare a handoff</a>
+        <a href="#model-activity">Model Activity</a>
+      </nav>
+      <noscript><p>The instructions below are for the portable app. Enable JavaScript to choose another edition or save an offline copy.</p></noscript>
+      <p id="guide-status" class="sr" role="status"></p>
+      <section class="journey" id="new-vault" aria-labelledby="new-title">
+        <h3 id="new-title">Try it with one conversation.</h3>
+        <ol class="steps">
+          <li>
+            <h4>Start with the sample</h4>
+            <p>Choose <strong>Explore sample dataset</strong>. Ask why the Orchard release moved and open a numbered source. Exit the sample before using your own files.</p>
+          </li>
+          <li>
+            <h4>Choose what to import</h4>
+            <p>Create a vault with a passphrase you can keep safe. <span data-for="mac">On <strong>Home</strong>, choose <strong>Review Local Sources</strong>, check the paths and use <strong>Import Selected</strong>.</span><span data-for="linux">In <strong>Dataset</strong>, check the paths and choose <strong>Import selected sources</strong>.</span><span data-for="portable">In <strong>Dataset</strong>, choose local TXT, Markdown, JSON or JSONL files and select <strong>Import files</strong>.</span></p>
+          </li>
+          <li>
+            <h4>Check the result</h4>
+            <p>In <strong>Dataset</strong>, search for a word you remember. Pick a result and choose <strong>Open conversation</strong>. <span data-for="mac">The app saves your encrypted vault on this Mac.</span><span data-for="linux portable">Choose <strong>Save encrypted vault</strong> and keep the file in a private local folder.</span></p>
+          </li>
+        </ol>
+        <p class="journey-tip">Already have a vault? <a href="#resume-work">Open your existing work</a> to avoid starting a second copy.</p>
+      </section>
+      <section class="journey" id="first-project" aria-labelledby="first-title">
+        <h3 id="first-title">Thousands of messages. Start with one phrase.</h3>
+        <ol class="steps">
+          <li>
+            <h4>Find the right chat</h4>
+            <p>On <strong>Home</strong>, select <strong>All conversations</strong>. Ask about an exact phrase in quotes, like “offline sync”. Open a numbered source and check who said it and when.</p>
+          </li>
+          <li>
+            <h4>Give the work a name</h4>
+            <p>Use a suggestion or open <strong>Projects</strong>. <span data-for="mac">Choose <strong>New Project</strong>. Enter a name and short description, then <strong>Save Project</strong>.</span><span data-for="linux portable">Enter a name and short description, then choose <strong>Create Project</strong>.</span></p>
+          </li>
+          <li>
+            <h4>Include a conversation</h4>
+            <p>In <strong>Dataset</strong>, search for the same phrase without quotes. Choose a message, then <strong>Add to project</strong>. The whole conversation goes with it. <span data-for="linux portable">Choose <strong>Save encrypted vault</strong>.</span></p>
+          </li>
+        </ol>
+        <p class="journey-tip">On <strong>Home</strong>, select your project by name to <a href="#resume-work">save your place</a>. That option only appears inside a project. <a href="#suggestion">Practice reviewing a suggested note</a>.</p>
+        <details id="local-build">
+          <summary>Using a local test build with “New project from chat…”?</summary>
+          <p>The public 0.9.0 downloads use the steps above. In a newer local build, select a message in <strong>Dataset</strong> and choose <strong>New project from chat…</strong>. Check the message count, name the project and choose <strong>Create and open project</strong>. The description is optional.</p>
+          <p>In local preview 21 you can also start on <strong>Home → All conversations</strong>. Use <strong>Choose conversations…</strong> to browse recent unfiled chats. Or search for a phrase, verify the numbered sources and choose <strong>Start project from results…</strong> if unfiled conversations match. Review the whole conversation before including it.</p>
+          <p data-for="mac">The Mac app saves the project and conversation together in your encrypted vault.</p>
+          <p data-for="linux portable">Choose <strong>Save encrypted vault</strong>. If you see <strong>Check saved copy…</strong>, select the file you just saved to compare it with your current encrypted vault.</p>
+        </details>
+      </section>
+      <section class="journey" id="resume-work" aria-labelledby="resume-title">
+        <h3 id="resume-title">See what changed since your last visit.</h3>
+        <ol class="steps">
+          <li>
+            <h4>Find your project</h4>
+            <p><span data-for="mac">Choose <strong>Unlock Vault</strong> on the same Mac. With several projects, use the project search box to look for a saved next step.</span><span data-for="linux portable">Launch <span data-for="linux">the Linux app</span><span data-for="portable"><code>BYMYSELF.ai.html</code></span>. Choose <strong>Open a saved vault</strong> and select your latest encrypted <code>index.html</code>.</span> Select a project on <strong>Home</strong>.</p>
+          </li>
+          <li>
+            <h4>Check for updates</h4>
+            <p><span data-for="mac">Choose <strong>Refresh sources</strong>. If the project has changed since your last checkpoint, choose <strong>Show changes</strong>.</span><span data-for="linux">Use <strong>Dataset</strong> to import selected sources again. On <strong>Home</strong>, choose <strong>What changed?</strong> for a project with a saved place.</span><span data-for="portable">Use <strong>Import updates</strong> and import the updated files. On <strong>Home</strong>, choose <strong>What changed?</strong> for a project with a saved place.</span> Check any revised plan against its source.</p>
+          </li>
+          <li>
+            <h4>Leave a next step</h4>
+            <p><span data-for="mac">Choose <strong>Save place…</strong>, write the next action and select <strong>Save checkpoint</strong>.</span><span data-for="linux portable">Choose <strong>Save your place</strong>, write the next action and select <strong>Save place</strong>. Then choose <strong>Save encrypted vault</strong> to keep it.</span> This becomes your new comparison point.</p>
+          </li>
+        </ol>
+        <details id="bookmark-guide">
+          <summary>Want to reopen a specific passage?</summary>
+          <p>In local preview 21, ask a question in a project or open the project on Home. When saving your place, use <strong>Return to a passage</strong> to choose a source. The next time you open the project, choose <strong>Open highlighted source</strong>. An edited or removed record cannot silently supply a replacement.</p>
+          <p>Using the public 0.9.0 beta? Write down an exact phrase in your next step, then search for it in quotes.</p>
+        </details>
+        <p class="journey-tip">No saved place yet? Record a next step now. After a later import, use <strong>Changed</strong> on a long project list to narrow it to projects with updates. <a href="#prepare-handoff">Continue in another assistant</a>.</p>
+      </section>
+      <section class="journey" id="prepare-handoff" aria-labelledby="handoff-guide-title">
+        <h3 id="handoff-guide-title">Start a new chat with the details you choose.</h3>
+        <ol class="steps">
+          <li>
+            <h4>Collect excerpts</h4>
+            <p>On <strong>Home</strong>, open one project and ask about a decision. Use the citations to verify the words. Select <strong>Add to handoff</strong> beside each passage you need.</p>
+          </li>
+          <li>
+            <h4>Write a request</h4>
+            <p>Open <span data-for="mac"><strong>Review handoff…</strong></span><span data-for="linux portable"><strong>Review AI handoff</strong></span>. Try a request like “What do we still need to test?” <span data-for="mac">Enter any private terms to mask and choose <strong>Preview handoff</strong>.</span><span data-for="linux portable">Add private terms to hide, then use <strong>Mask details</strong>.</span></p>
+          </li>
+          <li>
+            <h4>Approve the exact text</h4>
+            <p>Check the entire draft for names, secrets and misleading instructions. Approve, then choose <span data-for="mac"><strong>Copy handoff</strong></span><span data-for="linux portable"><strong>Copy reviewed text</strong></span>. Edits clear your approval. You decide where to paste it.</p>
+          </li>
+        </ol>
+        <p class="journey-tip">Other apps may read your clipboard. Once you paste, the destination’s privacy rules apply. <a href="#handoff">Practice with fictional excerpts</a>.</p>
+      </section>
+      <section class="journey" id="model-activity" aria-labelledby="activity-title">
+        <h3 id="activity-title">Why does the model show zero calls?</h3>
+        <ol class="steps">
+          <li>
+            <h4>Check which tool ran</h4>
+            <p>The built-in classifier can tag thousands of messages without calling Qwen. <strong>Home</strong> search and citations also work without it. A topic label does not add a conversation to a project.</p>
+          </li>
+          <li>
+            <h4>Try a single message</h4>
+            <p><span data-for="mac">Open <strong>Model Activity</strong>, then <strong>Local LLM</strong>.</span><span data-for="linux portable">In <strong>Classification</strong>, select <strong>Local LLM</strong> in the classifier menu.</span> Use <strong>Install model</strong> to choose a compatible local file. Select <span data-for="mac"><strong>Try one</strong></span><span data-for="linux portable"><strong>Classify one</strong></span> to start a call.</p>
+          </li>
+          <li>
+            <h4>Inspect the answer</h4>
+            <p>Check the prompt and response in <strong>Model Activity</strong>. A short topic label is expected. <span data-for="mac">Use the numbered <strong>Classify</strong> button for the remaining messages.</span><span data-for="linux portable">Choose <strong>Classify remaining</strong> for a batch. Save the encrypted vault to keep results.</span></p>
+          </li>
+        </ol>
+        <details id="same-response">
+          <summary>Why are several responses the same?</summary>
+          <p>Open two completed calls. Compare the actual message below the shared instructions in each prompt. Equal token counts alone tell you nothing about whether the text is the same.</p>
+          <p>“Refactor the search panel” and “Fix the layout bug” could both give <strong>Engineering</strong>. If the model sees the same old conversation instead of two different requests, check for an omitted section and compare each source in <strong>Dataset</strong>.</p>
+          <p data-for="mac">For a long classification batch in local preview 21, open <strong>Model Activity → Local LLM</strong>. Turn on <strong>Use less CPU</strong> to leave more processing power for other apps. Labels take longer and the estimate adjusts as the run continues. Choose <strong>Hold page</strong> to read an older call or <strong>Follow latest</strong> to return to the live result.</p>
+          <p>In local preview 21 you can choose <strong>Edit topics…</strong> for an interaction. Pick up to three topics or mark it unclassified. <strong>My corrections</strong> finds those edits. They’re protected when you rerun either classifier. Choose <strong>Use model result</strong> to restore an earlier model label.</p>
+        </details>
+        <p class="journey-tip">The single-message test uses the first pending record, or the first record if none are pending. It can skip empty material. <a href="/trust#models" data-file="trust.html#models">Check the model and setup steps</a>.</p>
+      </section>
+      <details class="reader-help" id="saved-reader">
+        <summary>Opened <code>index.html</code> and can’t save?</summary>
+        <p>You’re in the reader built into your encrypted file. Its changes clear on lock. To keep new project choices, open the full portable or Linux app, choose <strong>Open a saved vault</strong> and select your encrypted file. On the original Mac, return to the app and unlock your vault.</p>
+      </details>
       <div class="process-footer">
-        <a class="button small" href="#downloads">Choose your edition <svg aria-hidden="true" class="ico"><use href="#down"/></svg></a>
-        <a class="more" href="/trust#models" data-file="trust.html#models">Optional local model setup <svg aria-hidden="true" class="ico"><use href="#arrow"/></svg></a>
+        <a class="button small" id="save-guide" hidden><svg aria-hidden="true" class="ico"><use href="#down"/></svg>Save offline guide · TXT</a>
+        <span class="fine" id="guide-privacy" hidden>All five tasks. Instructions only, no vault data.</span>
+        <a class="more" href="#downloads">Choose your edition <svg aria-hidden="true" class="ico"><use href="#arrow"/></svg></a>
       </div>
     </div>
   </section>
@@ -332,6 +442,7 @@
         <span class="circle-label">I’m using</span>
         <div role="group" aria-label="Choose a platform" id="platforms"></div>
         <p id="edition-hint" class="minor" role="status"></p>
+        <a id="edition-guide" href="#new-vault" hidden>View setup steps</a>
       </div>
       <div id="packages">
       <article class="package" id="download-macos-0.9.0" data-platform="macos">
@@ -410,8 +521,11 @@
     <div class="questions">
       <details open><summary>Where do my conversations go?</summary><p>The vault stores your imported conversations in an encrypted file on your computer. Keep it outside cloud sync. You decide what to import, back up or share.</p></details>
       <details><summary>Does the vault work offline?</summary><p>Yes. Once you have the app, you can import, search and build project briefs offline. The portable edition runs in your browser, where extensions and browser permissions still apply.</p></details>
+      <details><summary>How do I start if I already have thousands of messages?</summary><p>Search for one distinctive phrase in <strong>Dataset</strong> and check the full conversation. In <strong>Projects</strong>, make a project with a name and short description. Now <strong>Add to project</strong> appears when you choose a message. You can start without suggestions or classification. <a href="#first-project">See the steps for your edition</a>.</p></details>
       <details><summary>Do I need to install a model?</summary><p>No. Search, project suggestions and citations work on your computer without a model download. The optional Qwen model labels messages and drafts narratives. <a href="/trust#models" data-file="trust.html#models">See how to install it offline.</a></p></details>
+      <details><summary>I see classifications and no Qwen calls. Is it working?</summary><p>The built-in classifier runs independently. Turning on topic labels doesn’t start Qwen. Once you’ve chosen the local model, <a href="#model-activity">run one message and inspect the result</a> before starting a longer batch.</p></details>
       <details><summary>How does search work without a model?</summary><p>The app looks for relevant passages in the conversations you selected. You can ask follow-ups about an earlier plan, a reason or an unresolved question. Try a quoted phrase if it misses a paraphrase. Check the speaker and date before acting.</p></details>
+      <details><summary>What is the difference between the two HTML files?</summary><p><code>BYMYSELF.ai.html</code> is the portable app. The encrypted <code>index.html</code> you save is your vault with a built-in reader. Opening that file by itself lets you explore temporarily. <a href="#resume-work">Open it through the app to keep new choices</a>.</p></details>
       <details><summary>What if my notes change?</summary><p>Save your place, then bring in the updated file. When the browser recognizes a revision, you can compare it with the stored version before choosing which to keep. A message without a stable identifier can appear as new.</p></details>
       <details><summary>Does the demo send anything to an AI?</summary><p>No. It uses fictional messages already on this page. Copying a reviewed handoff places only the selected sample text on your clipboard. You decide whether to paste it anywhere.</p></details>
       <details><summary>Can I recover a forgotten passphrase?</summary><p>There’s no account recovery service. Store your passphrase separately and keep a backup of your encrypted vault. Treat any plaintext exports as private files.</p></details>

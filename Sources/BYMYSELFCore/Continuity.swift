@@ -33,6 +33,7 @@ public enum Continuity {
 
         // References are only usable against the exact message that produced them.
         // Use an immutable Swift string snapshot (copy on write), never a second vault.
+        public var isReviewHistory: Bool { original.map { LibraryQuery.isReviewHistory($0.text) } ?? false }
         fileprivate var original: InteractionRecord?
         fileprivate var scope: UUID?
         // A question in All conversations can still explicitly name a project.

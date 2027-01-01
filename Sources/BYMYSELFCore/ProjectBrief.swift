@@ -13,6 +13,7 @@ public enum ProjectBrief {
         public let timestamp: Date?
         public let kind: String
         public let quote: String
+        public let isReviewHistory: Bool
 
         public let project: LocalProject
         public let conversationKey: String
@@ -98,7 +99,7 @@ public enum ProjectBrief {
     }
 
     public struct Cache: Sendable, Codable, Equatable {
-        fileprivate static let current = 3
+        fileprivate static let current = 4
         fileprivate var version = current
         fileprivate let profile: String
         fileprivate var removed = 0
@@ -250,6 +251,7 @@ public enum ProjectBrief {
         return Citation(
             recordID: record.id, sourceID: record.sourceID, sourceName: record.sourceName,
             role: record.role, timestamp: record.timestamp, kind: kind, quote: String(record.text[range]),
+            isReviewHistory: LibraryQuery.isReviewHistory(record.text),
             project: project, conversationKey: ProjectEvidence.conversationKey(for: record),
             digest: digest, offset: start
         )

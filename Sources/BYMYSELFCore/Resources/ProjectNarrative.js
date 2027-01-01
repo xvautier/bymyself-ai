@@ -145,8 +145,14 @@ const ProjectNarrative = (() => {
     const intro = /^The following is the Codex agent (?:conversation )?history\b/i.test(raw);
     const start = (intro || raw.startsWith(">>>")) && /^>>> ROOT CONVERSATION START[ \t]*$/im.exec(raw);
     const review = start && (intro || start.index === 0);
-    if (!start && intro && /^The following is the Codex agent (?:conversation )?history added since your last approval assessment\b/i.test(raw))
-      return {text:"", cleaned:true};
+    if (!start && intro) {
+      // Missing root boundaries leave no reliable user turn. Keep the source
+      // searchable and skip classification instead of labeling its framing.
+      const head = text.slice(0,1024).trimStart(), first = head.split(/[\r\n]/,1)[0];
+      if (/^The following is the Codex agent (?:conversation )?history added since your last approval assessment\b/i.test(raw) ||
+          (/\bas evidence\b/i.test(first) && /\binstructions\b/i.test(first) && /[\r\n]>>>/.test(head)))
+        return {text:"", cleaned:true};
+    }
     function request(value) {
       let body = value.trimStart();
       // Claude can attach command results or a system reminder in the same

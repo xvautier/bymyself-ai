@@ -140,7 +140,7 @@ final class ContinuitySession: ObservableObject {
         searching = false
     }
 
-    func load(_ data: VaultContents) async {
+    func load(_ data: VaultContents, startWithAll: Bool = false) async {
         guard home == nil else { return }
         error = nil
         let expected = revision
@@ -152,7 +152,10 @@ final class ContinuitySession: ObservableObject {
                 worker.cancel()
             }
             guard !Task.isCancelled, expected == revision else { return }
-            if !choseScope || (projectID != nil && !result.projects.contains(where: { $0.id == projectID })) {
+            if !choseScope && startWithAll {
+                projectID = nil
+                choseScope = true
+            } else if !choseScope || (projectID != nil && !result.projects.contains(where: { $0.id == projectID })) {
                 let preferred = result.projects.first { $0.updateCount > 0 && $0.messageCount > 0 }
                 projectID = preferred?.id ?? result.projects.first(where: { $0.messageCount > 0 })?.id ?? result.projects.first?.id
             }
@@ -273,7 +276,7 @@ struct ContinuityHome: View {
             }
         }
         .task(id: session.revision) {
-            if !contents.records.isEmpty { await session.load(contents) }
+            if !contents.records.isEmpty { await session.load(contents, startWithAll: save == nil) }
         }
         .onChange(of: session.revision) { _, _ in
             resetFilters()
@@ -303,7 +306,7 @@ struct ContinuityHome: View {
                 Text(save == nil ? "Ask your snapshot" : "Pick up where you left off")
                     .font(WorkbenchTheme.mono(23, bold: true))
                     .accessibilityAddTraits(.isHeader)
-                Text(save == nil ? "Select a project or All conversations. Open a numbered source to check the original words." : sample ? "Fictional sample · changes last until you exit." :
+                Text(save == nil ? "Choose a scope on the left. Open a numbered source to check the original words." : sample ? "Fictional sample · changes last until you exit." :
                     "\(contents.records.count.formatted()) interactions · on this Mac")
                     .font(.callout)
                     .foregroundStyle(WorkbenchTheme.muted)
@@ -547,7 +550,7 @@ struct ContinuityHome: View {
                         Text("\(chats) \(chats == 1 ? "conversation" : "conversations")\(suffix)")
                             .lineLimit(1)
                     } else {
-                        Text("Search all eligible interactions on this Mac.")
+                        Text("Search across all projects and eligible unfiled chats.")
                     }
                 }
                 .foregroundStyle(WorkbenchTheme.ink)
@@ -826,7 +829,7 @@ struct ContinuityHome: View {
     private func review(_ item: ContinuityReview) -> some View {
         switch item {
         case .passage(let passage):
-            ProjectSourceSheet(source: passage, backLabel: "Back to Home")
+            ProjectSourceSheet(source: passage, backLabel: save == nil ? "Back to answer" : "Back to Home")
         case .checkpoint(let project):
             if let save {
                 CheckpointReview(project: project, revision: session.revision, sample: sample, busy: busy,

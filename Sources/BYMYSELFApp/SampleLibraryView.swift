@@ -20,6 +20,7 @@ struct SampleLibraryView: View {
     @State private var selectedEvent: UUID?
     @State private var sampleData = Self.completeSample
     @State private var datasetFilterSession = UUID()
+    @State private var filters = LibraryFilters()
 
     private var briefProject: LocalProject {
         homeData.projects?.first { $0.id == briefID } ?? Self.project
@@ -56,7 +57,7 @@ struct SampleLibraryView: View {
                                    openRecords: { screen = .records }, openProjects: { screen = .records },
                                    sample: true)
                 case .records:
-                    LibraryBrowser(contents: homeData, selectedRecord: $selectedRecord, search: $search,
+                    LibraryBrowser(contents: homeData, selectedRecord: $selectedRecord, search: $search, filters: $filters,
                                    canEditProjects: activity.qwen.progress == nil,
                                    editTopics: setTopics, temporaryTopics: true)
                         .id(datasetFilterSession)
@@ -117,7 +118,8 @@ struct SampleLibraryView: View {
                         ClassifierHistory(contents: sampleData, events: sampleEvents, active: activity.qwen.progress != nil,
                                           selectedEventID: $selectedEvent) { query in
                             selectedRecord = nil
-                            search = query
+                            search = ""
+                            filters = LibraryFilters(shortcut: query)
                             datasetFilterSession = UUID()
                             screen = .records
                             showingActivity = false

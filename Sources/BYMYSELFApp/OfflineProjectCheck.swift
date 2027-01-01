@@ -291,6 +291,28 @@ enum OfflineProjectCheck {
               VaultWindowIdentity.title(review: true, version: nil, build: nil) == "bymyself.ai · Read-only review",
               VaultWindowIdentity.title(review: false, version: "1.0", build: "42").contains("Build 42")
         else { throw Failure.activity }
+        let nav = ReviewNavigation()
+        let sample = FictionalReview.example()
+        nav.browse("topic:Engineering")
+        guard nav.filters.topic == .named("Engineering"), nav.query.isEmpty,
+              sample.searchResults(LibraryQuery("",topic:nav.filters.topic)).count == 3 else { throw Failure.activity }
+        nav.filters.role = .user
+        nav.filters.history = .hide
+        let query = LibraryQuery("",role:.user,topic:.named("Engineering"),history:.hide)
+        nav.filters.remember(16, for:"example", query:query)
+        nav.section = .overview
+        nav.section = .dataset
+        guard nav.filters.role == .user, nav.filters.history == .hide,
+              nav.filters.occurrence(for:"example",query:query) == 16,
+              nav.filters.occurrence(for:"other",query:query) == 0 else { throw Failure.activity }
+        nav.browse("history:only")
+        guard nav.filters.role == .any, nav.filters.topic == .any, nav.filters.history == .only,
+              sample.searchResults(LibraryQuery("history:only")).count == 2,
+              sample.searchResults(LibraryQuery("role:user history:hide")).count == 5 else { throw Failure.activity }
+        nav.reset()
+        guard nav.section == .overview, nav.filters.history == .any,
+              nav.filters.occurrence(for:"example",query:query) == 0 else { throw Failure.activity }
+        print("PASS review — scoped shortcuts, tab filters, record-specific position and lock reset.")
         let ledger = log.evaluations
         var saved: [LocalInferenceEvent] = []
         for n in 1...3_211 {

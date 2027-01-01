@@ -72,11 +72,42 @@ private struct ConversationSelection: Identifiable {
     var id: String { record.id }
 }
 
+/// Retained only by the owning window or sample, never by the vault.
+/// Sidebar shortcuts set the visible menus instead of silently combining
+/// an old menu state with a new query.
+struct LibraryFilters {
+    var role = LibraryQuery.Role.any
+    var topic = LibraryQuery.Topic.any
+    var history = LibraryQuery.History.any
+    var scope = LibraryQuery.Scope.allFields
+    var correctionsOnly = false
+    private var position: (id: String, query: LibraryQuery, ordinal: Int)?
+
+    init() {}
+
+    init(shortcut: String) {
+        let query = LibraryQuery(shortcut)
+        role = query.typedRole
+        topic = query.typedTopic
+        history = query.typedHistory
+    }
+
+    mutating func remember(_ ordinal: Int, for id: String, query: LibraryQuery) {
+        position = (id,query,ordinal)
+    }
+
+    func occurrence(for id: String, query: LibraryQuery) -> Int {
+        guard let position, position.id == id, position.query == query else { return 0 }
+        return position.ordinal
+    }
+}
+
 struct LibraryBrowser: View {
     let contents: VaultContents
     var sourceID: UUID? = nil
     @Binding var selectedRecord: String?
     @Binding var search: String
+    @Binding var filters: LibraryFilters
     var canEditProjects = false
     var addToProject: ((InteractionRecord, LocalProject) -> Void)? = nil
     var newProject: ((InteractionRecord) -> Void)? = nil
@@ -84,11 +115,6 @@ struct LibraryBrowser: View {
     var editTopics: ((InteractionRecord, [String]?) -> Void)? = nil
     var temporaryTopics = false
     @State private var editingTopics: InteractionRecord?
-    @State private var correctionsOnly = false
-    @State private var role = LibraryQuery.Role.any
-    @State private var topic = LibraryQuery.Topic.any
-    @State private var history = LibraryQuery.History.any
-    @State private var scope = LibraryQuery.Scope.allFields
     @State private var showHelp = false
     @State private var showMetadata = false
     @State private var conversation: ConversationSelection?
@@ -103,22 +129,20 @@ struct LibraryBrowser: View {
     private var hasCorrections: Bool { contents.manualTopics?.isEmpty == false }
 
     private var filtering: Bool {
-        role != .any || topic != .any || history != .any || scope != .allFields || correctionsOnly || !search.isEmpty
+        filters.role != .any || filters.topic != .any || filters.history != .any ||
+            filters.scope != .allFields || filters.correctionsOnly || !search.isEmpty
     }
 
     private func resetFilters() {
         search = ""
-        role = .any
-        topic = .any
-        history = .any
-        scope = .allFields
-        correctionsOnly = false
+        filters = LibraryFilters()
         searchFocused = true
     }
 
     var body: some View {
-        let query = LibraryQuery(search, sourceID: sourceID, role: role, topic: topic, history: history, scope: scope,
-                                 correctionsOnly: correctionsOnly && hasCorrections)
+        let query = LibraryQuery(search, sourceID: sourceID, role: filters.role, topic: filters.topic,
+                                 history: filters.history, scope: filters.scope,
+                                 correctionsOnly: filters.correctionsOnly && hasCorrections)
         let request = LibraryRequest(query: query, in: contents)
         GeometryReader { size in
             let compact = size.size.height < 375
@@ -185,7 +209,7 @@ struct LibraryBrowser: View {
             editingTopics = nil
         }
         .onChange(of: hasCorrections) { _, present in
-            if !present { correctionsOnly = false }
+            if !present { filters.correctionsOnly = false }
         }
         .onChange(of: request) {
             showMetadata = false
@@ -241,7 +265,7 @@ struct LibraryBrowser: View {
                     .help("Clear search")
                 }
                 if hasCorrections {
-                    Toggle("My corrections", isOn: $correctionsOnly)
+                    Toggle("My corrections", isOn: $filters.correctionsOnly)
                         .toggleStyle(.button)
                         .fixedSize()
                         .help("Show only messages with topics you set")
@@ -274,7 +298,7 @@ struct LibraryBrowser: View {
             HStack(alignment: .bottom, spacing: narrow ? 5 : 7) {
                 VStack(alignment: .leading, spacing: 2) {
                     if !compact { Text("Role").font(.caption) }
-                    Picker("Role", selection: $role) {
+                    Picker("Role", selection: $filters.role) {
                         ForEach(LibraryQuery.Role.allCases, id: \.self) { item in
                             Text(item == .any ? "Any role" : item.rawValue.capitalized).tag(item)
                         }
@@ -284,7 +308,7 @@ struct LibraryBrowser: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     if !compact { Text("Topic").font(.caption) }
-                    Picker("Topic", selection: $topic) {
+                    Picker("Topic", selection: $filters.topic) {
                         Text("Any topic").tag(LibraryQuery.Topic.any)
                         Text("Unclassified").tag(LibraryQuery.Topic.unclassified)
                         Text("Not evaluated").tag(LibraryQuery.Topic.unevaluated)
@@ -296,7 +320,7 @@ struct LibraryBrowser: View {
                 .layoutPriority(1)
                 VStack(alignment: .leading, spacing: 2) {
                     if !compact { Text("Record type").font(.caption) }
-                    Picker("Record type", selection: $history) {
+                    Picker("Record type", selection: $filters.history) {
                         ForEach(LibraryQuery.History.allCases, id: \.self) { item in
                             Text(item.label).tag(item)
                         }
@@ -307,7 +331,7 @@ struct LibraryBrowser: View {
                 .layoutPriority(1)
                 VStack(alignment: .leading, spacing: 2) {
                     if !compact { Text("Search in").font(.caption) }
-                    Picker("Search in", selection: $scope) {
+                    Picker("Search in", selection: $filters.scope) {
                         Text("All fields").tag(LibraryQuery.Scope.allFields)
                         Text("Messages").tag(LibraryQuery.Scope.messages)
                     }
@@ -471,7 +495,10 @@ struct LibraryBrowser: View {
                 metadata(record, result: result, query: query)
             }
             SearchReader(messages: [record], start: 0, query: query, contents: contents,
-                         initialOccurrence: 0, inConversation: false) { ordinal in
+                         initialOccurrence: filters.occurrence(for: record.id, query: query),
+                         inConversation: false, remember: { index in
+                             filters.remember(index, for: record.id, query: query)
+                         }) { ordinal in
                 conversation = ConversationSelection(record: record, query: query, occurrence: ordinal)
             }
             if let newProject {
@@ -683,6 +710,7 @@ private struct SearchReader: View {
     let contents: VaultContents
     let initialOccurrence: Int
     let inConversation: Bool
+    var remember: ((Int) -> Void)?
     var open: ((Int) -> Void)?
 
     @State private var hits: LibraryOccurrences?
@@ -786,7 +814,7 @@ private struct SearchReader: View {
             } onCancel: { task.cancel() }
             guard !Task.isCancelled else { return }
             hits = result
-            ordinal = result.position(in: start, localIndex: initialOccurrence)
+            ordinal = result.position(in: start, localIndex: initialOccurrence) ?? result.position(in: start)
         }
         .onDisappear { hits = nil }
     }
@@ -794,6 +822,7 @@ private struct SearchReader: View {
     private func move(_ delta: Int, count: Int) {
         if let ordinal { self.ordinal = (ordinal + delta + count) % count }
         else { ordinal = delta > 0 ? 0 : count - 1 }
+        if let ordinal { remember?(ordinal) }
         browse = nil
         jump &+= 1
     }
@@ -801,12 +830,13 @@ private struct SearchReader: View {
 
 /// Use the original UTF-16 offsets, without routing private searches through
 /// macOS Find or modifying its shared pasteboard. Only one page is laid out.
-private struct SearchPassageText: NSViewRepresentable {
+struct SearchPassageText: NSViewRepresentable {
     let page: ArraySlice<InteractionRecord>
     let inConversation: Bool
     let focus: Int
     let match: NSRange?
     let jump: Int
+    var identifier = "search-message-body"
 
     final class Coordinator {
         var offsets: [Int: NSRange] = [:]
@@ -844,7 +874,7 @@ private struct SearchPassageText: NSViewRepresentable {
         view.usesFindBar = false
         view.backgroundColor = NSColor(WorkbenchTheme.panel)
         view.textContainerInset = NSSize(width: 9, height: 9)
-        view.setAccessibilityIdentifier("search-message-body")
+        view.setAccessibilityIdentifier(identifier)
         let text = NSMutableAttributedString()
         let heading: [NSAttributedString.Key: Any] = [
             .font: NSFont.boldSystemFont(ofSize: NSFont.smallSystemFontSize),

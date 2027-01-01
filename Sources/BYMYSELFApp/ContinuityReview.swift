@@ -37,8 +37,8 @@ struct ContinuityClaim: View {
             HStack {
                 Text(verbatim: claim.kind).font(WorkbenchTheme.mono(13, bold: true))
                     .foregroundStyle(WorkbenchTheme.blue)
-                if let date = claim.sources.first?.timestamp {
-                    Text(date.formatted(date: .abbreviated, time: .omitted))
+                if let first = claim.sources.first, let date = first.timestamp {
+                    Text((first.isReviewHistory ? "Review date · " : "") + date.formatted(date: .abbreviated, time: .omitted))
                         .font(.caption).foregroundStyle(WorkbenchTheme.muted)
                 }
                 if let staged {
@@ -64,12 +64,13 @@ struct ContinuityClaim: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 176), alignment: .leading)], alignment: .leading) {
                 ForEach(claim.sources) { cite in
                     if let number = reference[cite.id] {
+                        let origin = cite.isReviewHistory ? "Review history" : cite.role
                         Button {
                             open(cite, number)
                         } label: {
                             HStack(spacing: 5) {
                                 Text("[\(number)]").font(WorkbenchTheme.mono(12, bold: true))
-                                Text(verbatim: "\(cite.sourceName) · \(cite.role)")
+                                Text(verbatim: cite.isReviewHistory ? "Review history · \(cite.sourceName)" : "\(cite.sourceName) · \(origin)")
                                     .lineLimit(1).truncationMode(.middle)
                             }
                             .font(.caption)
@@ -80,9 +81,9 @@ struct ContinuityClaim: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Source [\(number)] · \(cite.sourceName) · \(cite.role)")
+                        .accessibilityLabel("Source [\(number)] · \(cite.sourceName) · \(origin)")
                         .accessibilityIdentifier("continuity-source-\(number)")
-                        .help("Open the highlighted passage in its original conversation")
+                        .help(cite.isReviewHistory ? "Open the quoted passage in this review. The review date can be later than the original turn." : "Open the highlighted passage in its original conversation")
                     }
                 }
             }

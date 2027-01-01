@@ -2,7 +2,13 @@
 
 bymyself.ai helps you resume a project across AI tools. Import selected chats and notes into an encrypted vault on your computer. Home shows recent decisions, questions and your saved next step. This local preview builds on 0.9.0 beta. The public downloads predate the updates described below.
 
-## Find the original message in local Build 23
+## Verify an answer in local Build 24
+
+In the separate **Read-only review** on Mac, choose **Try a fictional review** to explore an example without opening your vault. For your own snapshot, enter your passphrase only in the app and choose **Unlock read-only**. **Ask & verify** starts in **All conversations**. Select a project to narrow the evidence. A **Review history** badge indicates that the recorded date is the date of the review. Follow the numbered link to inspect the highlighted passage.
+
+The Mac Dataset keeps menu filters and the selected match across tabs for this session. Opening a topic or a shortcut starts a fresh search and sets the menus explicitly. Locking discards these settings. A review history can repeat an earlier decision. Matching later repetitions no longer count as fresh decisions when an earlier direct passage is available in scope. A genuine new confirmation still counts. An unanswered “Why?” may require reading the surrounding conversation.
+
+## Find the original message
 
 A message marked as user can be an imported Codex approval history quoting several speakers. In **Dataset**, combine **Role → User** with **Record type → Hide review histories** or type `role:user history:hide`. Try `history:only` to inspect the histories themselves. This recognizes specific Codex headers. Other pasted conversations can still contain quotations. Filters change the matching messages while the original conversation remains available for context. Keep one value for each filter. Conflicting values show no results until you remove the conflict or reset.
 

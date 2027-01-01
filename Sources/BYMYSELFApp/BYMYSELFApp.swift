@@ -72,6 +72,8 @@ private struct DatasetWindow: View {
 
     @ObservedObject var model: DatasetModel
     @StateObject private var reviewNavigation = ReviewNavigation()
+    @StateObject private var exampleNavigation = ReviewNavigation()
+    @StateObject private var exampleSession = ContinuitySession()
     @State private var manuallyCovered = false
     @State private var exploringSample = false
     @State private var confirmScreenshots = false
@@ -86,6 +88,7 @@ private struct DatasetWindow: View {
     @State private var selectedRecord: String?
     @State private var datasetSearch = ""
     @State private var datasetFilterSession = UUID()
+    @State private var datasetFilters = LibraryFilters()
     @State private var showingActivity = false
     @State private var preferLLM = false
     @State private var selectedProject: UUID?
@@ -93,7 +96,8 @@ private struct DatasetWindow: View {
     private func browseTopic(_ query: String) {
         selectedSource = nil
         selectedRecord = nil
-        datasetSearch = query
+        datasetSearch = ""
+        datasetFilters = LibraryFilters(shortcut: query)
         datasetFilterSession = UUID()
         selectedTab = .dataset
         showingActivity = false
@@ -134,6 +138,8 @@ private struct DatasetWindow: View {
                 } else {
                     workspace(contents)
                 }
+            } else if ReviewMode.enabled && exploringSample {
+                FictionalReview(exit: { exploringSample = false }, navigation: exampleNavigation, session: exampleSession)
             } else {
                 AuthenticationView(model: model, exploringSample: $exploringSample)
             }
@@ -170,6 +176,12 @@ private struct DatasetWindow: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
             mirrored = displayIsMirrored()
         }
+        .onChange(of: exploringSample) { _, active in
+            if !active && ReviewMode.enabled {
+                exampleNavigation.reset()
+                exampleSession.invalidate(resetSelection: true)
+            }
+        }
         .onChange(of: model.contents == nil) { _, locked in
             endScreenshots()
             exploringSample = false
@@ -184,6 +196,7 @@ private struct DatasetWindow: View {
                 selectedSource = nil
                 selectedRecord = nil
                 datasetSearch = ""
+                datasetFilters = LibraryFilters()
                 selectedProject = nil
             }
         }
@@ -352,7 +365,8 @@ private struct DatasetWindow: View {
                     home(contents)
                 case .dataset:
                     LibraryView(model: model, contents: contents, selectedSource: $selectedSource,
-                                selectedRecord: $selectedRecord, search: $datasetSearch, endScreenshots: endScreenshots,
+                                selectedRecord: $selectedRecord, search: $datasetSearch, filters: $datasetFilters,
+                                endScreenshots: endScreenshots,
                                 openOnHome: openOnHome)
                         .id(datasetFilterSession)
                 case .classification:
@@ -488,8 +502,11 @@ private struct AuthenticationView: View {
     var body: some View {
         Group {
             if ReviewMode.enabled && !model.vaultExists {
-                Text("No existing vault found on this Mac. This review can’t create a vault.")
-            } else if exploringSample {
+                VStack(spacing: 14) {
+                    Text("No existing vault found on this Mac. This review can’t create a vault.")
+                    Button("Try a fictional review") { exploringSample = true }.buttonStyle(WorkbenchButtonStyle())
+                }
+            } else if exploringSample && !ReviewMode.enabled {
                 SampleLibraryView(exitLabel: creating ? "Back to vault setup" : "Back to unlock") {
                     exploringSample = false
                 }
@@ -572,7 +589,14 @@ private struct AuthenticationView: View {
                     ProgressView().controlSize(.small)
                 }
             }
-            if !ReviewMode.enabled {
+            if ReviewMode.enabled {
+                Button("Try a fictional review") {
+                    passphrase = ""
+                    exploringSample = true
+                }
+                .buttonStyle(.link)
+                .disabled(model.busy)
+            } else {
             Button("Explore sample dataset") {
                 passphrase = ""
                 confirmation = ""

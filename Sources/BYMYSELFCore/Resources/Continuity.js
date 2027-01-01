@@ -152,10 +152,14 @@ const Continuity = (() => {
       }
       for (const cite of sources) {
         const r = byID.get(cite.recordID);
-        bindings.set(cite, {scope,id:r.id,key:conversationKey(r),claim,sources});
+        bindings.set(cite, {scope,id:r.id,key:conversationKey(r),claim,sources,
+          review:ProjectBriefEngine.isReview(r.text)});
       }
     }
   }
+  // Only a bound message can establish the origin. A quote by itself might
+  // just mention a review, or have an identical copy in another conversation.
+  const isReviewSource = cite => bindings.get(cite)?.review === true;
   function exact(record, cite, scope, included) {
     return ContinuityEngine.matchesCitation(cite,record,scope,included) &&
       Number.isInteger(cite.start) && Number.isInteger(cite.end) && cite.start >= 0 &&
@@ -237,5 +241,5 @@ const Continuity = (() => {
     }
     return data;
   }
-  return {run, state, bind, bindHome, resolve, accept, dismissed, checkpoint, savePlace, restorePlaces, prune, handoff, mask, sample};
+  return {run, state, bind, bindHome, resolve, isReviewSource, accept, dismissed, checkpoint, savePlace, restorePlaces, prune, handoff, mask, sample};
 })();

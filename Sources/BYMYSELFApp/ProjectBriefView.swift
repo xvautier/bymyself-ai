@@ -194,7 +194,7 @@ struct ProjectBriefView: View {
                 }
                 if timeline {
                     Spacer()
-                    Text(dateLabel(row.primary.timestamp)).font(.callout)
+                    Text((row.primary.isReviewHistory ? "Review date · " : "") + dateLabel(row.primary.timestamp)).font(.callout)
                 }
             }
             .font(WorkbenchTheme.mono(13, bold: true))
@@ -234,7 +234,8 @@ struct ProjectBriefView: View {
             }
             .buttonStyle(WorkbenchButtonStyle())
             .fixedSize()
-            let fields = [citation.role.capitalized, citation.sourceName, showDate ? dateLabel(citation.timestamp) : ""]
+            let fields = [citation.isReviewHistory ? "Review history" : citation.role.capitalized,
+                          citation.sourceName, showDate ? dateLabel(citation.timestamp) : ""]
             Text(fields.filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(WorkbenchTheme.mono(11))
                 .foregroundStyle(WorkbenchTheme.muted)
@@ -293,6 +294,14 @@ struct ProjectSourceSheet: View {
                     .keyboardShortcut(.cancelAction)
             }
             let record = source.passage.record
+            let reviewed = LibraryQuery.isReviewHistory(record.text)
+            Text("\(reviewed ? "Review history" : record.role.capitalized) · \(dateLabel(record.timestamp)) · Message \(source.position + 1) of \(source.passage.conversation.count)")
+                .font(.callout.weight(.semibold)).foregroundStyle(WorkbenchTheme.blue)
+                .accessibilityIdentifier("citation-origin")
+            if reviewed {
+                Text("This record quotes an earlier conversation. Its date is the review date. The original turn may be older.")
+                    .font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
             Text([record.sourceName, record.relativePath].filter { !$0.isEmpty }.joined(separator: " · "))
                 .foregroundStyle(WorkbenchTheme.muted)
                 .lineLimit(2)
@@ -318,8 +327,12 @@ private struct PassageReader: View {
         let first = max(0, min(pageStart ?? (position - 1), count - 3))
         let end = min(first + 3, count)
         VStack(spacing: 12) {
-            PassageText(passage: passage, position: position, page: first..<end, jumpToQuote: pageStart == nil)
-                .id(revision)
+            let cited = (first..<end).contains(position)
+            let range = cited ? NSRange(passage.range, in: passage.record.text) : nil
+            SearchPassageText(page: passage.conversation[first..<end], inConversation: true,
+                              focus: cited ? position : first, match: range, jump: revision,
+                              identifier: "citation-message-body")
+                .id(first)
                 .workbenchPanel(shadow: false)
             HStack {
                 Button("Earlier") { display(first - 3) }.disabled(first == 0)
@@ -337,54 +350,4 @@ private struct PassageReader: View {
         // Reopen the current page too if the reader has scrolled away from the quote.
         revision += 1
     }
-}
-
-/// Keep the source intact, including line breaks and repeated occurrences of the quote.
-private struct PassageText: NSViewRepresentable {
-    let passage: ProjectBrief.Passage
-    let position: Int
-    let page: Range<Int>
-    let jumpToQuote: Bool
-
-    func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
-        guard let view = scroll.documentView as? NSTextView else { return scroll }
-        view.isEditable = false
-        view.isSelectable = true
-        view.backgroundColor = NSColor(WorkbenchTheme.panel)
-        view.textContainerInset = NSSize(width: 12, height: 12)
-        let text = NSMutableAttributedString()
-        let heading: [NSAttributedString.Key: Any] = [
-            .font: NSFont.boldSystemFont(ofSize: NSFont.smallSystemFontSize),
-            .foregroundColor: NSColor(WorkbenchTheme.muted)
-        ]
-        let body: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize), .foregroundColor: NSColor(WorkbenchTheme.ink)
-        ]
-        var highlight: NSRange?
-        for index in page {
-            let message = passage.conversation[index]
-            let title = "Message \(index + 1) of \(passage.conversation.count) · \(message.role.capitalized) · \(dateLabel(message.timestamp))\n"
-            text.append(NSAttributedString(string: title, attributes: heading))
-            if index == position {
-                var range = NSRange(passage.range, in: passage.record.text)
-                range.location += text.length
-                highlight = range
-            }
-            text.append(NSAttributedString(string: message.text + "\n\n", attributes: body))
-        }
-        if let highlight {
-            text.addAttribute(.backgroundColor, value: NSColor.systemYellow.withAlphaComponent(0.4), range: highlight)
-        }
-        view.textStorage?.setAttributedString(text)
-        // Wait for the sheet to establish the wrapping width before scrolling.
-        if jumpToQuote, let highlight {
-            DispatchQueue.main.async { [weak view] in
-                view?.scrollRangeToVisible(highlight)
-            }
-        }
-        return scroll
-    }
-
-    func updateNSView(_ view: NSScrollView, context: Context) {}
 }

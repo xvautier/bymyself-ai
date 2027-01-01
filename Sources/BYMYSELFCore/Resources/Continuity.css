@@ -94,6 +94,8 @@ dialog.ct-dialog{position:fixed;margin:auto;background:var(--panel);padding:0;bo
 .ct-dialog mark{color:#162431;background:#ffe09a;padding:2px 0}
 .ct-dialog :is(label, summary){line-height:1.4}
 .ct-dialog .ct-origin{display:grid;gap:.25rem}
+.ct-source .ct-history-note{flex-basis:100%;font-size:.84rem;color:var(--muted)}
+.ct-source mark{scroll-margin-block-start:5rem}
 .ct-dialog .ct-error:empty{display:none}
 .ct-dialog .ct-modal-main>button{justify-self:start}
 .ct-home button.ct-browse{display:none}

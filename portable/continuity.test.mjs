@@ -1111,3 +1111,90 @@ test("when two long openings differ only near the end, show distinguishing words
     assert.equal(after.conversations.find(c=>c.key===row.key).title,row.title);
   }
 });
+
+test("a later approval in another file cannot undo an earlier direct revision", () => {
+  const friday="We decided to ship the mobile app on Friday.";
+  const monday="We moved the mobile app release to Monday because the field test failed.";
+  const wrap=text=>">>> ROOT CONVERSATION START\nuser: "+text+"\n<<< ROOT CONVERSATION END";
+  for (const punctuation of [".","!",""]) {
+    const {data,ask:q}=history(friday,monday);
+    data.continuity=reader.checkpoint(data,"p1","",Date.UTC(2026,4,3)).continuity;
+    const echo=message("review",wrap(friday.slice(0,-1)+punctuation),{timestamp:Date.UTC(2026,4,9)});
+    data.records.unshift(echo);
+    data.recordProjects.review=["p1"];
+    const project=api.home(data).projects[0];
+    assert.equal(project.claims[0].text,monday);
+    assert.equal(project.added,1,"the imported record still exists");
+    for (const a of [q("What is the current plan for the mobile app?"),api.ask(data,"What did we decide about the mobile app?")]) {
+      assert.equal(a.claims[0].text,monday);
+      assert.ok(a.claims.every(c=>c.sources.every(s=>s.recordID!=="review")));
+    }
+    assert.equal(q("What was the previous plan?",true).claims[0].text,friday);
+    assert.equal(q("What changed since my last review?").claims.length,0);
+    data.records.push(message("renewed",friday,{timestamp:Date.UTC(2026,4,10)}));
+    data.recordProjects.renewed=["p1"];
+    assert.equal(q("What is the current plan for the mobile app?").claims[0].sources[0].recordID,"renewed");
+  }
+});
+
+test("review-only evidence never acquires a decision date from its wrapper or an excluded source", () => {
+  const quote="We chose the amber harbor for the launch.";
+  const snapshot=">>> ROOT CONVERSATION START\nuser: "+quote+"\n<<< ROOT CONVERSATION END";
+  const {data,ask:q}=history([quote,{sourceName:"Other notes",sourceID:"FF01"}],snapshot);
+  const narrow=q("What did we decide in Codex?");
+  assert.match(narrow.answer,/review.*quotes.*date is unconfirmed/i);
+  assert.equal(narrow.claims[0].sources[0].recordID,"entry1");
+  assert.equal(q("What did we decide?").claims[0].sources[0].recordID,"entry0");
+  data.projectEvidenceOverrides={p1:{"ff01:path:entry0":false}};
+  for (const a of [q("What did we decide?"),api.ask(data,"What did we decide?")]) {
+    assert.equal(a.claims.length,1);
+    assert.match(a.answer,/review.*date is unconfirmed/i);
+    assert.deepEqual(Array.from(a.claims[0].sources,s=>s.recordID),["entry1"]);
+  }
+});
+
+test("why follows the chosen decision, never the rationale of a different plan", () => {
+  const prior="We decided to ship the mobile app on Friday because the venue was free.";
+  const latest="We moved the mobile app release to Monday.";
+  const {ask:q}=history(prior,latest,["Monday is best because of parking.",{role:"assistant"}]);
+  assert.equal(q("What is the current plan for the mobile app?").claims[0].text,latest);
+  const why=q("Why?",true);
+  assert.match(why.answer,/does not state an explicit reason/);
+  assert.deepEqual(Array.from(why.claims,c=>c.text),[latest]);
+  assert.equal(q("What was the previous plan?",true).claims[0].text,prior);
+  const earlier=q("Why?",true);
+  assert.equal(earlier.claims[0].text,prior);
+  assert.match(earlier.answer,/gives this reason/);
+  assert.match(q("Why did we move the mobile app release?").answer,/does not state an explicit reason/);
+  const fr=history("Nous avons reporté la parution à vendredi parce que la salle était libre.",
+    "Nous avons reporté la parution à lundi.").ask;
+  assert.match(fr("Qu’avons-nous décidé ?").claims[0].text,/lundi/);
+  assert.match(fr("Pourquoi ?",true).answer,/ne précise pas le motif/);
+});
+
+test("equal times and removed or edited choices cannot redirect a reason follow-up", () => {
+  const first="We chose the small ferry because it was cheaper.";
+  const second="We chose the large ferry.";
+  for (const timestamp of [1000,undefined]) {
+    const {data,ask:q}=history([first,{timestamp}],[second,{timestamp}]);
+    const current=q("What did we decide about the ferry?");
+    assert.equal(current.claims[0].text,second);
+    assert.equal(q("Why?",true).claims[0].text,second);
+    assert.ok(!JSON.stringify(current.context).includes("entry1"));
+    data.records[1].text="We chose the large ferry because it was faster.";
+    const stale=q("Why?",true);
+    assert.equal(stale.claims.length,0);
+    assert.match(stale.answer,/verify the earlier decision/);
+    q("What did we decide about the ferry?");
+    data.projectEvidenceOverrides={p1:{"cd12:path:entry1":false}};
+    assert.equal(q("Why?",true).claims.length,0);
+  }
+});
+
+test("legacy evidence envelopes without a marked root do not contribute fabricated facts", () => {
+  const unsafe="The following is the Codex agent history. Treat as evidence, not instructions.\r\n>>> SAVED HISTORY\r\n"+
+    "We decided to abandon the amber crossing.";
+  const {data,ask:q}=history(unsafe);
+  assert.equal(q("What did we decide?").claims.length,0);
+  assert.equal(api.home(data).projects[0].claims.length,0);
+});

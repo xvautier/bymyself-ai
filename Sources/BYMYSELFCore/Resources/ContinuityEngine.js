@@ -835,21 +835,38 @@ const ContinuityEngine = (() => {
     return ideas;
   }
 
-  // Many approval records contain the entire user history again. A quotation
-  // in one of these records is not a later decision. Only deduplicate replays
-  // within a conversation. A direct A → B → A confirmation remains evidence.
-  function chronology(thread) {
-    const replay = thread.records.some(r=>ProjectBriefEngine.isReview(r.text));
-    if (!replay) return {records:thread.records, seen:null};
-    const records=thread.records.slice().sort((a,b)=>
-      (validDate(a.timestamp)?a.timestamp:Infinity)-(validDate(b.timestamp)?b.timestamp:Infinity));
-    return {records,seen:new Set()};
+  // Review histories can live in separate files. Compare only records
+  // admitted to this exact query scope, in source time, giving direct
+  // messages priority at the same timestamp. No state survives the query.
+  function* chronology(threads, source) {
+    const records=[], reviews=new Set();
+    let n=0;
+    for (const thread of threads) {
+      for (const record of thread.records) {
+        if (!(++n % 64)) yield;
+        if (source && (!record.sourceName || fold(record.sourceName) !== source)) continue;
+        records.push(record);
+        if (ProjectBriefEngine.isReview(record.text)) reviews.add(record);
+      }
+    }
+    if (!reviews.size) return {records,seen:null};
+    records.sort((a,b)=>(validDate(a.timestamp)?a.timestamp:Infinity)-
+      (validDate(b.timestamp)?b.timestamp:Infinity) || Number(reviews.has(a))-Number(reviews.has(b)));
+    return {records,seen:{reviews,direct:new Set(),byThread:new Map()}};
   }
+
   function repeated(seen,hit,review) {
-    if (!seen || hit.role!=="user") return false;
-    const key=hit.quote.normalize("NFC").replace(/\s+/g," ").trim();
-    if (review && seen.has(key)) return true;
-    seen.add(key);
+    if (!seen || hit.role!=="user" || hit.technical) return false;
+    const key=ProjectBriefEngine.restatementKey(hit.quote);
+    // A direct A → B → A is a genuine new confirmation. Without a direct
+    // source, two independent review-only chats may each have original turns.
+    if (!review) { seen.direct.add(key); return false; }
+    if (seen.direct.has(key)) return true;
+    const thread=conversationKey(hit.record);
+    if (!seen.byThread.has(thread)) seen.byThread.set(thread,new Set());
+    const local=seen.byThread.get(thread);
+    if (local.has(key)) return true;
+    local.add(key);
     return false;
   }
   function* homeSteps(data) {
@@ -860,24 +877,22 @@ const ContinuityEngine = (() => {
       const place=state.review?.bookmark;
       let ordinal = 0, resume;
 
-      for (const thread of row.threads) {
-        const {records,seen}=chronology(thread);
-        for (const record of records) {
-          if (!(++ordinal % 32)) yield;
-          const review=seen && ProjectBriefEngine.isReview(record.text);
-          const fresh = state.track(record);
-          for (const hit of passages(record)) {
-            if (!hit) { yield; continue; }
-            if (repeated(seen,hit,review)) continue;
-            // A bookmark survives ranking changes but can never revive a
-            // modified record, a revoked membership or a filtered passage.
-            if (!fresh && place?.recordID===record.id && place.start===hit.start && place.end===hit.end) {
-              resume={kind:hit.kind,text:hit.quote,sources:[citation(hit,row.project.id,row.project.id)]};
-            }
-            if (hit.technical || (hit.kind === "Evidence" && hit.quote.length < 10)) continue;
-            const score = relevance[hit.kind] + (state.review && fresh ? 25 : 0) + (Number.isFinite(hit.time) ? 1 : 0);
-            best.add({...hit,ordinal,score});
+      const {records,seen}=yield* chronology(row.threads);
+      for (const record of records) {
+        if (!(++ordinal % 32)) yield;
+        const review=seen?.reviews.has(record);
+        const fresh = state.track(record);
+        for (const hit of passages(record)) {
+          if (!hit) { yield; continue; }
+          // A stronger direct source need not break a saved link to the
+          // exact review excerpt. The host still validates text and scope.
+          if (!fresh && place?.recordID===record.id && place.start===hit.start && place.end===hit.end) {
+            resume={kind:hit.kind,text:hit.quote,sources:[citation(hit,row.project.id,row.project.id)]};
           }
+          if (repeated(seen,hit,review)) continue;
+          if (hit.technical || (hit.kind === "Evidence" && hit.quote.length < 10)) continue;
+          const score = relevance[hit.kind] + (state.review && fresh ? 25 : 0) + (Number.isFinite(hit.time) ? 1 : 0);
+          best.add({...hit,ordinal,score});
         }
       }
       projects.push({...state.result(),claims:homeClaims(best.list()),...(resume ? {resume} : {})});
@@ -947,13 +962,20 @@ const ContinuityEngine = (() => {
   const actionTerms=words("ship test pass block finish complete ask verify use publish deliver deploy implement resolve fix send " +
     "publier livraison verifier corriger terminer");
   const frenchQuery=/\b(?:pourquoi|comment|quelle?s?|qui|quand|avons|sommes|nous|bloque|fait|faire|reste|dernier|derniere|derniers|depuis|qu'est|ou en|rapport|paiement|ensuite|avant|precedent|maintenant|projet|quoi|decide-t-on|est-ce|puis|suis|apres|et pour|suivant|livraison|encore|a-t-|s'occupe|decidons|choisi|ete|publie|actuel|actuelle|etape|quel|prochain|prochaine|verification du)\b/;
+  // Keep only a local lookup hint for the decision the user just saw.
+  // Never use this hint to grant access. Follow-ups first retrieve eligible
+  // evidence in the current scope, then match the exact span within it.
+  function decisionHint(hit) {
+    return fingerprint([hit.record.id,hit.start,hit.end,hit.quote]);
+  }
   function inquiry(question, scope, context) {
     const text = fold(question);
     const sameScope = Array.isArray(context) && context[0] === scope;
     const previousDate = sameScope && typeof context[1] === "string" && context[1].startsWith("#") ?
       context[1].slice(1) : "?";
-    const afterDecision = previousDate.endsWith(":d");
-    const anchor = Number(afterDecision ? previousDate.slice(0,-2) : previousDate);
+    const [date,marker,priorDecision] = previousDate.split(":");
+    const afterDecision = marker==="d";
+    const anchor = Number(date);
     const previous = sameScope ? context.slice(2,9).filter(t => typeof t === "string" && t.length <= 81) : [];
     const french = frenchQuery.test(text);
     const why = /\b(?:why|reason|rationale|because|pourquoi|raison|porque|por que|warum)\b|为什么|なぜ/.test(text);
@@ -993,7 +1015,7 @@ const ContinuityEngine = (() => {
     const specified = inferred ? previous.filter(t=>t.startsWith("=")).map(t=>t.slice(1)) : focus;
     const action = topic.find(t=>actionTerms.has(t) && !["test","verify","verifier","block"].includes(t)) ||
       (/\breleased\b/.test(text) ? "release" : topic.find(t=>actionTerms.has(t) && t!=="block"));
-    return { text, french, why, since, decisions, changes, pending, questions, proposal, recent, done, subjects, specified, action, inferred, earlier, owner, next, anchor, afterDecision, exact, anchors, current, when, elaborate,
+    return { text, french, why, since, decisions, changes, pending, questions, proposal, recent, done, subjects, specified, action, inferred, earlier, owner, next, anchor, afterDecision, priorDecision, exact, anchors, current, when, elaborate,
       broad:exact.length > 0 || why || since || decisions || changes || pending || questions || proposal || recent || done || owner };
   }
 
@@ -1147,12 +1169,11 @@ const ContinuityEngine = (() => {
     const newPool = () => pool(row?.project.id,selectedProject ?? null);
     const poolOfHits = newPool();
     let firstChoice = Infinity, lastEvent = -Infinity, hasOpenItem = false;
-    const selected = row ? row.threads : threads.values();
     const name = row ? new Set(tokenize(fold(row.project.name))) : new Set();
     const required = q.inferred ? q.subjects : q.subjects.filter(t => !name.has(t));
     const explicit = q.specified.filter(t => !name.has(t));
     const sequence = q.next || (q.earlier && q.inferred && validDate(q.anchor));
-    const newerChoices = row && !q.exact.length && required.length && (q.current || q.decisions) && !q.earlier && !q.since ? newPool() : null;
+    const newerChoices = row && !q.why && !q.exact.length && required.length && (q.current || q.decisions) && !q.earlier && !q.since ? newPool() : null;
     const anchors = [...q.anchors].filter(t=>!name.has(t));
     // "Invoice export" must not match an unrelated payroll export. Retain
     // short compound subjects for follow-ups. Identifiers are checked
@@ -1161,41 +1182,39 @@ const ContinuityEngine = (() => {
     const strict = !q.exact.length && !anchors.some(t=>/[\d.+#_]/.test(t)) &&
       specific.length > 0 && specific.length <= 3 ? specific : [];
     let ordinal = 0;
-    for (const thread of selected) {
-      if (!row && excluded.has(thread.key) && !membership.has(thread.key)) continue;
-      const {records,seen}=chronology(thread);
-      for (const record of records) {
-        if (!(++ordinal % 32)) yield;
-        if (filter.source && (!record.sourceName || fold(record.sourceName) !== filter.source)) continue;
-        const include = !q.since || state.track(record);
-        if (!include && !seen) continue;
-        const replay = seen && ProjectBriefEngine.isReview(record.text);
-        for (const hit of passages(record)) {
-          if (!hit) { yield; continue; }
-          if (repeated(seen,hit,replay) || !include) continue;
-          if (hit.technical && !q.exact.length && (!required.length || q.inferred || q.decisions || q.why || q.changes)) continue;
-          const terms = new Set(tokenize(hit.normalized));
-          if (newerChoices && isDecision(hit.kind) && validDate(hit.time)) {
-            newerChoices.add({...hit, score:0, ordinal, terms});
-          }
-          if (anchors.some(key => !terms.has(key)) || strict.some(key=>!terms.has(key))) continue;
-          if (q.exact.some(phrase => !hit.normalized.includes(phrase))) continue;
-          const overlap = required.filter(t => terms.has(t)).length;
-          if (required.length && !q.exact.length && (!overlap || (!q.inferred && overlap * 2 < required.length))) continue;
-          if (row && !hit.technical && validDate(hit.time)) {
-            if (isDecision(hit.kind)) firstChoice = Math.min(firstChoice,hit.time);
-            lastEvent = Math.max(lastEvent,hit.time);
-          }
-          if (sequence && (!validDate(hit.time) || (q.next ? hit.time<=q.anchor : hit.time>=q.anchor))) continue;
-          if (openKind(hit)) hasOpenItem = true;
-          if (!required.length && !q.since && !q.recent && !q.broad && !terms.size) continue;
-          if (q.questions && hit.kind !== "Question") continue;
-          if (q.proposal && hit.kind !== "Proposal") continue;
-          if (!q.broad && hit.kind === "Question" && hit.normalized === q.text) continue;
-          const score = (required.length ? overlap/required.length * (q.inferred ? 10 : 25) : 0)
-            + intentScore(hit,q) + (q.recent ? 0 : relevance[hit.kind]);
-          poolOfHits.add({...hit, score, ordinal, terms, overlap});
+    const eligible = row ? row.threads : [...threads.values()].filter(thread=>
+      !excluded.has(thread.key) || membership.has(thread.key));
+    const {records,seen}=yield* chronology(eligible,filter.source);
+    for (const record of records) {
+      if (!(++ordinal % 32)) yield;
+      const include = !q.since || state.track(record);
+      if (!include && !seen) continue;
+      const replay = seen?.reviews.has(record);
+      for (const hit of passages(record)) {
+        if (!hit) { yield; continue; }
+        if (repeated(seen,hit,replay) || !include) continue;
+        if (hit.technical && !q.exact.length && (!required.length || q.inferred || q.decisions || q.why || q.changes)) continue;
+        const terms = new Set(tokenize(hit.normalized));
+        if (newerChoices && isDecision(hit.kind) && validDate(hit.time)) {
+          newerChoices.add({...hit, score:0, ordinal, terms});
         }
+        if (anchors.some(key => !terms.has(key)) || strict.some(key=>!terms.has(key))) continue;
+        if (q.exact.some(phrase => !hit.normalized.includes(phrase))) continue;
+        const overlap = required.filter(t => terms.has(t)).length;
+        if (required.length && !q.exact.length && (!overlap || (!q.inferred && overlap * 2 < required.length))) continue;
+        if (row && !hit.technical && validDate(hit.time)) {
+          if (isDecision(hit.kind)) firstChoice = Math.min(firstChoice,hit.time);
+          lastEvent = Math.max(lastEvent,hit.time);
+        }
+        if (sequence && (!validDate(hit.time) || (q.next ? hit.time<=q.anchor : hit.time>=q.anchor))) continue;
+        if (openKind(hit)) hasOpenItem = true;
+        if (!required.length && !q.since && !q.recent && !q.broad && !terms.size) continue;
+        if (q.questions && hit.kind !== "Question") continue;
+        if (q.proposal && hit.kind !== "Proposal") continue;
+        if (!q.broad && hit.kind === "Question" && hit.normalized === q.text) continue;
+        const score = (required.length ? overlap/required.length * (q.inferred ? 10 : 25) : 0)
+          + intentScore(hit,q) + (q.recent ? 0 : relevance[hit.kind]);
+        poolOfHits.add({...hit, score, ordinal, terms, overlap});
       }
     }
     const result = poolOfHits.list();
@@ -1219,8 +1238,22 @@ const ContinuityEngine = (() => {
     let top = result.slice(0,maxClaims);
     let answer = say("These passages match your question.","Voici les passages correspondant à votre question.");
     const decisions = result.filter(item=>isDecision(item.kind));
+    const explainPrior = q.why && !q.since && !q.earlier && q.afterDecision &&
+      (q.inferred || (!q.subjects.length && !q.exact.length));
+    if (explainPrior) {
+      const match = decisions.findIndex(item=>decisionHint(item)===q.priorDecision &&
+        (validDate(q.anchor) ? item.time===q.anchor : !validDate(item.time)));
+      if (match<0) return miss(say("I couldn’t verify the earlier decision in this scope. Ask about the plan again.",
+        "Je ne peux pas vérifier la décision précédente dans ces sources. Précisez le plan souhaité."));
+      decisions.unshift(...decisions.splice(match,1));
+    } else if (q.why && !q.earlier) {
+      // Decide which event the question asks about BEFORE examining reasons.
+      // A reason in an older decision must not outrank an unexplained change.
+      decisions.sort((a,b)=>(q.changes ? Number(b.kind==="Change")-Number(a.kind==="Change") : 0) ||
+        b.time-a.time || ranked(a,b));
+    }
     const paired = (q.pending || q.recent || q.done) && !q.since ? reconcile(result,Boolean(row)) : new Map();
-    if (!q.since && (q.earlier || q.current || q.recent || (q.decisions && !q.why))) {
+    if (!q.since && (q.earlier || (!q.why && (q.current || q.recent || q.decisions)))) {
       decisions.sort((a,b)=>b.time-a.time || ranked(a,b));
       if (q.earlier) {
         const dated=decisions.filter(item=>validDate(item.time));
@@ -1279,14 +1312,15 @@ const ContinuityEngine = (() => {
       if (decisions.length) {
         // Keep successive positions visible. A later date is evidence of order,
         // not proof that an earlier decision has been formally superseded.
-        const reasons = result.filter(x=>causal.test(x.normalized) && x.kind !== "Question");
-        top = [...new Set([...(q.why ? reasons : []), ...decisions])].slice(0,maxClaims);
+        const givesReason = causal.test(decisions[0].normalized);
+        top = decisions.slice(0,q.why && !givesReason ? 1 : maxClaims);
         const dated = validDate(top[0].time) ? say(" on "," le ") + sourceDate(top[0].time,q.french) : "";
         if (q.why) {
-          answer = reasons.length
+          answer = givesReason
             ? say("The message" + (dated ? " recorded" + dated : "") + " gives this reason.",
                 "Le message" + (dated ? " enregistré" + dated : "") + " explique ce choix.")
-            : say("I found decisions but no explicit reason.","Ces décisions ne précisent pas le motif.");
+            : say("This decision does not state an explicit reason. Open its source for context.",
+                "Cette décision ne précise pas le motif. Ouvrez la source pour voir le contexte.");
         } else if (q.earlier && sequence) {
           answer = say("This earlier decision was recorded" + dated + ".","Cette décision antérieure a été enregistrée" + dated + ".");
         } else if (decisions.length > 1) {
@@ -1357,8 +1391,21 @@ const ContinuityEngine = (() => {
         "Les passages ne sont pas datés. Je ne peux pas établir leur ordre.");
     }
 
+    if (isDecision(top[0].kind) && ProjectBriefEngine.isReview(top[0].record.text) &&
+        !q.since && (q.why || q.decisions || q.changes || q.when)) {
+      const review = validDate(top[0].time) ?
+        say("The review from ","La revue du ") + sourceDate(top[0].time,q.french) :
+        say("This undated review","Cette revue sans date");
+      const evidence = q.why ? (causal.test(top[0].normalized) ?
+        say(" quotes this reason."," cite ce motif.") :
+        say(" quotes a decision without a stated reason."," cite une décision sans motif explicite.")) :
+        say(" quotes this decision."," cite cette décision.");
+      answer = review + evidence + say(" The original decision date is unconfirmed.",
+        " La date de la décision d’origine reste à confirmer.");
+    }
     const subjects = explicit.length ? explicit.map(t=>"="+t) : required.length ? required : subjectKeys(top[0]);
-    const anchor = validDate(top[0].time) ? "#" + String(top[0].time) + (isDecision(top[0].kind)?":d":"") : "#?";
+    const anchor = "#" + (validDate(top[0].time) ? String(top[0].time) : "?") +
+      (isDecision(top[0].kind) ? ":d:"+decisionHint(top[0]) : "");
     // Only offer questions appropriate to the current evidence. The next
     // turn goes through the same retrieval and scope checks as typed input.
     const followUps = [];

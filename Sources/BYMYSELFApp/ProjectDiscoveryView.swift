@@ -256,7 +256,7 @@ private struct DiscoveryResults: View {
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                     let date = citation.timestamp?.formatted(date: .abbreviated, time: .shortened) ?? "Undated"
-                    Text("\(citation.role.capitalized) · \(citation.sourceName) · \(date)")
+                    Text("\(citation.isReviewHistory ? "Review history" : citation.role.capitalized) · \(citation.sourceName) · \(date)")
                         .font(WorkbenchTheme.mono(11))
                         .foregroundStyle(WorkbenchTheme.muted)
                 }

@@ -461,21 +461,24 @@ struct ClassificationProgressView: View {
 struct CurrentTopicsButton: View {
     let contents: VaultContents
     let browse: (String) -> Void
-    @State private var topics: [CurrentTopic] = []
-    @State private var showing = false
+    private struct Distribution: Identifiable {
+        let id = UUID()
+        let topics: [CurrentTopic]
+        let total: Int
+    }
+    @State private var distribution: Distribution?
 
     var body: some View {
         Button("Current topics") {
-            topics = CurrentTopic.counts(in: contents)
-            showing = true
+            distribution = Distribution(topics: CurrentTopic.counts(in: contents), total: contents.records.count)
         }
         .buttonStyle(WorkbenchButtonStyle())
         .disabled(contents.records.isEmpty)
         .help("Count messages by their current topic, including your corrections")
         .accessibilityIdentifier("browse-current-topics")
-        .sheet(isPresented: $showing, onDismiss: { topics = [] }) {
-            CurrentTopicsView(topics: topics, total: contents.records.count) { query in
-                showing = false
+        .sheet(item: $distribution) { snapshot in
+            CurrentTopicsView(topics: snapshot.topics, total: snapshot.total) { query in
+                distribution = nil
                 if let query { browse(query) }
             }
             .background { WindowProtection().frame(width: 0, height: 0) }

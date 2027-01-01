@@ -5,7 +5,7 @@
 const ProjectBrief = (() => {
   const { projectList, conversationKey, indexedConversations, projectMembership, ownValue } = ProjectMembership;
   const encoder = new TextEncoder();
-  const version = 3;
+  const version = 4;
   const maxEntries = 100000;
   const maxSpans = 200000;
   const projectID = project => project.id.toLowerCase();
@@ -149,17 +149,24 @@ const ProjectBrief = (() => {
     return { highlights: highlights.map(group), timeline: timeline.map(group), omitted, stats, cache };
   }
 
+  // Keep source provenance on the temporary citation, never in the saved
+  // index or the text sent to the model. Read only an already included record.
+  const reviews = new WeakSet();
+  const isReviewSource = citation => reviews.has(citation);
+
   // Shared by project briefs and cross-project discovery. The caller verifies
   // membership for the snapshot, then resolve checks it again on every click.
   function citation(record, project, { start, end, kind }, digest) {
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
         start < 0 || end <= start || end > record.text.length) throw new Error("Invalid source passage.");
-    return {
+    const source = {
       project: { id: project.id, name: project.name, description: project.description },
       key: conversationKey(record), recordID: record.id, sourceID: record.sourceID, sourceName: record.sourceName,
       role: record.role, timestamp: record.timestamp, quote: record.text.slice(start, end),
       start, end, kind, digest,
     };
+    if (ProjectBriefEngine.isReview(record.text)) reviews.add(source);
+    return source;
   }
 
   async function generate(data, project, signal) {
@@ -181,5 +188,5 @@ const ProjectBrief = (() => {
     return { record, start, end, conversation };
   }
 
-  return { build, generate, resolve, remember, pruned, citation, fingerprint };
+  return { build, generate, resolve, isReviewSource, remember, pruned, citation, fingerprint };
 })();

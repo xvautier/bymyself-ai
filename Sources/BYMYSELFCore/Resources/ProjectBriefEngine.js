@@ -39,11 +39,14 @@ const ProjectBriefEngine = (() => {
   // Reports by assistants, proposed alternatives and quoted text remain highlights.
   const choice = /^(?:(?:we|i)(?:'ve| have)? )?(?:decided|agreed|chose|chosen|selected|approved|adopted|rejected|ruled out|settled on|went with)\b/;
   const change = /^(?:(?:we|i)(?:'ve| have)? )?(?:reversed|switched|reverted|replaced|abandoned|dropped|rolled back|changed (?:my|our) mind|no longer|stopped using)\b/;
+  // Rescheduling is also a change when the original date isn't repeated.
+  // Keep incidental actions ("we moved some files") out of the timeline.
+  const rescheduled = /^(?:(?:we|i)(?:'ve| have)? )?(?:(?:rescheduled|postponed)\b|(?:moved|changed) .{0,90}\b(?:to|from) \S)|^(?:nous avons |on a |j'ai )(?:reporté|déplacé|modifié|changé) /u;
   const changeCue = /\b(?:instead|no longer|switch(?:ing)?|revert|reverse|replace|roll back|go back to|abandon)\b/;
   function eventFor(text, role, kind) {
     if (role !== "user" || kind === "question" || kind === "proposal") return "";
     const opening = text.replace(/^(?:no|actually|instead|now),? /, "");
-    if (change.test(opening) || /^(?:reversal|correction):/.test(opening)) return "reversal";
+    if (change.test(opening) || rescheduled.test(opening) || /^(?:reversal|correction):/.test(opening)) return "reversal";
     if (choice.test(opening) || /^(?:(?:our|my|the) )?(?:final )?decision(?: is|:)|^(?:we|i) (?:choose|approve|reject)\b/.test(opening)) {
       return changeCue.test(text) ? "reversal" : "decision";
     }
@@ -160,9 +163,14 @@ const ProjectBriefEngine = (() => {
 
   function isReview(text) {
     const head = text.slice(0,1024).trimStart();
-    return /^>>> ROOT CONVERSATION START[ \t]*(?:[\r\n]|$)/i.test(head) ||
-      (codexHeader.test(head) && (/\bhistory added since your last approval assessment\b/i.test(head) ||
-        /^>>> ROOT CONVERSATION START[ \t]*$/im.test(text)));
+    if (/^>>> ROOT CONVERSATION START[ \t]*(?:[\r\n]|$)/i.test(head)) return true;
+    if (!codexHeader.test(head)) return false;
+    // Older review envelopes can omit the root opening entirely. Recognize
+    // the envelope for filtering, but never promote the unmarked text below.
+    const first = head.split(/[\r\n]/,1)[0];
+    return /\bhistory added since your last approval assessment\b/i.test(head) ||
+      (/\bas evidence\b/i.test(first) && /\binstructions\b/i.test(first) && /[\r\n]>>>/.test(head)) ||
+      /^>>> ROOT CONVERSATION START[ \t]*$/im.test(text);
   }
 
   function* authoredLines(text) {
@@ -313,18 +321,23 @@ const ProjectBriefEngine = (() => {
   // A → B → A must retain both occurrences of A, even across different messages.
   function chronology(events, skipped) {
     const dated = [], undated = [];
-    const reviewThreads = new Set(events.filter(item => item.review).map(item => item.conversation));
-    const seen = new Map();
+    const hasReviews = events.some(item => item.review);
+    const direct = new Set(), seen = new Map();
     let previous;
-    for (const item of events.sort(byTime)) {
+    // Equal timestamps do not turn an approval into the original.
+    const order = (a,b) => a.time-b.time || Number(a.review)-Number(b.review) || byTime(a,b);
+    for (const item of events.sort(order)) {
       // A later approval snapshot may repeat a previous decision after an
       // actual reversal. Keep genuine direct A → B → A sequences intact.
-      if (reviewThreads.has(item.conversation)) {
-        if (!seen.has(item.conversation)) seen.set(item.conversation,new Map());
-        const prior = seen.get(item.conversation);
+      if (hasReviews) {
         const key = item.decision + "\0" + item.key;
-        if (item.review && prior.has(key) && prior.get(key) !== item.index) continue;
-        prior.set(key,item.index);
+        if (item.review) {
+          if (direct.has(key)) continue;
+          if (!seen.has(item.conversation)) seen.set(item.conversation,new Map());
+          const prior = seen.get(item.conversation);
+          if (prior.has(key) && prior.get(key) !== item.index) continue;
+          prior.set(key,item.index);
+        } else direct.add(key);
       }
       const timeline = item.dated ? dated : undated;
       if (previous && previous.key === item.key && previous.decision === item.decision &&
@@ -361,12 +374,17 @@ const ProjectBriefEngine = (() => {
 
   function retain(groups, item, capacity) {
     let prior = groups.get(item.key);
-    if (prior && prior.primary.conversation === item.conversation && prior.primary.index !== item.index &&
+    if (prior && prior.primary.index !== item.index && prior.primary.role === item.role &&
         prior.primary.decision === item.decision && prior.primary.kind === item.kind) {
-      // Preserve the earlier source's date even if a vault stores records
-      // out of order. A direct restatement remains independent evidence.
-      if (item.review && byTime(prior.primary,item) <= 0) return;
-      if (prior.primary.review && byTime(item,prior.primary) < 0) prior = undefined;
+      // Prefer direct sources when both exist, regardless of import order.
+      // The timeline separately preserves a genuine later confirmation.
+      if (prior.primary.review !== item.review) {
+        if (item.review) return;
+        prior = undefined;
+      } else if (item.review && prior.primary.conversation === item.conversation) {
+        if (byTime(prior.primary,item) <= 0) return;
+        prior = undefined;
+      }
     }
     // An assistant repeating an instruction is not a second user confirmation.
     if (!prior || (item.decision && !prior.primary.decision)) {
@@ -437,7 +455,7 @@ const ProjectBriefEngine = (() => {
         return null;
       }
       const dated = Number.isFinite(timestamp);
-      return { index, start, end, kind, conversation, key: restatementKey(excerpt), score,
+      return { index, start, end, kind, role, conversation, key: restatementKey(excerpt), score,
         dated, time: dated ? timestamp : Infinity, decision };
     }
 

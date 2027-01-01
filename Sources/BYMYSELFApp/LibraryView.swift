@@ -7,6 +7,7 @@ struct LibraryView: View {
     @Binding var selectedSource: UUID?
     @Binding var selectedRecord: String?
     @Binding var search: String
+    @Binding var filters: LibraryFilters
     let endScreenshots: () -> Void
     let openOnHome: (UUID) -> Void
     @State private var projectEditor: ProjectEditor?
@@ -30,7 +31,7 @@ struct LibraryView: View {
                     emptyVault
                 } else {
                     LibraryBrowser(contents: contents, sourceID: selectedSource, selectedRecord: $selectedRecord,
-                                   search: $search, canEditProjects: !model.busy,
+                                   search: $search, filters: $filters, canEditProjects: !model.busy,
                                    addToProject: model.addConversation,
                                    newProject: { record in
                                        projectEditor = ProjectEditor(revision: model.continuity.revision, record: record,

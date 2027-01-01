@@ -100,6 +100,8 @@
   background: var(--selected, var(--sky, var(--paper)));
 }
 .brief-source:enabled:hover { border-color: var(--accent); }
+.brief-review { display: block; font-size: .76rem; font-weight: 600; }
+.brief-toolbar .brief-history-note { flex-basis: 100%; margin: 0; color: var(--muted); font-size: .84rem; }
 .brief-date { font-size: .9rem; font-variant-numeric: tabular-nums; font-weight: 650; }
 .brief-track { margin: 1.3rem 0 0 .35rem; }
 .brief-track .brief-item {
@@ -130,7 +132,11 @@
 .brief-undated { margin-top: 1.35rem; }
 .brief-undated + .brief-list { margin-top: .55rem; }
 .brief-excerpt, .brief-message { margin: .48rem 0 0; white-space: pre-wrap; tab-size: 4; }
-.brief-file { flex: 1 1 11rem; }
+.brief-file { flex: 1 1 11rem; min-width: 0; }
+.brief-path { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; }
+.brief-path summary { color: var(--accent); cursor: pointer; font-size: .87rem; }
+.brief-path[open] { flex-basis: 100%; }
+.brief-path .brief-file { display: block; max-height: 4.5em; overflow: auto; }
 .brief-message + .brief-meta { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--brief-line); }
 .brief-message mark { color: #302301; background: #ffe692; }
 .brief-paging { border-top: 1px solid var(--brief-line); }
@@ -196,8 +202,24 @@
   .brief-date { width: 100%; }
   .brief-views { gap: .45rem; justify-content: space-between; }
   .brief-views button { font-size: .82rem; min-width: 0; }
-  .brief-paging { gap: .3rem; }
-  .brief-paging button { padding: .45rem .42rem; font-size: .83rem; }
+  .brief-paging { gap: .3rem; flex-wrap: nowrap; }
+  .brief-paging button { white-space: nowrap; padding: .45rem .35rem; font-size: .8rem; }
+  .brief-paging button:nth-child(2) { min-width: 0; white-space: normal; overflow-wrap: normal; }
+}
+/* Keep long project titles and source paths from pushing the quoted
+   message below the viewport in the source inspector. */
+@media (max-height: 40rem), (max-width: 32rem) {
+  #brief-dialog:has(.brief-context) .brief-header, .brief-toolbar, .brief-paging {
+    padding-block: .45rem;
+    gap: .25rem .5rem;
+  }
+  #brief-dialog:has(.brief-context) .brief-header .brief-label { display: none; }
+  #brief-dialog:has(.brief-context) #brief-heading {
+    font-size: 1rem;
+    max-height: 2.7em;
+    overflow: auto;
+  }
+  .brief-path .brief-file { max-height: 3em; }
 }
 
 /* The activity inspector can sit above an open brief without interrupting generation. */

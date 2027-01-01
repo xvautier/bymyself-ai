@@ -72,6 +72,12 @@ public struct LibraryQuery: Equatable, Sendable {
     private static let assessment = try! NSRegularExpression(
         pattern: #"(?<![a-z0-9_])history added since your last approval assessment(?![a-z0-9_])"#,
         options: .caseInsensitive)
+    // Earlier exports omitted the root marker. Require the stock preamble
+    // and a separate transcript delimiter to avoid hiding casual mentions.
+    private static let legacyReview = try! NSRegularExpression(
+        pattern: headingSpace + #"(?=[^\r\n]*\bas evidence\b)(?=[^\r\n]*\binstructions\b)"#,
+        options: .caseInsensitive)
+    private static let legacyDelimiter = try! NSRegularExpression(pattern: #"[\r\n]>>>"#)
     private static let rootLine = try! NSRegularExpression(
         pattern: #"(?:\A|[\r\n\u2028\u2029])>>> ROOT CONVERSATION START[ \t]*(?=[\r\n\u2028\u2029]|\z)"#,
         options: .caseInsensitive)
@@ -84,6 +90,8 @@ public struct LibraryQuery: Equatable, Sendable {
         if rootHeading.firstMatch(in: head, range: range) != nil { return true }
         guard reviewHeading.firstMatch(in: head, range: range) != nil else { return false }
         return assessment.firstMatch(in: head, range: range) != nil ||
+            (legacyReview.firstMatch(in: head, range: range) != nil &&
+             legacyDelimiter.firstMatch(in: head, range: range) != nil) ||
             rootLine.firstMatch(in: text, range: NSRange(location: 0, length: text.utf16.count)) != nil
     }
 

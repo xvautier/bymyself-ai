@@ -89,7 +89,7 @@ public struct LocalTagger: Sendable {
 
         func input(_ text: String) -> (text: String, cleaned: Bool) {
             // Avoid entering JavaScriptCore for ordinary input.
-            let first = text.drop(while: { $0.isWhitespace })
+            let first = text.drop(while: { $0.isWhitespace || $0 == "\u{feff}" })
             guard first.hasPrefix("<") || first.hasPrefix("#") || first.hasPrefix(">>>") ||
                     first.prefix(40).lowercased().hasPrefix("the following is the codex agent ") else {
                 return (text, false)

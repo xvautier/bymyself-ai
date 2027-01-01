@@ -815,6 +815,103 @@ async function verifySaveRaces(page,url,folder,edition) {
   console.log("PASS",edition,"unverified saves, brief cache, delayed inputs, repeated lock, late classification and seal retry.");
 }
 
+// A reviewed message can quote an older turn. The display must identify
+// its origin without rewriting the quote, trusting the filename or leaking
+// the body of a neighbouring record into the citation control.
+async function verifySourceOrigins(page,url,folder,edition) {
+  const pass=randomUUID(), filename=path.join(folder,edition+"-review.html");
+  const decision="We decided to repair the north glasshouse roof.";
+  const body=["The following is the Codex agent history added since your last approval assessment.",
+    ">>> ROOT CONVERSATION START","assistant: "+decision,
+    "tool: "+"Fictional build log 🌾. ".repeat(140),"user: "+decision,
+    "user: "+second,"tool: "+"Synthetic note. ".repeat(60),"<<< ROOT CONVERSATION END"].join("\r\n");
+  await page.goto(url);
+  const sealed=await page.evaluate(async ({pass,body,practice})=>{
+    const {data,key,salt}=await vaultCore.newVault(pass);
+    const id=crypto.randomUUID(), other=crypto.randomUUID(), sourceID=crypto.randomUUID();
+    data.sources=[{id:sourceID,name:"Local fixture",kind:"codex",path:"Sample logs"}];
+    data.projects=[{id,name:"Plant nursery",description:"Glasshouse roof and garden"},
+      {id:other,name:"Playground",description:"School crops"}];
+    data.recordProjects={direct:[id],other:[other]};
+    const record=(id,relativePath,text,n)=>({id,relativePath,text,sourceID,sourceName:"Codex",
+      role:"user",timestamp:Date.UTC(2026,5,n,12)});
+    const chat="sessions/2026/06/rollout-2026-06-05T12-00-00-000-example-source.jsonl";
+    data.records=[
+      record("other","garden.jsonl",practice,2),
+      record("direct",chat,"I measured the greenhouse soil moisture.",3),
+      record("wrapped",chat,body,5)
+    ];
+    return vaultCore.sealVault(data,key,salt,'<template id="vault-payload"></template>');
+  },{pass,body,practice});
+  await page.selectOption("#action","open");
+  await page.setInputFiles("#vault-file",{name:"index.html",mimeType:"text/html",buffer:Buffer.from(sealed)});
+  await page.fill("#passphrase",pass);
+  await page.click("#authenticate-button");
+  await page.click("#dataset-tab");
+  const download=page.waitForEvent("download");
+  await page.click("#save"); await (await download).saveAs(filename);
+  const inspect=async (where,note,quote)=>{
+    const mark=page.locator(where+" mark");
+    assert.equal(await mark.textContent(),quote);
+    assert.equal(await mark.evaluate(el=>el.parentElement.textContent),body);
+    assert.equal(await mark.evaluate(el=>el.previousSibling.textContent.length),body.lastIndexOf(quote));
+    assert.match(await page.textContent(note),/Review history.*older/);
+    assert.ok(await page.evaluate(({where,note})=>{
+      const host=document.querySelector(where), a=host.querySelector("mark").getBoundingClientRect();
+      const b=document.querySelector(note).getBoundingClientRect(), c=host.getBoundingClientRect();
+      const visible=host.querySelector(".brief-scroll")?.getBoundingClientRect() ?? c;
+      return b.top>=c.top && b.bottom<=a.top && a.bottom<=visible.bottom && a.top>=visible.top && c.bottom<=innerHeight+1 &&
+        host.scrollWidth<=host.clientWidth+1;
+    },{where,note}),"the review note and quote must remain visible together");
+  };
+  for (const reader of [false,true]) {
+    if (reader) {
+      await page.goto(pathToFileURL(filename).href);
+      await page.fill("#passphrase",pass);
+      await page.click("#unlock-button");
+    } else await page.click("#home-tab");
+    await page.setViewportSize({width:320,height:568});
+    await page.fill("#ct-question",'"north glasshouse roof"');
+    await page.press("#ct-question","Enter");
+    const link=page.locator(".ct-stream > .ct-evidence .ct-claim").filter({hasText:decision}).locator(".ct-cite").first();
+    assert.match(await link.textContent(),/Review history/);
+    assert.doesNotMatch(await link.textContent(),/Fictional build log|example-source/);
+    await link.press("Enter");
+    await inspect(".ct-source",".ct-history-note",decision);
+    assert.equal(await page.locator(".ct-record .ct-label").filter({hasText:"Review history"}).count(),1);
+    await page.click(".ct-close");
+    if (reader) {
+      await page.click("#dataset-tab");
+      await page.selectOption("#brief-project",{label:"Plant nursery"});
+      await page.click("#build-brief");
+    } else {
+      await page.click("#projects-tab");
+      await project(page,"Plant nursery").locator(".build-brief").click();
+    }
+    await page.locator(".brief-item").filter({hasText:decision}).locator(".brief-review").waitFor();
+    await page.click(".brief-timeline");
+    const row=page.locator(".brief-track .brief-item").filter({hasText:decision});
+    assert.match(await row.locator(".brief-date").textContent(),/Review date/);
+    await row.locator(".brief-source").click();
+    await inspect(".brief-context",".brief-history-note",decision);
+    await page.locator(".brief-path summary").press("Enter");
+    await page.locator(".brief-path[open] .brief-file").waitFor();
+    assert.match(await page.textContent(".brief-file"),/example-source\.jsonl/);
+    assert.equal(await page.locator(".brief-context h3").filter({hasText:"Review history"}).count(),1);
+    await page.click(".brief-close");
+    await page.click("#discover-projects");
+    await page.click(".discovery-run");
+    await page.locator(".discovery-summary").filter({hasText:"drip irrigation"}).first().click();
+    const examples=page.locator(".discovery-topic[open] .discovery-example");
+    assert.equal(await examples.locator(".brief-review").count(),1);
+    await examples.filter({hasText:second}).locator(".brief-source").click();
+    await inspect(".brief-context",".brief-history-note",second);
+    await lock(page);
+    assert.equal(await page.locator(".ct-history-note, .brief-review, .brief-history-note").count(),0);
+  }
+  console.log("PASS",edition,"and saved reader show the review date, exact quoted turn and neighbouring roles in Home, briefs, timeline and discovery.");
+}
+
 async function verifyDatasetSearch(page,url,folder,edition) {
   const pass=randomUUID(), filename=path.join(folder,edition+"-search.html");
   const pathName="source-only-folder.jsonl";
@@ -1233,6 +1330,7 @@ async function verify(browser, filename, edition, folder) {
     await verifyActivityHistory(page,pathToFileURL(path.resolve(filename)).href,folder,edition);
     await verifyCorrections(page,pathToFileURL(path.resolve(filename)).href,folder,edition);
     await verifySaveRaces(page,pathToFileURL(path.resolve(filename)).href,folder,edition);
+    await verifySourceOrigins(page,pathToFileURL(path.resolve(filename)).href,folder,edition);
     await verifyDatasetSearch(page,pathToFileURL(path.resolve(filename)).href,folder,edition);
     assert.deepEqual(errors, []);
     console.log("PASS", edition, "and encrypted reader, offline. Real narrative model", model ? "verified." : "skipped.");

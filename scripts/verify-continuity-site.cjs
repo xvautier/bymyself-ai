@@ -153,18 +153,10 @@ async function checkGuide(page) {
     assert.match(steps,/whole conversation/);
     assert.equal(steps.includes("Save encrypted vault"), !mac);
     assert.match(steps,mac?/New Project/:/Create Project/);
-    await page.locator("#local-build summary").click();
-    const local = await page.locator("#local-build").innerText();
-    assert.match(local,/public 0\.9\.0 downloads use the steps above/);
-    assert.match(local,/Create and open project/);
-    assert.match(local,/Start project from results/);
-    assert.equal(local.includes("Check saved copy"),!mac);
-    await layout(page);
-    await page.locator("#local-build summary").click();
     await page.locator("#search-tips summary").click();
-    assert.equal(await page.locator(".search-examples code").count(),3);
-    assert.match(await page.locator("#record-guide").innerText(),/Hide review histories/);
-    assert.match(await page.locator("#record-examples").innerText(),/role:user history:hide/);
+    assert.equal(await page.locator(".search-examples code:visible").count(),0);
+    assert.match(await page.locator("#search-tips").innerText(),/public beta/);
+    assert.doesNotMatch(await page.locator("#search-tips").innerText(),/role:user/);
     await layout(page);
     await page.locator("#search-tips summary").click();
     if ((key==="portable" && page.viewportSize().width===390) || (mac && page.viewportSize().width===1440))
@@ -173,7 +165,8 @@ async function checkGuide(page) {
     await page.keyboard.press("Enter");
     await anchor("resume-work");
     await page.locator("#bookmark-guide summary").click();
-    assert.match(await page.locator("#bookmark-guide").innerText(),/Return to a passage/);
+    assert.match(await page.locator("#bookmark-guide").innerText(),/exact phrase/);
+    assert.doesNotMatch(await page.locator("#bookmark-guide").innerText(),/Return to a passage/);
     await layout(page);
     await page.locator("#bookmark-guide summary").click();
     const resume = await current.innerText();
@@ -211,15 +204,7 @@ async function checkGuide(page) {
       assert.match(body,/Open a saved vault/);
       assert.match(body,/Model Activity/);
       assert.match(body,/Comparing repeated labels/);
-      assert.match(body,/New in local preview 22/);
-      assert.match(body,/Local preview 23 adds Record type/);
-      assert.match(body,/role:user history:hide “ship the mobile app on Friday”/);
-      assert.match(body,/history:only/);
-      assert.match(body,/Classification → Current topics/);
-      assert.equal(body.includes("Ask & verify"),mac);
-      assert.match(body,/role:user “offline sync”/);
-      assert.match(body,/Edit topics/);
-      assert.equal(body.includes("Use less CPU"),mac);
+      assert.doesNotMatch(body,/local preview|local build|history:only|role:user|Use less CPU|Edit topics|Current topics|Ask & verify|New project from chat|Return to a passage/);
       assert.match(body,mac?/Copy handoff/:/Copy reviewed text/);
       assert.ok(body.includes(modelDigest));
       assert.ok(!body.includes("Qwen2.5-1.5B-Instruct-Q4_K_M.ggufSHA"));
@@ -260,6 +245,103 @@ async function checkGuide(page) {
   await page.locator("#restart").click();
   await page.goto(home+"#model-activity");
   await anchor("model-activity");
+  await page.goto(home);
+}
+
+async function checkCopies(page) {
+  const edition=page.locator("#guide-edition");
+  const section=page.locator("#get-started");
+  const guide=page.locator("#save-guide");
+  const current=page.locator(".journey:visible");
+  const textFile=async name=>{
+    const ready=page.waitForEvent("download");
+    await guide.press("Enter");
+    const download=await ready;
+    assert.equal(download.suggestedFilename(),"bymyself-guide-"+name+".txt");
+    const chunks=[];
+    for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+    await download.delete();
+    return Buffer.concat(chunks).toString("utf8");
+  };
+  await page.goto(home+"#first-project");
+  await page.locator("#first-project:visible").waitFor();
+  for (const key of ["mac","portable","linux"]) {
+    await edition.selectOption(key+"-local");
+    assert.match(await page.locator("#guide-copy").innerText(),/23.*24/);
+    assert.match(await current.innerText(),/Start project from results/);
+    assert.match(await current.innerText(),/New project from chat/);
+    assert.doesNotMatch(await current.innerText(),/New Project|short description/);
+    assert.equal((await current.innerText()).includes("Check saved copy"), key!=="mac");
+    await page.locator("#search-tips summary").click();
+    assert.equal(await page.locator(".search-examples code:visible").count(),3);
+    assert.match(await page.locator("#record-guide").innerText(),/Hide review histories/);
+    assert.match(await page.locator("#record-examples").innerText(),/role:user history:hide/);
+    await layout(page);
+    await page.locator("#search-tips summary").click();
+    if(key==="mac" && page.viewportSize().width===1440) await screenshot(page,"local-app",".process");
+    if(page.viewportSize().width===1440) {
+      const body=await textFile(key+"-local");
+      assert.doesNotMatch(body,/Add to project|0\.9\.0|short description|Ask & verify|undefined|https?:\/\//);
+      for (const expected of ["23 & 24","Start project from results","New project from chat","Return to a passage",
+        "role:user history:hide “ship the mobile app on Friday”","history:only","Classification → Current topics",
+        "role:user “offline sync”","Edit topics"]) assert.ok(body.includes(expected),expected);
+      assert.equal((body.match(/^1\. /gm)||[]).length,5);
+      assert.equal(body.includes("Use less CPU"),key==="mac");
+    }
+  }
+  await edition.focus();
+  await edition.selectOption("read-only");
+  await page.waitForURL(home+"#read-only");
+  await page.locator("#read-only:visible").waitFor();
+  assert.equal(await current.count(),1);
+  assert.equal(await page.locator(".journey-nav:visible,#saved-reader:visible").count(),0);
+  assert.equal(await page.locator("#read-only .steps li").count(),3);
+  assert.match(await current.innerText(),/Ask & verify/);
+  assert.match(await current.innerText(),/Overview → Current topics/);
+  assert.match(await current.innerText(),/role:user history:hide/);
+  assert.match(await current.innerText(),/Lock Vault/);
+  assert.doesNotMatch(await current.innerText(),/Save encrypted vault|Add to project|Review handoff|Install model|Refresh sources/);
+  await layout(page);
+  if ([320,1440].includes(page.viewportSize().width)) {
+    await screenshot(page,"review-guide-"+page.viewportSize().width,".process");
+    const body=await textFile("read-only");
+    assert.match(body,/Unlock read-only/);
+    assert.match(body,/Ask & verify/);
+    assert.match(body,/role:user history:hide/);
+    assert.match(body,/Overview → Current topics/);
+    assert.match(body,/Build 24/);
+    assert.match(body,/Try a fictional review/);
+    assert.match(body,/timestamp belongs to the review/);
+    assert.match(body,/Lock Vault/);
+    assert.doesNotMatch(body,/Add to project|Install model|Save encrypted vault|Try one|Copy handoff|Review handoff|Qwen|Privacy|undefined|https?:\/\//);
+  }
+  await page.locator("#read-only a.how-in-app").press("Enter");
+  await page.locator("#trace-plan[open]").waitFor();
+  await page.goBack();
+  await page.waitForURL(home+"#read-only");
+  await page.locator("#read-only:visible").waitFor();
+  assert.equal(await edition.inputValue(),"read-only");
+  await edition.focus();
+  await edition.selectOption("portable");
+  await page.waitForURL(home+"#first-project");
+  assert.ok(await edition.evaluate(node=>document.activeElement===node));
+  assert.match(await current.innerText(),/Add to project/);
+  assert.doesNotMatch(await current.innerText(),/New project from chat/);
+  await edition.selectOption("mac");
+  await page.locator("#search-tips summary").click();
+  await page.locator('#search-tips a[href="#read-only"]').press("Enter");
+  await page.waitForURL(home+"#read-only");
+  await page.locator("#read-only:visible").waitFor();
+  await page.reload();
+  await page.locator(".guide-ready").waitFor();
+  assert.equal(await edition.inputValue(),"read-only");
+  assert.equal(await current.getAttribute("id"),"read-only");
+  await page.locator("#platforms [value=windows]").click();
+  await page.locator("#edition-guide").click();
+  await page.waitForURL(home+"#new-vault");
+  assert.equal(await edition.inputValue(),"portable");
+  assert.equal(await guide.getAttribute("download"),"bymyself-guide-portable.txt");
+  await page.locator("#platforms [value=all]").click();
   await page.goto(home);
 }
 
@@ -469,6 +551,11 @@ async function checkStaticGuide(browser) {
     assert.doesNotMatch(await page.locator("#first-project").innerText(),/New Project/);
     assert.equal(await page.locator("a.download:visible").count(),5);
     await page.setViewportSize({width:320, height:800});
+    await page.goto(home+"#read-only");
+    assert.equal(await page.locator(".journey:visible").count(),1);
+    assert.match(await page.locator("#read-only").innerText(),/Lock Vault/);
+    await layout(page);
+    await page.goto(home+"#first-project");
     await page.locator("#trace-plan summary").press("Enter");
     assert.deepEqual(await page.locator("#passages mark:visible").allTextContents(),passages.slice(0,2));
     assert.equal(await page.locator("#trace-hits li:visible").count(),3);
@@ -510,7 +597,14 @@ async function checkTouchAndHeaders(browser) {
     await page.goto(domain + "/#first-project");
     await page.locator(".guide-ready").waitFor();
     await page.locator("#first-project:visible").waitFor();
+    await page.selectOption("#guide-edition","read-only");
+    await page.locator("#read-only:visible").waitFor();
+    await page.locator("#read-only .how-in-app").tap();
+    await page.locator("#trace-plan[open]").waitFor();
+    await page.goBack();
+    await page.locator("#read-only:visible").waitFor();
     await page.selectOption("#guide-edition","linux");
+    await page.locator("#first-project:visible").waitFor();
     await page.locator('.journey-tip a[href="#trace-plan"]').tap();
     await page.locator("#trace-plan[open]").waitFor();
     await screenshot(page,"trace-touch","#trace-plan");
@@ -577,6 +671,7 @@ async function main() {
     for (const width of [1440,1024,981,801,800,768,560,390,320]) {
       await page.setViewportSize({width,height:810});
       await layout(page);
+      await checkCopies(page);
       if (width === 1440 || width === 390 || width === 320 || width === 801) {
         await checkGuide(page);
         await page.evaluate(()=>window.scrollTo(0,0));
@@ -603,7 +698,7 @@ async function main() {
     assert.deepEqual(errors, []);
     await checkStaticGuide(browser);
     await checkTouchAndHeaders(browser);
-    console.log("PASS local touch and header checks, static and offline guide export, project routes, reader recovery, Orchard demo, role and review filters, changes, citations, follow-ups, exact reviewed handoff, model setup, editions, support and responsive layout");
+    console.log("PASS local touch and header checks, seven version-specific guides and offline export, project routes, reader recovery, Orchard demo, role and review filters, changes, citations, follow-ups, exact reviewed handoff, model setup, editions, support and responsive layout");
   } finally {
     await browser.close();
   }

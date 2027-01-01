@@ -20,6 +20,9 @@ function ContinuityView(host, actions) {
   const hint = value => el("p","ct-hint",value);
   const date = time => Number.isFinite(time) && Number.isFinite(new Date(time).getTime())
     ? new Date(time).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"}) : "Undated";
+  const recordLabel = record => [record.role,ProjectBriefEngine.isReview(record.text) && "Review history",
+    date(record.timestamp)].filter(Boolean).join(" · ");
+  const sourceLabel = cite => (Continuity.isReviewSource(cite) ? "Review history · " : "") + cite.sourceName;
   const count = (n,noun) => n.toLocaleString()+" "+noun+(n===1?"":"s");
   const kinds = new Set(["Decision","Change","Direction","Report","Proposal","Question","Blocker","Evidence"]);
   const dialogs = new Set();
@@ -88,7 +91,12 @@ function ContinuityView(host, actions) {
       return;
     }
     const {messages,index} = passage;
-    const {body} = modal("Source [" + number + "]","ct-source");
+    const {dialog,body} = modal("Source [" + number + "]","ct-source");
+    if (Continuity.isReviewSource(cite)) {
+      // Keep provenance visible when the exact quote is deep in a long log.
+      dialog.firstElementChild.append(el("p","ct-history-note", "Review history · " + date(cite.timestamp) +
+        ". The original may be older."));
+    }
     const origin = el("div","ct-origin");
     origin.append(label(passage.record.sourceName),hint(passage.record.relativePath));
     const pages=el("div"), controls=el("div","ct-row");
@@ -98,7 +106,7 @@ function ContinuityView(host, actions) {
       pages.replaceChildren();
       for (let i=from;i<to;i++) {
         const record=messages[i], row=el("section","ct-record");
-        row.append(label(record.role + " · " + date(record.timestamp)));
+        row.append(label("Message " + (i+1) + " of " + messages.length + " · " + recordLabel(record)));
         const text=el("pre");
         if (i===index) {
           text.append(document.createTextNode(record.text.slice(0,cite.start)),el("mark","",cite.quote),
@@ -122,7 +130,7 @@ function ContinuityView(host, actions) {
       const key=JSON.stringify([cite.recordID,cite.start,cite.end]);
       if (!numbers.has(key)) numbers.set(key,numbers.size+1);
       const num=numbers.get(key);
-      const control=btn("[" + num + "] " + cite.sourceName + " · " + date(cite.timestamp),()=>showSource(cite,num),"ct-cite");
+      const control=btn("[" + num + "] " + sourceLabel(cite) + " · " + date(cite.timestamp),()=>showSource(cite,num),"ct-cite");
       control.setAttribute("aria-haspopup","dialog");
       row.append(control);
     }
@@ -252,7 +260,7 @@ function ContinuityView(host, actions) {
           const limit=Math.min(end+12,messages.length);
           for (;end<limit;end++) {
             const m=messages[end];
-            list.append(label(m.role+" · "+date(m.timestamp)),el("pre","",m.text));
+            list.append(label(recordLabel(m)),el("pre","",m.text));
           }
           if (end<messages.length) {
             const moreBtn=btn("More messages",()=>{moreBtn.remove();more();});
@@ -307,7 +315,7 @@ function ContinuityView(host, actions) {
       pick.append(none);
       const preview=el("div","ct-bookmark-preview");
       for (const [key,cite] of links) {
-        const option=el("option","",cite.sourceName+" · "+Array.from(cite.quote).slice(0,56).join(""));
+        const option=el("option","",sourceLabel(cite)+" · "+Array.from(cite.quote).slice(0,56).join(""));
         option.value=key;
         pick.append(option);
       }
@@ -699,7 +707,7 @@ function ContinuityView(host, actions) {
         const saved=el("section","ct-bookmark");
         const cite=p.resume.sources[0];
         saved.append(label("Saved passage"),el("p","ct-quote",cite.quote),
-          btn("Open highlighted source · "+cite.sourceName,()=>showSource(cite,1),"ct-cite"));
+          btn("Open highlighted source · "+sourceLabel(cite),()=>showSource(cite,1),"ct-cite"));
         stream.append(saved);
       } else if (p.bookmarkMissing) stream.append(hint("Your saved passage changed or is no longer in this project."));
     }

@@ -28,9 +28,11 @@ function ProjectBriefView(dialog, onBuilt) {
     return Number.isFinite(timestamp) && Number.isFinite(new Date(timestamp).getTime()) ? dates.format(timestamp) : "";
   }
 
-  function metadata({ role, sourceName, timestamp }, includeDate = true) {
+  function metadata({ role, sourceName, timestamp, text }, includeDate = true) {
     const speaker = role === "user" ? "User" : role === "assistant" ? "Assistant" : "Transcript";
-    return [speaker, sourceName, includeDate && (when({ timestamp }) || "Undated")].filter(Boolean).join(" · ");
+    const review = typeof text === "string" && ProjectBriefEngine.isReview(text);
+    return [speaker, review && "Review history", sourceName, includeDate && (when({ timestamp }) || "Undated")]
+      .filter(Boolean).join(" · ");
   }
 
   function count(n, noun) {
@@ -68,8 +70,17 @@ function ProjectBriefView(dialog, onBuilt) {
       brief.hidden = false;
       trigger.focus();
     });
-    bar.append(back, node("strong", "brief-label", "Source [" + number + "]"),
-      node("span", "brief-file", record.relativePath || record.sourceName));
+    const filename = node("span", "brief-file", record.relativePath || record.sourceName);
+    bar.append(back, node("strong", "brief-label", "Source [" + number + "]"));
+    if (filename.textContent.length > 38) {
+      const path = node("details", "brief-path");
+      path.append(node("summary", "", "Source path"), filename);
+      bar.append(path);
+    } else bar.append(filename);
+    if (ProjectBriefEngine.isReview(record.text)) {
+      bar.append(node("p", "brief-history-note", "Review history · " + (when(record) || "Undated") +
+        ". The original may be older."));
+    }
     const body = node("div", "brief-scroll");
     const paging = node("div", "brief-paging");
     const previous = button("", "Earlier", () => display(first - 3));
@@ -243,7 +254,7 @@ function ProjectBriefView(dialog, onBuilt) {
         for (const key of new Set(paragraph.sources.map(sourceKey))) {
           const citation = evidence.get(key);
           const link = sourceButton(citation);
-          link.title = metadata(citation);
+          link.title = (ProjectBrief.isReviewSource(citation) ? "Review history · " : "") + metadata(citation);
           references.append(link);
         }
         draft.append(node("p", "brief-paragraph", paragraph.text), references);
@@ -299,6 +310,9 @@ function ProjectBriefView(dialog, onBuilt) {
         notice.textContent = "";
         showSource(passage, number, brief, source, discovery);
       });
+      if (ProjectBrief.isReviewSource(citation)) {
+        source.append(node("span", "brief-review", "Review history"));
+      }
       return source;
     }
 
@@ -356,7 +370,8 @@ function ProjectBriefView(dialog, onBuilt) {
         const primary = group.sources[0];
         const item = node("li", "brief-item");
         const line = node("div", "brief-byline");
-        if (dated) line.append(node("span", "brief-date", when(primary)));
+        if (dated) line.append(node("span", "brief-date",
+          (ProjectBrief.isReviewSource(primary) ? "Review date · " : "") + when(primary)));
         const label = decisions[group.decision] || labels[primary.kind] || labels.context;
         if (view !== "highlights" && group.decision === "reversal") item.setAttribute("data-change", "true");
         line.append(node("strong", "brief-kind", label));
@@ -398,7 +413,9 @@ function ProjectBriefView(dialog, onBuilt) {
         return;
       }
       status.textContent = timeline.length
-        ? "Only user messages appear here. Check the source to confirm what was agreed."
+        ? "Check each source to confirm what was agreed." +
+          (timeline.some(group => group.sources.some(ProjectBrief.isReviewSource))
+            ? " Review dates can be later than the quoted message." : "")
         : "No directions, decisions or changes were identified in the included messages.";
       if (omitted) body.append(node("p", "brief-meta", count(omitted, "event") + " omitted."));
       const dated = [], undated = [];

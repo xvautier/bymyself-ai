@@ -44,70 +44,96 @@ function wireChecksums() {
 function wireGuide() {
   const section = one("#get-started");
   const edition = one("#guide-edition");
+  const nav = one(".journey-nav");
   const tasks = all(".journey-nav a");
   const panels = all(".journey");
+  const review = one("#read-only");
   const download = one("#save-guide");
   const version = one("#release").textContent;
   const editionName = () => edition.selectedOptions[0].textContent;
   const active = () => panels.find(panel => !panel.hidden);
+  const mode = () => edition.value==="read-only" ? "review" :
+    edition.value.endsWith("-local") ? "local" : "public";
+  let lastTask = tasks[0];
+  let lastFullCopy = "mac";
   function announce() {
     one("#guide-status").textContent = editionName() + " · " + active().querySelector("h3").textContent;
   }
+  // Build the TXT from the same visible clauses, including the reminders in
+  // collapsed disclosures. No public guide should rely on unpublished controls.
   function text(element) {
     const copy = element.cloneNode(true);
     copy.querySelectorAll("[hidden]").forEach(node => node.remove());
     return copy.textContent.replace(/\s+/g, " ").trim();
   }
   function refresh() {
-    for (const clause of section.querySelectorAll("[data-for]")) {
-      clause.hidden = !clause.dataset.for.split(" ").includes(edition.value);
+    const copy = mode();
+    const platform = edition.value.replace(/-local$/,"");
+    const reviewing = copy==="review";
+    const title = copy==="public" ? version : "Local builds 23 & 24";
+    one("#guide-copy").textContent = title;
+    for (const clause of section.querySelectorAll("[data-for],[data-copy]")) {
+      clause.hidden = Boolean(clause.dataset.for && !clause.dataset.for.split(" ").includes(platform) ||
+        clause.dataset.copy && clause.dataset.copy !== copy);
     }
-    const lines = ["bymyself.ai · " + version + " · " + editionName(),
+    nav.hidden = one("#saved-reader").hidden = reviewing;
+    for (const link of tasks) {
+      if (link === lastTask && !reviewing) link.setAttribute("aria-current","step");
+      else link.removeAttribute("aria-current");
+    }
+    for (const panel of panels) panel.hidden = panel !== (reviewing ? review : one(lastTask.hash));
+    const lines = ["bymyself.ai · " + title + " · " + editionName(),
       "Open the app on this computer. These instructions work without a connection.",
-      "Keep your passphrase private. Back up your encrypted vault before updating."];
+      "Keep your passphrase private."];
+    if (!reviewing) lines.push("Back up your encrypted vault before updating.");
     for (const panel of panels) {
+      if ((panel===review) !== reviewing) continue;
       lines.push("",text(panel.querySelector("h3")));
-      const steps = panel.querySelectorAll(".steps li");
-      steps.forEach((item, i) => {
-        lines.push((i+1) + ". " + text(item.querySelector("h4")), text(item.querySelector("p")));
+      if (reviewing) lines.push(text(panel.querySelector(".snapshot-intro")));
+      panel.querySelectorAll(".steps li").forEach((item,i)=>{
+        lines.push((i+1) + ". " + text(item.querySelector("h4:not([hidden])")), text(item.querySelector("p:not([hidden])")));
       });
     }
-    lines.push("", "Useful reminders",
-      "Open a project by name on Home before saving a next step. Use All conversations to search across projects.",
-      "A single-message test uses the next pending message, or the first record when none are pending.",
-      "",text(one(".reader-help summary")),text(one(".reader-help p")),
-      "", "Optional model", "Qwen2.5 1.5B Instruct · Q4_K_M GGUF · about 940 MiB",
-      "Use a fully downloaded, trusted local file. The app never downloads weights.",
-      "Tested file · Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
-      "SHA-256 · 183715c435899236895da3869489cc30ac241476b4971a20285b1a462818a5b4",
-      "", "Comparing repeated labels", ...all("#same-response p").slice(0,2).map(text),
-      "", "New in local preview 22 (separate from the public beta)",
-      "Dataset search", ...all(".search-examples div").map(row=>text(row.querySelector("dt"))+" — "+text(row.querySelector("dd"))),
-      "Use Start project from results for unfiled chats. Review every included conversation.",
-      "When saving a next step, choose Return to a passage to keep an exact source on Home.",
-      "Edit topics lets you correct a model result. Both classifiers skip corrected records.",
-      ...(edition.value==="mac" ? ["Use less CPU slows down long classification runs so you can use your Mac for other work."] : []),
-      "",text(one("#record-guide")),text(one("#record-examples")),text(one("#topics-guide")),
-      ...(edition.value==="mac" ? [text(one("#readonly-guide"))] : []),
-      "", "Privacy", "Other apps can read your clipboard. Check the privacy rules of the destination before pasting.",
-      "", "The website’s demo uses fictional conversations. It cannot open your vault.");
+    if (reviewing) {
+      lines.push("", text(one("#build-changes")), text(review.querySelector(".lock-tip")));
+    } else {
+      lines.push("", "Useful reminders",
+        "Open a project by name on Home before saving a next step. Use All conversations to search across projects.",
+        "A single-message test uses the next pending message, or the first record when none are pending.",
+        "",text(one(".reader-help summary")),text(one(".reader-help p")),
+        "", "Optional model", "Qwen2.5 1.5B Instruct · Q4_K_M GGUF · about 940 MiB",
+        "Use a fully downloaded, trusted local file. The app never downloads weights.",
+        "Tested file · Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
+        "SHA-256 · 183715c435899236895da3869489cc30ac241476b4971a20285b1a462818a5b4",
+        "", "Comparing repeated labels", ...all("#same-response p").filter(p=>!p.hidden).map(text),
+        "", "Reopen a passage", text(one("#bookmark-guide p:not([hidden])")));
+      if (copy==="local") lines.push("", "Dataset search",
+        ...all(".search-examples div").map(row=>text(row.querySelector("dt"))+" — "+text(row.querySelector("dd"))),
+        text(one("#record-guide")),text(one("#record-examples")));
+      lines.push("", "Privacy", "Other apps can read your clipboard. Check the privacy rules of the destination before pasting.");
+    }
+    lines.push("", "The website’s demo uses fictional conversations. It cannot open your vault.");
     download.download = "bymyself-guide-" + edition.value + ".txt";
     download.href = "data:text/plain;charset=utf-8," + encodeURIComponent(lines.join("\n") + "\n");
     download.setAttribute("aria-label","Save the offline " + editionName() + " guide as a text file");
+    one("#guide-privacy").textContent = reviewing ? "Snapshot instructions. No vault data." :
+      "All five tasks for this copy. No vault data.";
     announce();
   }
   function route() {
     const task = tasks.find(link => link.hash === location.hash);
-    if (!task && location.hash !== "#get-started" && section.classList.contains("guide-ready")) return;
-    const current = task || tasks[0];
-    for (const link of tasks) {
-      if (link === current) link.setAttribute("aria-current","step");
-      else link.removeAttribute("aria-current");
+    const reviewing = location.hash==="#read-only";
+    if (!task && !reviewing && location.hash !== "#get-started" && section.classList.contains("guide-ready")) return;
+    if (reviewing) {
+      if (mode()!=="review") lastFullCopy=edition.value;
+      edition.value="read-only";
+    } else if (task) {
+      lastTask=task;
+      if (mode()==="review") edition.value=lastFullCopy;
     }
-    for (const panel of panels) panel.hidden = "#" + panel.id !== current.hash;
-    announce();
-    if (task) {
-      current.focus({preventScroll:true});
+    refresh();
+    if (task || reviewing) {
+      (reviewing ? edition : task).focus({preventScroll:true});
       section.scrollIntoView({block:"start"});
     }
   }
@@ -116,19 +142,30 @@ function wireGuide() {
   document.addEventListener("click", event => {
     const link = event.target.closest('a[href^="#"]');
     if (!link || event.defaultPrevented || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return;
-    if (link.hash === location.hash && tasks.some(task=>task.hash===location.hash)) {
+    if (link.hash === location.hash && (tasks.some(task=>task.hash===location.hash) || location.hash==="#read-only")) {
       event.preventDefault();
       route();
     }
   });
-  edition.addEventListener("change", refresh);
+  edition.addEventListener("change",event=>{
+    const reviewBefore = !review.hidden;
+    if (mode()!=="review") lastFullCopy=edition.value;
+    refresh();
+    // Platform buttons below the guide also update the picker. Leave their
+    // scroll position alone and only change the fragment from the picker.
+    if (reviewBefore !== !review.hidden && event.detail!=="platform") {
+      // Keep focus in the picker while a keyboard user steps through options.
+      const target = review.hidden ? lastTask.hash : "#read-only";
+      try { window.history.replaceState(null, "", target); }
+      catch { location.hash = target; }
+    }
+  });
   window.addEventListener("hashchange",route);
-  window.addEventListener("pageshow",()=>{ refresh(); route(); });
+  window.addEventListener("pageshow",event=>{ if (event.persisted) refresh(); route(); });
   one(".edition-choice").hidden = false;
   one("#guide-privacy").hidden = false;
   download.hidden = false;
   route();
-  refresh();
   section.classList.add("guide-ready");
 }
 
@@ -153,7 +190,7 @@ function wireEditions() {
     const key = guide.dataset.edition;
     if (!key || edition.value === key) return;
     edition.value = key;
-    edition.dispatchEvent(new Event("change"));
+    edition.dispatchEvent(new CustomEvent("change",{ detail:"platform" }));
   }
   guide.addEventListener("click",syncGuide);
   function choose(key) {

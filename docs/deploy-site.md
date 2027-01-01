@@ -4,7 +4,7 @@ The personal Google Cloud project `coompose-xv-prod` hosts `coompose-web` in `us
 
 ## Check the static site offline
 
-The static download cards remain readable with JavaScript disabled. Use the reviewed Desktop Vault 0.9.0 and Server 0.2.0 assets from the same full commit. The renderer verifies each available ZIP, the PYZ, its SHA-256 manifest and the original vault manifest. Never substitute an assembly kit, a file from another commit or a synthetic rehearsal. Keep unverified targets unavailable. The source ZIP installed on the website must match the release archive byte for byte.
+The static download cards remain readable with JavaScript disabled. Use the reviewed Desktop Vault 0.10.0 and Server 0.3.0 assets from the same full commit. The renderer verifies each available ZIP, the PYZ, its SHA-256 manifest and the original vault manifest. Never substitute an assembly kit, a file from another commit or a synthetic rehearsal. Keep unverified targets unavailable. The source ZIP installed on the website must match the release archive byte for byte.
 
 From the website checkout, use Bash, Python 3.11 or newer, Node with local Playwright, and an installed Chromium. Set `BYMYSELF_TEST_CHROMIUM` to the browser executable if Playwright cannot find it in its normal cache. Set `BYMYSELF_PREVIOUS_RECEIPT` to the protected receipt for the active website.
 
@@ -41,7 +41,7 @@ node scripts/verify-continuity-site.cjs
 git diff --check
 ```
 
-Confirm the two versions, exact source revision, available editions, verified checksums and links. The browser checks exercise the fictional handoff, its citations, consent controls, local model setup and edition picker at multiple widths. No external link is followed. Verify the approved model URL and its separate license independently before publishing. Stop on a stale label, changed digest or unexpected connection. Save the validated website changes as a reviewed local commit before packaging.
+Confirm the two versions, exact source revision, available editions, verified checksums and links. The browser checks exercise the three project matching modes, the four guides and their offline text exports, the fictional handoff, its citations, consent controls, model setup and edition picker at multiple widths. No external link is followed. Verify the approved model URL and its separate license independently before publishing. Stop on a stale label, changed digest or unexpected connection. Save the validated website changes as a reviewed local commit before packaging.
 
 ## Check the destination
 
@@ -62,7 +62,7 @@ Expect the exact previous public assets, headers and redirects, the approved VM 
 
 ## Package and exercise the candidate
 
-Use a clean website commit descended from the verified 0.8.1 deployment at `5e53bbf0df0986813916d8268eaeb4e178ad061a`. Set `BYMYSELF_SOURCE_ZIP` to the matching `bymyself.ai-source.zip` artifact. Use a fresh private directory outside the checkout for the new receipt. Keep it through the recovery period.
+Use a clean website commit descended from the verified 0.9.0 deployment at `94eda26951d0272b95e6e74b3e3a4aa2311a2d5b`. Set `BYMYSELF_SOURCE_ZIP` to the matching `bymyself.ai-source.zip` artifact. Use a fresh private directory outside the checkout for the new receipt. Keep it through the recovery period.
 
 ```bash
 : "${BYMYSELF_SOURCE_ZIP:?Select the verified release source archive}"
@@ -76,13 +76,13 @@ docker run --rm --network none --entrypoint caddy "$image" \
   validate --config /etc/caddy/Caddyfile --adapter caddyfile
 ```
 
-Packaging checks the committed inputs, archive contents, source checksum, manifest, release notes URL and static download cards. The guard recognizes historical 0.7.1 and 0.8.1 recovery archives and the reviewed 0.9.0 release. The 0.9.0 comparison must begin at `322737056a8d3823559e8d1b6ba820c0b2827cb6` and preserve all earlier reviews. A later version needs an explicit review of the guards in `scripts/verify-vault-downloads` and `scripts/rollout-vault-site`. The second plan also checks release continuity. Both plan commands leave production unchanged and work before publishing to GitHub.
+Packaging checks the committed inputs, archive contents, source checksum, manifest, release notes URL and static download cards. The guard recognizes historical 0.7.1, 0.8.1 and 0.9.0 recovery archives and the reviewed 0.10.0 release. The 0.10.0 comparison must begin at `92968be9d234684d8982c53075949049e2dce048` and preserve all earlier reviews. A later version needs an explicit review of the guards in `scripts/verify-vault-downloads` and `scripts/rollout-vault-site`. The second plan also checks release continuity. Both plan commands leave production unchanged and work before publishing to GitHub.
 
 Expect Caddy to report a valid configuration. Review the site on a phone and desktop, including keyboard navigation, privacy, citations, the selected release, digest display and each enabled download link. Confirm the retired hardware pages and unverified inquiry routes are absent. Stop on any incorrect link, overstated compatibility or isolation claim, or missing recovery prerequisite.
 
 ## Check the public release and activate
 
-Complete the [release checks](release-transparency.md) first. Require both immutable GitHub releases, `v0.9.0` and `server-v0.2.0`, to target the same exact full source commit. Verify each public archive and its platform acceptance evidence separately. The runner checks published asset digests and metadata for the source archive, release manifest, available vault downloads, Server executable and Server checksum file. It does not qualify native apps.
+Complete the [release checks](release-transparency.md) first. Require both immutable GitHub releases, `v0.10.0` and `server-v0.3.0`, to target the same exact full source commit. Verify each public archive and its platform acceptance evidence separately. The runner checks published asset digests and metadata for the source archive, release manifest, available vault downloads, Server executable and Server checksum file. It does not qualify native apps.
 
 ```bash
 scripts/rollout-vault-site preflight "$work"

@@ -49,8 +49,10 @@ check_release() {
     local tag
     tag=$(python3 -I "$repo/scripts/verify-vault-downloads" "$work/context/site")
     fetch "$release_api/$tag" -o "$work/public-release.json"
-    if [[ "$tag" == v0.9.0 ]]; then
-        fetch "$release_api/server-v0.2.0" -o "$work/public-server.json"
+    if [[ "$tag" == v0.10.0 || "$tag" == v0.9.0 ]]; then
+        local server_tag=server-v0.3.0
+        if [[ "$tag" == v0.9.0 ]]; then server_tag=server-v0.2.0; fi
+        fetch "$release_api/$server_tag" -o "$work/public-server.json"
         python3 -I "$repo/scripts/verify-vault-downloads" "$work/context/site" "$work/public-release.json" "$work/public-server.json"
     else
         python3 -I "$repo/scripts/verify-vault-downloads" "$work/context/site" "$work/public-release.json"
@@ -73,6 +75,10 @@ package() {
     install -m 644 "$input" "$work/context/site/$source_name"
     (cd "$work/context/site/source" && shasum -a 256 BYMYSELF.ai-source.zip > BYMYSELF.ai-source.zip.sha256)
     tag=$(python3 -I "$repo/scripts/verify-vault-downloads" "$work/context/site")
+    if [[ "$tag" == v0.10.0 ]]; then
+        git -C "$repo" merge-base --is-ancestor 94eda26951d0272b95e6e74b3e3a4aa2311a2d5b "$commit" ||
+            fail 'Expected a descendant of the 0.9.0 site deployment.'
+    fi
     COPYFILE_DISABLE=1 tar --format=ustar -C "$work/context" -czf "$work/site.tar.gz" -- "${bundle_files[@]}"
     printf '%s\n' "$commit" > "$work/commit"
     sha "$work/site.tar.gz" > "$work/archive-sha256"
@@ -155,7 +161,7 @@ import sys
 from pathlib import Path
 
 old, new = (json.loads(Path(path).read_bytes()) for path in sys.argv[1:])
-if (old["review"]["version"], new["review"]["version"]) not in {("0.7.1", "0.8.1"), ("0.8.1", "0.9.0")}:
+if (old["review"]["version"], new["review"]["version"]) not in {("0.7.1", "0.8.1"), ("0.8.1", "0.9.0"), ("0.9.0", "0.10.0")}:
     raise SystemExit("Unexpected release change. Review the current deployment before proceeding.")
 if new["review"]["fromRevision"] != old["review"]["toRevision"]:
     raise SystemExit("The new review does not start at the previous public release.")

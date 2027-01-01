@@ -15,6 +15,7 @@ gate = runpy.run_path(str(ROOT / "scripts/verify-vault-downloads"))
 require = gate["require"]
 REPO = gate["REPOSITORY"]
 VERSION = gate["CURRENT"]
+SERVER_VERSION = gate["SERVER_VERSION"]
 SERVER = gate["SERVER_NAME"]
 
 DESCRIPTIONS = {
@@ -23,7 +24,7 @@ DESCRIPTIONS = {
     "windows": ("Windows · x64", "Requires Windows 11 with Windows Sandbox enabled. Follow the desktop guide to prepare the local input and output folders."),
     "portable": ("Portable · Windows, Mac and Linux", "Extract the ZIP and open <code>BYMYSELF.ai.html</code> locally in a browser with Web Crypto. Save your encrypted vault when you finish."),
     "source": ("Source code", "The release source, including build instructions, the local inference engine and tests."),
-    "server": ("Server · 0.2.0", "Mac or Linux with Python 3.11 or later. Read the Server guide before starting your first context."),
+    "server": ("Server · " + SERVER_VERSION, "Mac or Linux with Python 3.11 or later. Read the Server guide before starting your first context."),
 }
 
 
@@ -84,7 +85,7 @@ def render(vault, server, commit, target):
     rows = [line for line in sums.decode("ascii").splitlines() if line.endswith(SERVER)]
     require(rows == [f"{server_digest}  {SERVER}"], "Use the Server checksum manifest for these exact bytes.")
     server_attrs = f' data-commit="{commit}" data-sums-sha256="{hashlib.sha256(sums).hexdigest()}"'
-    server_item = dict(version="0.2.0", url=gate["SERVER_URL"], sha256=server_digest)
+    server_item = dict(version=SERVER_VERSION, url=gate["SERVER_URL"], sha256=server_digest)
 
     home = (ROOT / "site/index.html").read_text(encoding="utf-8")
     home = replace(home, r'<p class="minor" id="release-status">.*?</p>',
@@ -100,9 +101,9 @@ def render(vault, server, commit, target):
     </div>
 {card("server", server_item, server_attrs)}
   </aside>''')
-    home = home.replace("0.8.1", VERSION)
+    home = home.replace("0.9.0", VERSION)
     trust = (ROOT / "site/trust.html").read_text(encoding="utf-8")
-    trust = trust.replace("v0.8.1", "v" + VERSION).replace("server-v0.1.0", gate["SERVER_TAG"])
+    trust = trust.replace("v0.9.0", "v" + VERSION).replace("server-v0.2.0", gate["SERVER_TAG"])
 
     with tempfile.TemporaryDirectory(dir=target.parent) as private:
         candidate = Path(private) / "site"

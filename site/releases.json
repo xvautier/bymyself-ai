@@ -2,18 +2,18 @@
   "platforms": {
     "macos": {
       "status": "available",
-      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.9.0/bymyself.ai-macOS.zip",
-      "version": "0.9.0",
-      "sha256": "94f9a00db7eb828dfc80b25f1cb1ec7b9b2df3bbd2c9bfef0024e94e10aae013"
+      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.10.0/bymyself.ai-macOS.zip",
+      "version": "0.10.0",
+      "sha256": "f3815bef40c6633518342ceceae3f4a800323db02ba97e50dad3f08cf7ea844e"
     },
     "windows": {
       "status": "unavailable"
     },
     "linux": {
       "status": "available",
-      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.9.0/bymyself.ai-Linux-x64.zip",
-      "version": "0.9.0",
-      "sha256": "aac0a5a66ec0f95c3eeb6ee017c81480fe4f9a024cbca8955649502034cf31f8",
+      "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.10.0/bymyself.ai-Linux-x64.zip",
+      "version": "0.10.0",
+      "sha256": "ae9057e14ca1c5dc805e90658a47996cee293e4480d564aef38aff21c9bf2f3e",
       "distribution": "desktop",
       "architecture": "x64",
       "isolation": "seccomp"
@@ -21,21 +21,21 @@
   },
   "review": {
     "repository": "https://github.com/xvautier/bymyself-ai",
-    "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.9.0",
-    "comparison": "https://github.com/xvautier/bymyself-ai/compare/322737056a8d3823559e8d1b6ba820c0b2827cb6...92968be9d234684d8982c53075949049e2dce048",
-    "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/322737056a8d3823559e8d1b6ba820c0b2827cb6",
-    "toRevision": "https://github.com/xvautier/bymyself-ai/tree/92968be9d234684d8982c53075949049e2dce048",
-    "version": "0.9.0",
+    "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.10.0",
+    "comparison": "https://github.com/xvautier/bymyself-ai/compare/92968be9d234684d8982c53075949049e2dce048...3b5cbef8eb60dd4053a206cb2ea38bbf19912bc3",
+    "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/92968be9d234684d8982c53075949049e2dce048",
+    "toRevision": "https://github.com/xvautier/bymyself-ai/tree/3b5cbef8eb60dd4053a206cb2ea38bbf19912bc3",
+    "version": "0.10.0",
     "summary": [
-      "Open Home to see what changed since your last review, save a next step and decide which suggested conversations belong together.",
-      "Ask follow-up questions across your own chats and notes. Open a numbered citation to see the exact passage in context.",
-      "Select excerpts and a request for your next assistant. Edit, mask and approve the handoff before copying. Nothing is sent automatically.",
-      "Install local Qwen weights for classification and narrative briefs. Follow prompts, responses and accepted labels in Model Activity."
+      "Choose a project and scan for related conversations. Review the supporting words before adding a whole conversation.",
+      "Use the optional local Qwen model to help classify candidate conversations. Inspect prompts and replies in Model Activity.",
+      "Check whether a quoted decision came from a later review. Follow the citation to the original passage and see what changed.",
+      "Filter by role, current topic or review history. Correct a label and keep a bookmark to the exact source."
     ],
     "reviewQuestions": [
-      "Can a stale or excluded conversation still supply a citation?",
-      "Which fields persist after locking and after copying a handoff?",
-      "What proves that an accepted classification came from the selected local model?"
+      "When can a scan add a conversation to a project, and can it override a manual exclusion?",
+      "What is included in local model input, and which results persist after locking or reopening a vault?",
+      "How are repeated review dates distinguished from the original decisions in a timeline or answer?"
     ]
   },
   "reviews": {
@@ -247,19 +247,38 @@
         "Which fields persist after locking and after copying a handoff?",
         "What proves that an accepted classification came from the selected local model?"
       ]
+    },
+    "0.10.0": {
+      "repository": "https://github.com/xvautier/bymyself-ai",
+      "releaseNotes": "https://github.com/xvautier/bymyself-ai/releases/tag/v0.10.0",
+      "comparison": "https://github.com/xvautier/bymyself-ai/compare/92968be9d234684d8982c53075949049e2dce048...3b5cbef8eb60dd4053a206cb2ea38bbf19912bc3",
+      "fromRevision": "https://github.com/xvautier/bymyself-ai/tree/92968be9d234684d8982c53075949049e2dce048",
+      "toRevision": "https://github.com/xvautier/bymyself-ai/tree/3b5cbef8eb60dd4053a206cb2ea38bbf19912bc3",
+      "version": "0.10.0",
+      "summary": [
+        "Choose a project and scan for related conversations. Review the supporting words before adding a whole conversation.",
+        "Use the optional local Qwen model to help classify candidate conversations. Inspect prompts and replies in Model Activity.",
+        "Check whether a quoted decision came from a later review. Follow the citation to the original passage and see what changed.",
+        "Filter by role, current topic or review history. Correct a label and keep a bookmark to the exact source."
+      ],
+      "reviewQuestions": [
+        "When can a scan add a conversation to a project, and can it override a manual exclusion?",
+        "What is included in local model input, and which results persist after locking or reopening a vault?",
+        "How are repeated review dates distinguished from the original decisions in a timeline or answer?"
+      ]
     }
   },
   "portable": {
     "status": "available",
-    "version": "0.9.0",
-    "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.9.0/bymyself.ai-portable.zip",
-    "sha256": "b7f76c9085a9d8cc2fb078182c31e07d19b7efcd5912cfac3e203e9535c06bdb",
+    "version": "0.10.0",
+    "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.10.0/bymyself.ai-portable.zip",
+    "sha256": "7acab16828b02d83b8fc397d16e72000a9cb317a62433acfc503dcda708fe90d",
     "distribution": "browser"
   },
   "source": {
     "status": "available",
-    "version": "0.9.0",
-    "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.9.0/bymyself.ai-source.zip",
-    "sha256": "395761004e7000c971563ed463db9bb82cffc91c5382211e9a5850988565e7db"
+    "version": "0.10.0",
+    "url": "https://github.com/xvautier/bymyself-ai/releases/download/v0.10.0/bymyself.ai-source.zip",
+    "sha256": "aa495beb80a69e9194e3f6ecdf7a66fe7caba5a16b57e2134a86981b48ba0864"
   }
 }
